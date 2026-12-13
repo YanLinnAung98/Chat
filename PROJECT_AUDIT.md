@@ -1,88 +1,88 @@
 # Family Chat — Engineering Audit
 
-Audit baseline: repository state inspected after commit `70713c2`. This is a source-level review; no live Firebase project, Android device, Firebase Emulator, or release-signing environment was available.
+Audit baseline: source tree at commit `7d7f0bb`, reviewed 2026-12-14. This is a source-level review. No live Firebase project access, Android device, Firebase Emulator execution or release-signing environment was available.
 
 ## Executive assessment
 
-**Status: prototype / not production-ready.**
+**Status: prototype / not production-ready.** Authentication and profile registration exist, but the Android chat UI remains mostly demo state. Open registration and exclusion of voice messages are approved product decisions.
 
-The Android project currently contains two Kotlin source files. Authentication and profile registration are implemented, but the chat interface is mostly static demo UI. The repository's README previously overstated/contradicted the account model and implementation status; documentation has been corrected.
+## Approved product scope
+
+- Open username registration; no invite gate.
+- No voice-message feature.
+- Real-time 1:1 and group text messaging.
+- Image/file sharing.
+- Push notifications, online/last seen, sent/delivered/read states.
+- Profiles and admin tools.
+- Voice and video calls as distinct calling features.
 
 ## Findings
 
-### P0 — Family membership is not restricted
-- Registration is open.
-- Firestore `familyMember()` returns true for any authenticated UID with a `users/{uid}` document.
-- The registration transaction creates that document for any registrant.
-- The legacy web Admin Panel creates invite documents, but Android registration does not redeem or validate them.
-- Impact: anyone able to access the app can create an account and be treated as a family member. This is incompatible with a private family-only deployment.
-- Required fix: implement trusted admin approval or a server-validated invitation/allowlist. Do not rely on a client-controlled role or a hidden UI control.
-
-### P0 — No real messaging implementation
-- Chat previews are hard-coded local data.
+### P0 — Messaging UI is not connected to Firestore
+- Chat previews are hard-coded.
 - Conversation content is placeholder text.
-- Send clears the input field; it does not write a Firestore message.
-- No Firestore listeners, pagination, retry queue, attachment upload, or message state model is connected.
-- Impact: this is not yet a functioning messenger.
+- Send currently clears the input without writing a message.
+- No live listeners, history pagination, retry behavior or message state is wired.
+- Impact: app is not yet a working messenger.
+- Required: implement Firestore-backed chat creation, membership validation, message send/receive and real-time updates.
+
+### P1 — Open registration and authorization boundary
+- Open registration is an intentional product decision, not a defect.
+- Current `familyMember()` treats any authenticated UID with a `users/{uid}` profile as an app member.
+- Every successful registration creates such a profile.
+- Required: retain open registration but strictly enforce per-conversation membership and prevent users from reading or changing chats they do not belong to. Do not add client-controlled admin roles.
 
 ### P1 — Registration recovery and identity model
 - Username aliases are email-shaped Firebase Auth identifiers, not real mailboxes.
 - Standard email verification/reset flows cannot reach the user.
-- Account recovery needs a trusted server/Admin SDK workflow or a redesigned phone/passkey identity strategy.
-- Registration rolls back/deletes the newly created Auth user if profile/username transaction fails; verify behavior and provide recovery for partial failures.
+- Account recovery needs a trusted admin recovery process or a redesigned identity strategy.
+- Registration rolls back/deletes the newly created Auth user if profile/username transaction fails; verify partial-failure behavior and provide a safe retry path.
 
-### P1 — Firestore rules require emulator tests
-- Rules are security-sensitive and have not been demonstrated by an automated rules test suite.
-- User profile reads are available to signed-in family members.
-- Chat creation lets a family member specify member IDs; membership policy must be validated before enabling production use.
-- Message rules currently support text-only messages and immutable messages.
-- Add Firebase Emulator Suite tests for unauthenticated access, non-member reads, member reads/writes, user enumeration, username collisions, and privilege escalation.
+### P1 — Firestore rules need automated tests
+- Rules have not been demonstrated by an automated Firebase Emulator test suite.
+- Chat creation and member-ID assignment require careful authorization tests.
+- Add tests for unauthenticated access, non-member reads/writes, member reads/writes, username collisions, profile enumeration and privilege escalation.
 
-### P1 — CI Firebase configuration safety
-- Earlier workflow versions allowed a placeholder Firebase config when secrets were missing.
-- This has been changed: Android CI now fails when neither Firebase config secret is present, and the base64 path validates the expected project ID and package name.
-- Confirm the next CI run uses the intended Firebase secret and inspect only step status, never print the secret.
+### P1 — CI and release engineering
+- CI requires a Firebase client config secret and validates project ID/package name; dummy config fallback has been removed.
+- Workflow currently produces a debug APK only.
+- No release signing, versionCode policy, release notes, artifact provenance or automated Android test suite exists.
+- Add Gradle wrapper/reproducible build metadata if not maintained outside the repository.
 
-### P1 — Release engineering is incomplete
-- Workflow assembles a debug APK only.
-- No release signing, Play/App distribution channel, versionCode policy, release notes, or artifact provenance is configured.
-- No automated unit, integration, or UI tests are present.
-- Add Gradle wrapper files and reproducible build metadata if not maintained outside the repository.
-
-### P2 — Features and Android platform integration
-- FCM dependency exists but token registration, notification channel, message delivery, and notification routing are not wired.
+### P2 — Planned features and platform integration
+- FCM dependency exists but token registration, notification channel, delivery and deep-link routing are not wired.
 - Realtime Database dependency exists but presence/call signaling is not wired.
-- Voice/video call buttons are placeholders; WebRTC, TURN, runtime permissions, foreground service, and call lifecycle are absent.
-- Camera/microphone/notification permissions are declared, but there is no feature implementation or runtime permission flow.
-- No Storage dependency/rules are present for image, file, or voice attachments.
-- No crash reporting, analytics/privacy consent, accessibility verification, or offline-state handling is present.
+- Voice/video call buttons are placeholders; WebRTC, TURN, runtime permissions, foreground service and call lifecycle are absent.
+- Image/file sharing requires Firebase Storage integration and strict Storage rules.
+- Voice messages are explicitly out of scope and must not be added.
+- No crash reporting, offline-state handling or accessibility verification is present.
 
 ### P2 — Admin web panel
-- The panel still creates/revokes legacy invite records.
-- It does not approve members or connect invites to the Android registration flow.
-- It should not be treated as an effective access-control boundary until backend enforcement is implemented.
+- Existing panel is a legacy invitation interface and not a complete user-management console.
+- Admin role management must remain trusted and must not be granted by client-side writes.
 
 ## Changes made during this review
 
-1. Android CI no longer silently builds with a dummy Firebase project when secrets are missing.
-2. The base64 Firebase config path now validates project ID `chat-a447e`, package `com.yan.familychat`, and a plausible API key string.
-3. README and family setup instructions now describe the actual open-registration model, current feature gaps, and family-only security risk.
+1. Documented the approved open-registration model.
+2. Explicitly removed voice messages from product scope while retaining voice/video calling as planned separate features.
+3. Clarified that open registration still requires per-conversation authorization and that the repository is public.
+4. Retained the CI rule that builds fail when Firebase config secrets are missing.
 
-## Required release gates
+## Release gates
 
-- [ ] Choose and implement family membership policy (admin approval or secure invitation/allowlist).
-- [ ] Add and pass Firebase Emulator security-rule tests.
 - [ ] Implement Firestore-backed direct and group text messaging.
-- [ ] Verify registration/sign-in on physical Android devices with the production Firebase project.
-- [ ] Implement account recovery that does not depend on a non-existent mailbox.
-- [ ] Implement FCM notifications and test background/terminated app behavior.
-- [ ] Implement media/voice uploads with Storage security rules and quotas.
-- [ ] Implement online/last-seen and read receipts with privacy controls.
-- [ ] Implement voice/video calls with a documented TURN cost decision.
+- [ ] Enforce and test per-chat membership authorization.
+- [ ] Add Firebase Emulator security-rule tests.
+- [ ] Verify register/sign-in and account recovery on physical Android devices.
+- [ ] Implement image/file uploads and Storage rules.
+- [ ] Implement FCM push notifications and test background/terminated behavior.
+- [ ] Implement online/last-seen and sent/delivered/read receipts.
+- [ ] Implement voice/video calling with a documented TURN cost decision.
+- [ ] Complete profile and admin member-management tools.
 - [ ] Add unit/UI/integration tests and crash handling.
-- [ ] Configure signed release builds, versioning, and secure key storage.
-- [ ] Complete privacy/security review and end-to-end family acceptance testing.
+- [ ] Configure signed release builds, versioning and secure key storage.
+- [ ] Complete privacy/security review and end-to-end acceptance testing.
 
-## Important scope note
+## Important note
 
-A successful GitHub Actions debug build proves that the source compiles and an APK artifact is produced. It does not prove that Firebase rules are deployed, that the Firebase runtime configuration is correct on-device, or that any unfinished messenger feature works.
+A successful GitHub Actions debug build proves compilation and packaging only. It does not prove Firebase runtime behavior, deployed rules, security or feature completeness.
