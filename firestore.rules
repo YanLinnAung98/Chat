@@ -27,7 +27,10 @@ service cloud.firestore {
     }
 
     match /users/{uid} {
-      allow get, list: if isFamilyMember();
+      // An approved user may check their own profile before first creation.
+      allow get: if isApprovedFamilyEmail()
+        && (request.auth.uid == uid || isFamilyMember());
+      allow list: if isFamilyMember();
       allow create: if isApprovedFamilyEmail()
         && request.auth.uid == uid
         && request.resource.data.keys().hasOnly([
