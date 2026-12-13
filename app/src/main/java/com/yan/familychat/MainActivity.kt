@@ -126,13 +126,11 @@ private fun AuthScreen() {
                     modifier = Modifier.fillMaxWidth()) {
                     Text(if (busy) "Please wait…" else if (registerMode) "Register" else "Sign in")
                 }
-                TextButton(onClick = { registerMode = !registerMode; message = "" },
-                    modifier = Modifier.fillMaxWidth()) {
-                    Text(if (registerMode) "Already have an account? Sign in"
-                        else "New family member? Register with invite code")
-                }
-                Text("No email address required • Invite code required for registration",
-                    color = Color.Gray, fontSize = 12.sp)
+                Text(
+                    "အကောင့်အသစ်ဖွင့်ခြင်းကို ယာယီပိတ်ထားပါတယ်။ Admin အကောင့် ပြန်လည်အသုံးပြုနိုင်တဲ့အခါ မိသားစုဝင်အသစ်များအတွက် ပြန်ဖွင့်ပေးပါမယ်။",
+                    color = Color.Gray,
+                    fontSize = 12.sp
+                )
             }
         }
     }
