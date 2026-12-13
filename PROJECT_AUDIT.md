@@ -1,6 +1,6 @@
 # Family Chat — Engineering Audit
 
-Audit baseline: source tree at commit `7d7f0bb`, reviewed 2026-12-14. This is a source-level review. No live Firebase project access, Android device, Firebase Emulator execution or release-signing environment was available.
+Audit baseline: source tree after the Firestore text-chat UI/repository commits on 2026-12-14. This is a source-level review. No live Firebase project access, Android device, Firebase Emulator execution or release-signing environment was available.
 
 ## Executive assessment
 
@@ -70,11 +70,11 @@ Audit baseline: source tree at commit `7d7f0bb`, reviewed 2026-12-14. This is a 
 
 ## Release gates
 
-- [ ] Implement Firestore-backed direct and group text messaging.
+- [ ] Verify Firestore-backed direct text messaging on two physical accounts.\n- [ ] Connect group creation UI and verify group messaging.
 - [ ] Enforce and test per-chat membership authorization.
 - [ ] Add Firebase Emulator security-rule tests.
 - [ ] Verify register/sign-in and account recovery on physical Android devices.
-- [ ] Implement image/file uploads and Storage rules.
+- [ ] Implement image/file uploads and Storage rules.\n- [ ] Deploy and test the current Firestore rules and indexes.
 - [ ] Implement FCM push notifications and test background/terminated behavior.
 - [ ] Implement online/last-seen and sent/delivered/read receipts.
 - [ ] Implement voice/video calling with a documented TURN cost decision.
