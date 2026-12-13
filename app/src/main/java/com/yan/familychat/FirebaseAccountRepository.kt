@@ -25,54 +25,34 @@ class FirebaseAccountRepository(
 
     private fun loginAlias(username: String) = "$username@chat-a447e.firebaseapp.com"
 
-    private fun hashInviteCode(code: String): String {
-        val normalized = code.trim().uppercase()
-        require(normalized.matches(Regex("^[A-Z0-9-]{8,32}$"))) {
-            "Invite code format is invalid."
-        }
-        return MessageDigest.getInstance("SHA-256")
-            .digest(normalized.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
-    }
-
-    suspend fun register(usernameInput: String, password: String, displayName: String, inviteCode: String) {
+    suspend fun register(usernameInput: String, password: String, displayName: String) {
         val username = normalizeUsername(usernameInput)
         require(password.length >= 8) { "Password must be at least 8 characters." }
         require(displayName.isNotBlank() && displayName.trim().length <= 60) {
             "Display name must be 1–60 characters."
         }
-        val inviteHash = hashInviteCode(inviteCode)
         val user = auth.createUserWithEmailAndPassword(loginAlias(username), password)
             .await().user ?: error("Firebase did not return a user.")
 
         try {
             val uid = user.uid
-            val inviteRef = firestore.collection("invites").document(inviteHash)
             val usernameRef = firestore.collection("usernames").document(username)
             val profileRef = firestore.collection("users").document(uid)
 
             firestore.runTransaction { tx ->
-                val invite = tx.get(inviteRef)
                 val existingUsername = tx.get(usernameRef)
-                check(invite.exists() && invite.getBoolean("used") == false) {
-                    "Invite code is invalid or has already been used."
-                }
                 check(!existingUsername.exists()) { "This username is already taken." }
-
-                tx.update(inviteRef, mapOf(
-                    "used" to true,
-                    "redeemedBy" to uid,
-                    "redeemedAt" to FieldValue.serverTimestamp()
-                ))
                 tx.set(profileRef, mapOf(
                     "uid" to uid,
                     "username" to username,
                     "displayName" to displayName.trim(),
-                    "inviteHash" to inviteHash,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 ))
-                tx.set(usernameRef, mapOf("uid" to uid, "createdAt" to FieldValue.serverTimestamp()))
+                tx.set(usernameRef, mapOf(
+                    "uid" to uid,
+                    "createdAt" to FieldValue.serverTimestamp()
+                ))
             }.await()
         } catch (error: Exception) {
             try { user.delete().await() } catch (_: Exception) { auth.signOut() }
@@ -89,7 +69,7 @@ class FirebaseAccountRepository(
         val profile = firestore.collection("users").document(user.uid).get().await()
         if (!profile.exists()) {
             auth.signOut()
-            error("This account has not been activated by a valid family invitation.")
+            error("Account profile is missing. Please contact support.")
         }
     }
 
