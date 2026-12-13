@@ -14,6 +14,7 @@ data class FamilyChatConversation(
     val id: String,
     val memberIds: List<String>,
     val type: String,
+    val title: String,
     val lastMessage: String,
     val lastMessageSenderId: String
 )
@@ -193,6 +194,7 @@ class FirebaseChatRepository(
             id = id,
             memberIds = members,
             type = getString("type") ?: "direct",
+            title = getString("title") ?: "",
             lastMessage = getString("lastMessage") ?: "",
             lastMessageSenderId = getString("lastMessageSenderId") ?: ""
         )
