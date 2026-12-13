@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Family Chat Admin</title><style>
+body{max-width:760px;margin:32px auto;padding:0 16px;font:16px system-ui;color:#17324d;background:#f4f7fa}
+.card{background:white;border-radius:16px;padding:20px;margin:16px 0;box-shadow:0 2px 14px #17324d12}
+input,textarea,button{font:inherit;padding:11px;border:1px solid #ccd6df;border-radius:9px;box-sizing:border-box}
+input{width:100%;margin:6px 0 12px}button{background:#17324d;color:white;border:0;cursor:pointer;margin:4px 0}
+.hidden{display:none}.muted{color:#647789;font-size:14px}.code{font-size:24px;letter-spacing:2px;font-weight:700;overflow-wrap:anywhere}
+li{padding:10px 0;border-bottom:1px solid #edf0f3}
+</style></head><body>
+<h1>Family Chat Admin</h1><p class="muted">Create one-time family invitation codes. Only code hashes are stored.</p>
+<section class="card" id="config"><h2>Firebase Web App Config</h2>
+<p class="muted">Paste the public web config from Firebase Console → Project settings → Your apps.</p>
+<textarea id="firebaseConfig" rows="7" style="width:100%" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}'></textarea>
+<button id="loadConfig">Connect Firebase</button></section>
+<section class="card hidden" id="login"><h2>Admin sign in</h2>
+<label>Username</label><input id="username" autocomplete="username"><label>Password</label>
+<input id="password" type="password" autocomplete="current-password"><button id="signIn">Sign in</button><p id="loginMsg" class="muted"></p></section>
+<section class="card hidden" id="dashboard"><h2>Invitations</h2>
+<label>Label (optional)</label><input id="label" maxlength="40" placeholder="Family member">
+<button id="createInvite">Generate invite code</button><div id="newCode"></div>
+<h3>Existing codes</h3><ul id="inviteList"></ul><button id="signOut">Sign out</button></section>
+<p id="status" class="muted"></p>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {getAuth,signInWithEmailAndPassword,signOut as authSignOut} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import {getFirestore,doc,getDoc,collection,setDoc,getDocs,deleteDoc,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+let auth,db;const $=id=>document.getElementById(id);
+const alias=u=>u.trim().toLowerCase()+"@familychat.invalid";
+async function sha(s){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}
+function makeCode(){const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789",a=new Uint8Array(12);crypto.getRandomValues(a);return [...a].map(x=>alphabet[x%alphabet.length]).join("").match(/.{1,4}/g).join("-")}
+$("loadConfig").onclick=()=>{try{const app=initializeApp(JSON.parse($("firebaseConfig").value));auth=getAuth(app);db=getFirestore(app);$("config").classList.add("hidden");$("login").classList.remove("hidden");$("status").textContent="Firebase connected"}catch(e){$("status").textContent=e.message}};
+$("signIn").onclick=async()=>{try{await signInWithEmailAndPassword(auth,alias($("username").value),$("password").value);const adminDoc=await getDoc(doc(db,"admins",auth.currentUser.uid));if(!adminDoc.exists()){await authSignOut(auth);throw Error("This account is not an authorized admin.")}$("login").classList.add("hidden");$("dashboard").classList.remove("hidden");await refresh()}catch(e){$("loginMsg").textContent=e.message}};
+$("signOut").onclick=async()=>{await authSignOut(auth);$("dashboard").classList.add("hidden");$("login").classList.remove("hidden")};
+$("createInvite").onclick=async()=>{try{const raw=makeCode(),hash=await sha(raw);await setDoc(doc(db,"invites",hash),{used:false,createdAt:serverTimestamp(),createdBy:auth.currentUser.uid,label:$("label").value.trim()});const p=document.createElement("p");p.className="code";p.textContent=raw;$("newCode").replaceChildren(p);const b=document.createElement("button");b.textContent="Copy code";b.onclick=()=>navigator.clipboard.writeText(raw);$("newCode").append(b);await refresh()}catch(e){$("status").textContent=e.message}};
+async function refresh(){const snap=await getDocs(collection(db,"invites"));const ul=$("inviteList");ul.replaceChildren();snap.forEach(d=>{const v=d.data(),li=document.createElement("li");li.textContent=(v.label||"Family invite")+" — "+(v.used?"Redeemed":"Unused");if(!v.used){const b=document.createElement("button");b.textContent="Revoke";b.onclick=async()=>{await deleteDoc(doc(db,"invites",d.id));await refresh()};li.append(" ",b)}ul.append(li)})}
+</script></body></html>
