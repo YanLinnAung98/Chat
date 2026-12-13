@@ -1,35 +1,62 @@
 # Family Chat
 
-Private Android messenger for a small invited family group (approximately 5–10 members).
+A private-family Android messenger project built with Kotlin, Jetpack Compose, and Firebase.
 
-## Technology
-- Kotlin + Jetpack Compose
-- Firebase Authentication
-- Cloud Firestore
-- Firebase Cloud Messaging
-- Firebase Realtime Database (presence and call signaling planned)
-- WebRTC (voice/video calling planned)
+## Platform and services
 
-## Firebase project configuration
-The Android application ID is **com.yan.familychat** and is registered in the Firebase client configuration for project **chat-a447e**.
+- Android: Kotlin, Jetpack Compose, Material 3
+- Authentication: Firebase Authentication Email/Password using username-derived aliases
+- Database: Cloud Firestore
+- Push notifications: Firebase Cloud Messaging dependency is present; app integration is not complete
+- Realtime Database: dependency is present; presence/call signaling is not complete
+- Build: GitHub Actions debug APK workflow
 
-1. Install Android Studio and JDK 17.
-2. Place your Firebase Android configuration at `app/google-services.json`.
-3. The configuration file is intentionally ignored by Git and must not be committed.
-4. Enable Email/Password in Firebase Authentication.
-5. Create Cloud Firestore.
-6. Keep the deny-by-default Firestore rules until authenticated family membership and authorization rules are implemented and tested.
+## Firebase project
 
-## Current status
-This repository is the initial Android project scaffold and UI prototype. The chat list and conversation screens currently use local demo state. **Real authentication, family invitations, message persistence, push notifications, voice messages, presence, read receipts, and calls are not implemented yet.** Do not distribute this prototype as a functioning private messenger.
+- Firebase project ID: `chat-a447e`
+- Android application ID: `com.yan.familychat`
+- Place the Android Firebase client configuration at `app/google-services.json` locally.
+- The configuration file is excluded by `.gitignore`; do not commit it.
+- GitHub Actions requires `GOOGLE_SERVICES_JSON` or `GOOGLE_SERVICES_JSON_BASE64` repository secret. Builds must fail rather than silently use a placeholder Firebase project.
 
-## Planned implementation sequence
-1. Firebase email/password authentication and invite-only family membership.
-2. Secure Firestore data model and one-to-one/group text messaging.
-3. Push notifications and online/last-seen presence.
-4. Sent/delivered/read indicators and voice messages.
-5. WebRTC voice/video calling and a tested TURN relay plan.
-6. Security review, Android device testing, and signed APK release.
+## Account model and security
 
-## Free-tier considerations
-Use Firebase Spark where supported and monitor quotas. Reliable voice/video calls may require TURN relay infrastructure and data transfer that cannot be guaranteed to remain free. No paid service should be enabled without explicit approval.
+The current app supports open username registration. Firebase Auth receives a username-derived email-shaped alias; users do not need a real mailbox. Usernames are 3–24 characters, passwords at least 8 characters, and display names 1–60 characters.
+
+**Important:** open registration currently treats every successfully created user profile as a family member. This is not suitable for a publicly distributed family-only messenger. Before public distribution, implement admin approval or a secure family allowlist/invitation flow and test the Firestore rules. Do not publish service-account credentials or admin passwords.
+
+## Implementation status
+
+The current repository is an early prototype, not a production-ready messenger.
+
+| Feature | Current status |
+|---|---|
+| Username/password registration | Implemented; requires end-to-end device verification |
+| Sign-in and auth-state gate | Implemented |
+| User profile creation | Implemented |
+| Live chat list | Demo data only |
+| Direct/group chat persistence | Not implemented in Android UI |
+| Text message send/receive | Not implemented |
+| Image/file/voice messages | Not implemented |
+| Push notifications | Dependency only; not wired |
+| Online/last seen | Not implemented |
+| Sent/delivered/read receipts | Not implemented |
+| Voice/video calls | Not implemented |
+| Admin approval/member management | Not implemented |
+| Signed release APK and release signing | Not configured |
+
+## Development and validation
+
+The CI workflow currently assembles a debug APK. A successful build confirms compilation and packaging only; it does not prove Firebase runtime behavior, security-rule correctness, or feature completeness.
+
+Recommended next milestones:
+
+1. Add automated unit and Firebase Emulator security-rule tests.
+2. Implement and test member approval/allowlisting without exposing family data.
+3. Implement Firestore-backed direct and group messaging.
+4. Add image, file, and voice-message uploads with Storage rules and quotas.
+5. Add FCM push notifications and presence/read-state design.
+6. Add WebRTC calling with an explicitly approved TURN cost plan.
+7. Add signed release builds, versioning, crash reporting, privacy policy, and device QA.
+
+Firebase Spark free-tier quotas should be monitored. Voice/video relay traffic may incur costs; no paid service should be enabled without explicit approval.
