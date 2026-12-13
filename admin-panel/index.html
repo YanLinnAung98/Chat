@@ -11,7 +11,15 @@ li{padding:10px 0;border-bottom:1px solid #edf0f3}
 <h1>Family Chat Admin</h1><p class="muted">Create one-time family invitation codes. Only code hashes are stored.</p>
 <section class="card" id="config"><h2>Firebase Web App Config</h2>
 <p class="muted">Paste the public web config from Firebase Console → Project settings → Your apps.</p>
-<textarea id="firebaseConfig" rows="7" style="width:100%" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}'></textarea>
+<textarea id="firebaseConfig" rows="9" style="width:100%">{
+  "apiKey": "AIzaSyD_ZVDzYMDxLXh_ebDlnSp3aqzIeHdM0Rc",
+  "authDomain": "chat-a447e.firebaseapp.com",
+  "projectId": "chat-a447e",
+  "storageBucket": "chat-a447e.firebasestorage.app",
+  "messagingSenderId": "376540218631",
+  "appId": "1:376540218631:web:ebb9f6914c63235decb1a2",
+  "measurementId": "G-YPBM12CC6L"
+}</textarea>
 <button id="loadConfig">Connect Firebase</button></section>
 <section class="card hidden" id="login"><h2>Admin sign in</h2>
 <label>Username</label><input id="username" autocomplete="username"><label>Password</label>
