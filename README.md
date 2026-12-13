@@ -42,9 +42,9 @@ This is still an active prototype and is not yet production-ready.
 |---|---|
 | Username/password registration and sign-in | Implemented; device verification still required |
 | User profile creation | Implemented |
-| Firestore-backed 1:1 and group text chat | Not yet implemented |
-| Real-time message listeners and history | Not yet implemented |
-| Image/file sharing | Not yet implemented |
+| Firestore text-chat repository and 1:1 chat UI | Implemented in source; CI/device verification pending |
+| Real-time conversation/message listeners | Implemented in source; Firestore indexes/rules deployment and device verification pending |
+| Image/file sharing | Not implemented |
 | Voice messages | Explicitly out of scope |
 | Push notifications | Dependency only; integration incomplete |
 | Online/last seen | Not implemented |
