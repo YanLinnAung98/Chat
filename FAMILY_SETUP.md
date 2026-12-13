@@ -1,58 +1,58 @@
-# Family Chat — Firebase family access setup
+# Family Chat — Username + Admin Invite access
 
-The Firestore rules in this repository now require an administrator-managed
-email allowlist and a verified Firebase Authentication email.
+Family members do not need an existing email address. They register with a
+username, password, display name, and a one-time invite code issued by the admin.
 
-## Important: do not publish the rules before preparing the allowlist
+## Account model
 
-Publishing the rules without first creating the allowlist documents will block
-all app users from Firestore, including the owner.
+Firebase Authentication's standard password provider requires an email-shaped
+identifier. The Android app derives a private, non-deliverable login alias from
+the username (username@familychat.invalid). No real mailbox is collected,
+verified, or sent.
 
-## 1. Enable email/password authentication
+Usernames are 3–24 lowercase Latin letters, digits, underscore, dot, or hyphen.
+Passwords must be at least 8 characters. Email-based password reset is not
+available with this account model. Users can change their password while signed
+in; a secure admin-assisted recovery flow requires a trusted server/Admin SDK.
 
-In Firebase Console, open Authentication → Sign-in method and enable
-Email/Password. Require users to verify their email before using the app.
+## One-time invite flow
 
-## 2. Add the approved family email addresses
+1. Admin signs in to the separate admin panel with an existing admin account.
+2. The panel generates a random code and stores only its SHA-256 hash in invites.
+3. A new member registers with username, password, display name, and code.
+4. Android atomically consumes the invite, creates the profile, and reserves the
+   username in one Firestore transaction.
+5. Firestore rules require invite redemption and profile creation in the same
+   atomic operation. A code cannot be reused.
 
-In Firestore Database, create a collection named `familyAllowlist`.
-For each approved family member, create a document whose document ID is the
-exact email address used by that person in Firebase Authentication.
+## Initial admin bootstrap
 
-Example:
+The project owner must first create one administrator account using a valid
+invite. Copy that account's Firebase Authentication UID from Firebase Console
+→ Authentication. In Firestore, manually create admins/{UID} with a field such
+as role: owner. Client apps cannot create or modify admin records.
 
-- Collection: `familyAllowlist`
-- Document ID: `familymember@example.com`
-- Fields: no fields are required; an empty document is sufficient.
+## Admin panel
 
-Only the project owner/admin should create, edit, or delete these documents.
-The client security rules deny all client access to this collection.
+The static panel is in admin-panel/index.html. Host it on GitHub Pages or open
+it locally. Paste the Firebase web app public configuration, sign in using the
+admin username/password, and create or revoke unused invite codes. The panel
+checks admins/{uid} before showing admin controls.
 
-## 3. Create the first user profile
+## Firebase setup
 
-The app must sign in with an approved, email-verified account, then create
-`users/{Firebase Auth UID}` with these fields:
+- Enable Authentication → Email/Password (email verification is not needed).
+- Enable Cloud Firestore.
+- Bootstrap the first admin before publishing the new rules.
+- Do not put service-account keys, private keys, or admin credentials in GitHub.
+- Firebase client configuration is public; Firestore rules enforce authorization.
 
-- `uid`: the authenticated UID
-- `email`: the exact verified email from Firebase Auth
-- `displayName`: a non-empty name, maximum 60 characters
-- `photoUrl`: optional profile photo URL
-- `createdAt`: server timestamp
-- `updatedAt`: server timestamp
+## Limitations and rollout warning
 
-The first profile can be created by the app after sign-in. It must not try to
-read the family user list before its own profile exists.
+This is a Spark-compatible username alias approach, not a custom Auth provider.
+The alias uses the reserved .invalid domain and is never intended to receive mail.
+Email verification and email-based password reset are unavailable.
 
-## 4. Publish the repository rules
-
-After adding all approved email documents, copy the root `firestore.rules`
-file into Firebase Console → Firestore Database → Rules, then Publish.
-
-Do not replace the rules with a permissive signed-in-users-only rule.
-
-## 5. Current limitations
-
-These rules are a security baseline for the first text-chat stage. They do not
-yet implement invitations, voice-note Storage access, push-notification
-authorization, presence, or call signaling. Do not treat those features as
-implemented until their corresponding code and rules have been added and tested.
+The new Android registration repository and rules are source changes only. They
+must be connected to the Compose screens and tested before an APK is considered
+ready. Do not publish the new rules until the first admin document exists.
