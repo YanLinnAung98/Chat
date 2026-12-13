@@ -39,7 +39,7 @@ jobs:
         run: |
           mkdir -p app
           printf '%s' "$FIREBASE_CONFIG_JSON" > app/google-services.json
-          jq -e '.project_info.project_id and .client[0].client_info.android_client_info.package_name == "com.yan.familychat" and .client[0].api_key[0].current_key' app/google-services.json >/dev/null
+          jq -e '.project_info.project_id == "chat-a447e" and .client[0].client_info.android_client_info.package_name == "com.yan.familychat" and (.client[0].api_key[0].current_key | type == "string" and length > 20)' app/google-services.json >/dev/null
 
       - name: Create Firebase config from base64 secret
         if: ${{ env.GOOGLE_SERVICES_JSON == '' && env.GOOGLE_SERVICES_JSON_BASE64 != '' }}
