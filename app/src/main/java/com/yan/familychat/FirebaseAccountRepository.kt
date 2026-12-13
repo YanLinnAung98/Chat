@@ -23,7 +23,7 @@ class FirebaseAccountRepository(
         return value
     }
 
-    private fun loginAlias(username: String) = "$username@familychat.invalid"
+    private fun loginAlias(username: String) = "$username@chat-a447e.firebaseapp.com"
 
     private fun hashInviteCode(code: String): String {
         val normalized = code.trim().uppercase()
