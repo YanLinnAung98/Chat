@@ -1,45 +1,49 @@
-# Family Chat — Username registration and setup
+# Family Chat — Account and Firebase setup
 
-## Current account flow
+## Account flow
 
-Users can create an account inside the Android app without a real email mailbox. Firebase Authentication's Email/Password provider requires an email-shaped identifier, so the app derives an alias:
+Open registration is intentional: anyone who can access the app may create an account and use it immediately. No invitation code or real email mailbox is required.
+
+Firebase Authentication Email/Password uses a username-derived alias:
 
 `<username>@chat-a447e.firebaseapp.com`
 
-The alias is not a mailbox and must not be used for email verification or password-reset delivery.
+The alias is an internal sign-in identifier, not a mailbox. Do not expect email verification or password-reset emails to reach it.
 
-- Username: 3–24 lowercase Latin letters, digits, underscore, dot, or hyphen.
+- Username: 3–24 lowercase Latin letters, digits, underscore, dot or hyphen.
 - Password: at least 8 characters.
 - Display name: 1–60 characters.
-- Registration creates a Firebase Auth account and a Firestore user profile/username mapping.
-- The app keeps the newly created Auth session active so a successful registration should enter the app directly.
+- Registration creates a Firebase Auth account and Firestore profile/username mapping.
+- After successful registration the Auth session should remain active and the app should open without a second login.
 
-## Critical family-only security warning
+## Product scope
 
-Registration is currently open. Firestore's `familyMember()` check recognizes any authenticated account with a `users/{uid}` profile. Therefore, a person who can access the app and register may become a member under the current rules.
+- Included: 1:1 text chat, group text chat, image/file sharing, push notifications, online/last seen, read receipts, profiles, voice calls and video calls.
+- Explicitly excluded: voice messages.
+- Voice/video calls are separate features and may still need microphone/camera permissions.
 
-Do not distribute the app publicly or treat it as a secure family-only messenger until one of these is implemented and tested:
-- admin-approved membership, or
-- a secure allowlist/invitation flow that cannot be bypassed by client writes.
+## Security expectations
 
-The Admin Panel is a legacy invitation-code interface and is not currently wired into Android registration. Do not assume that creating an invite in the panel restricts app registration.
+Open registration does not mean unrestricted database access. Firestore must require authentication and verify conversation membership for every chat/message read or write. Users must not be able to access another conversation by guessing its document ID or changing client-side data.
+
+The repository is public. Do not commit Firebase service-account credentials, private keys, signing keys, admin passwords or private family data. The Android client config is not a service-account credential, but keep the local file excluded from Git as configured.
 
 ## Firebase setup
 
 1. Enable Authentication → Email/Password in Firebase Console.
 2. Enable Cloud Firestore.
-3. Review and publish `firestore.rules` only after testing them in the Firebase Emulator Suite.
+3. Review and publish `firestore.rules` only after validating them in Firebase Emulator Suite.
 4. Keep `app/google-services.json` local and uncommitted.
-5. For GitHub Actions, store the full Android config JSON in the repository secret `GOOGLE_SERVICES_JSON` (or its base64 form in `GOOGLE_SERVICES_JSON_BASE64`). Never put service-account JSON, private keys, or admin passwords in these secrets.
+5. GitHub Actions needs the full client config in repository secret `GOOGLE_SERVICES_JSON` or `GOOGLE_SERVICES_JSON_BASE64`. Never put service-account JSON in these secrets.
 
 ## Admin bootstrap
 
-Admin documents are under `admins/{uid}`. Client rules deny creating or modifying admin records. Create or promote admins only through a trusted Firebase Admin SDK process or a carefully controlled Firebase Console action.
+Admin records live under `admins/{uid}`. Client rules deny creating or modifying admin records. Admin privileges must be granted through a trusted administrative process, not from the Android client.
 
 ## Known limitations
 
-- Password reset is not available through email because username aliases are not real mailboxes.
-- The Android chat list and conversation UI are currently demo state, not Firestore-backed.
-- The web Admin Panel still manages legacy invites and is not a complete member-approval console.
-- Push notifications, presence, read receipts, media/voice messages, and voice/video calls are not implemented.
+- Username aliases are not real mailboxes; account recovery requires a separate trusted recovery design.
+- Android chat list and conversation UI are currently demo state, not yet Firestore-backed.
+- Push notifications, presence, read receipts, image/file upload and voice/video calling are not implemented.
+- The web Admin Panel is not yet a complete user-management console.
 - Debug APK build success is not production validation.
