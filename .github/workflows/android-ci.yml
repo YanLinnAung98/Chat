@@ -28,10 +28,18 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      # A real config is supplied securely through a GitHub Actions secret.
-      # Pull requests without the secret use a compile-only placeholder.
-      - name: Create Firebase config from repository secret
-        if: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 != '' }}
+      # Prefer the raw JSON secret for phone-only setup; retain base64 compatibility.
+      - name: Create Firebase config from raw JSON secret
+        if: ${{ secrets.GOOGLE_SERVICES_JSON != '' }}
+        env:
+          FIREBASE_CONFIG_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          mkdir -p app
+          printf '%s' "$FIREBASE_CONFIG_JSON" > app/google-services.json
+          jq -e '.project_info.project_id and .client[0].client_info.android_client_info.package_name == "com.yan.familychat" and .client[0].api_key[0].current_key' app/google-services.json >/dev/null
+
+      - name: Create Firebase config from base64 secret
+        if: ${{ secrets.GOOGLE_SERVICES_JSON == '' && secrets.GOOGLE_SERVICES_JSON_BASE64 != '' }}
         env:
           FIREBASE_CONFIG_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
@@ -40,7 +48,7 @@ jobs:
           jq -e '.project_info.project_id and .client[0].client_info.android_client_info.package_name == "com.yan.familychat" and .client[0].api_key[0].current_key' app/google-services.json >/dev/null
 
       - name: Create compile-only Firebase config when secret is unavailable
-        if: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 == '' }}
+        if: ${{ secrets.GOOGLE_SERVICES_JSON == '' && secrets.GOOGLE_SERVICES_JSON_BASE64 == '' }}
         run: |
           mkdir -p app
           cat > app/google-services.json <<'JSON'
