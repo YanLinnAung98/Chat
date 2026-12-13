@@ -53,29 +53,13 @@ jobs:
           else
             printf '%s' "$FIREBASE_CONFIG_BASE64" | base64 --decode > app/google-services.json
           fi
-          jq -e '.project_info.project_id and .client[0].client_info.android_client_info.package_name == "com.yan.familychat" and .client[0].api_key[0].current_key' app/google-services.json >/dev/null
+          jq -e '.project_info.project_id == "chat-a447e" and .client[0].client_info.android_client_info.package_name == "com.yan.familychat" and (.client[0].api_key[0].current_key | type == "string" and length > 20)' app/google-services.json >/dev/null
 
-      - name: Create compile-only Firebase config when secret is unavailable
+      - name: Fail when Firebase config secret is missing
         if: ${{ env.GOOGLE_SERVICES_JSON == '' && env.GOOGLE_SERVICES_JSON_BASE64 == '' }}
         run: |
-          mkdir -p app
-          cat > app/google-services.json <<'JSON'
-          {
-            "project_info": {
-              "project_number": "000000000000",
-              "project_id": "family-chat-ci",
-              "storage_bucket": "family-chat-ci.firebasestorage.app"
-            },
-            "client": [{
-              "client_info": {
-                "mobilesdk_app_id": "1:000000000000:android:0000000000000000000000",
-                "android_client_info": { "package_name": "com.yan.familychat" }
-              },
-              "api_key": [{ "current_key": "ci-placeholder-key" }]
-            }],
-            "configuration_version": "1"
-          }
-          JSON
+          echo "::error::Set GOOGLE_SERVICES_JSON or GOOGLE_SERVICES_JSON_BASE64 in repository Actions secrets."
+          exit 1
 
       - name: Assemble debug APK
         run: gradle --no-daemon assembleDebug
