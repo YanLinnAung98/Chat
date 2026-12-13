@@ -7,7 +7,7 @@ username, password, display name, and a one-time invite code issued by the admin
 
 Firebase Authentication's standard password provider requires an email-shaped
 identifier. The Android app derives a private, non-deliverable login alias from
-the username (username@familychat.invalid). No real mailbox is collected,
+the username (username@chat-a447e.firebaseapp.com). No real mailbox is collected,
 verified, or sent.
 
 Usernames are 3–24 lowercase Latin letters, digits, underscore, dot, or hyphen.
@@ -31,7 +31,7 @@ Bootstrap the first admin manually because no admin exists yet to issue the
 first invite:
 
 1. In Firebase Console → Authentication, create an initial Auth user with a
-   username alias such as owner@familychat.invalid and a strong password.
+   username alias such as owner@chat-a447e.firebaseapp.com and a strong password.
 2. Copy its UID. In Firestore Console, manually create admins/{UID} with
    role: owner.
 3. Also create users/{UID} with uid, username, displayName, createdAt and
@@ -62,7 +62,7 @@ checks admins/{uid} before showing admin controls.
 ## Limitations and rollout warning
 
 This is a Spark-compatible username alias approach, not a custom Auth provider.
-The alias uses the reserved .invalid domain and is never intended to receive mail.
+The alias uses the project-specific firebaseapp.com domain and is never intended to receive mail.
 Email verification and email-based password reset are unavailable.
 
 The new Android registration repository and rules are source changes only. They
