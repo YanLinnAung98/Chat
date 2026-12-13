@@ -4,7 +4,6 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -17,15 +16,15 @@ import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.VideoCall
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import com.google.firebase.auth.FirebaseAuth
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.launch
 
 private val Navy = Color(0xFF17324D)
 private val Teal = Color(0xFF19A7A0)
@@ -41,16 +40,10 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun FamilyChatTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = lightColorScheme(
-            primary = Navy,
-            secondary = Teal,
-            background = Page,
-            surface = Color.White
-        ),
+        colorScheme = lightColorScheme(primary = Navy, secondary = Teal, background = Page, surface = Color.White),
         content = content
     )
 }
-
 
 @Composable
 private fun AuthGate() {
@@ -76,93 +69,95 @@ private fun AuthScreen() {
     var busy by remember { mutableStateOf(false) }
 
     Column(
-        modifier = Modifier.fillMaxSize().background(Page).padding(24.dp),
+        Modifier.fillMaxSize().background(Page).padding(24.dp),
         verticalArrangement = Arrangement.Center
     ) {
-        Text("Family Chat", style = MaterialTheme.typography.headlineLarge,
-            color = Navy, fontWeight = FontWeight.Bold)
+        Text("Family Chat", style = MaterialTheme.typography.headlineLarge, color = Navy, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
-        Text("မိသားစုဝင်များအတွက် သီးသန့် Messenger", color = Color.Gray)
+        Text("မိသားစုနှင့် မိတ်ဆွေများအတွက် Messenger", color = Color.Gray)
         Spacer(Modifier.height(24.dp))
         Surface(shape = RoundedCornerShape(20.dp), color = Color.White, shadowElevation = 2.dp) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(if (registerMode) "Create family account" else "Sign in",
-                    style = MaterialTheme.typography.titleLarge, color = Navy)
-                OutlinedTextField(username, { username = it }, label = { Text("Username") },
-                    modifier = Modifier.fillMaxWidth(), singleLine = true)
-                OutlinedTextField(password, { password = it }, label = { Text("Password") },
-                    modifier = Modifier.fillMaxWidth(), singleLine = true,
-                    visualTransformation = PasswordVisualTransformation())
-                if (registerMode) {
-                    OutlinedTextField(displayName, { displayName = it }, label = { Text("Your name") },
-                        modifier = Modifier.fillMaxWidth(), singleLine = true)
-                }
-                if (message.isNotBlank()) Text(message, color = Color(0xFFB3261E))
-                Button(onClick = {
-                    scope.launch {
-                        busy = true
-                        message = ""
-                        try {
-                            if (registerMode) {
-                                repository.register(username, password, displayName)
-                                // Registration keeps Firebase Auth signed in.
-                                // AuthGate will switch to the chat screen automatically.
-                            } else {
-                                repository.signIn(username, password)
-                            }
-                        } catch (e: Exception) {
-                            message = e.message ?: "Something went wrong."
-                        } finally {
-                            busy = false
+                Text(if (registerMode) "Create account" else "Sign in", style = MaterialTheme.typography.titleLarge, color = Navy)
+                OutlinedTextField(username, { username = it.trimStart() }, label = { Text("Username") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(password, { password = it }, label = { Text("Password") }, modifier = Modifier.fillMaxWidth(), singleLine = true, visualTransformation = PasswordVisualTransformation())
+                if (registerMode) OutlinedTextField(displayName, { displayName = it }, label = { Text("Display name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                if (message.isNotBlank()) Text(message, color = Color(0xFFB3261E), fontSize = 13.sp)
+                Button(
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            message = ""
+                            try {
+                                if (registerMode) repository.register(username, password, displayName)
+                                else repository.signIn(username, password)
+                            } catch (e: Exception) {
+                                message = e.localizedMessage ?: "Something went wrong. Please try again."
+                            } finally { busy = false }
                         }
-                    }
-                }, enabled = !busy && username.isNotBlank() && password.isNotBlank() &&
-                    (!registerMode || displayName.isNotBlank()),
-                    modifier = Modifier.fillMaxWidth()) {
-                    Text(if (busy) "Please wait…" else if (registerMode) "Register" else "Sign in")
-                }
-                TextButton(
-                    onClick = { registerMode = !registerMode; message = ""; password = "" },
+                    },
+                    enabled = !busy && username.isNotBlank() && password.isNotBlank() && (!registerMode || displayName.isNotBlank()),
                     modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(if (registerMode) "Already have an account? Sign in"
-                        else "Create a new account")
+                ) { Text(if (busy) "Please wait…" else if (registerMode) "Register" else "Sign in") }
+                TextButton(onClick = { registerMode = !registerMode; message = ""; password = "" }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (registerMode) "Already have an account? Sign in" else "Create a new account")
                 }
-                Text(
-                    if (registerMode) "အကောင့်ဖွင့်ရန် Email မလိုပါ။ Username၊ Password နှင့် အမည်သာ လိုအပ်ပါတယ်။"
-                    else "မိသားစု Messenger သို့ ဝင်ရောက်ရန် သင့်အကောင့်ကို အသုံးပြုပါ။",
-                    color = Color.Gray,
-                    fontSize = 12.sp
-                )
+                Text("Email မလိုပါ။ Username နှင့် Password ဖြင့် Account ဖွင့်နိုင်ပါတယ်။", color = Color.Gray, fontSize = 12.sp)
             }
         }
     }
 }
 
-private data class ChatPreview(
-    val name: String,
-    val message: String,
-    val time: String,
-    val initials: String,
-    val unread: Int = 0,
-    val online: Boolean = false
-)
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FamilyChatApp() {
+    val auth = remember { FirebaseAuth.getInstance() }
+    val uid = auth.currentUser?.uid ?: return
+    val repository = remember { FirebaseChatRepository() }
+    val chats by repository.observeConversations(uid).collectAsState(initial = emptyList())
+    val users by repository.observeUsers().collectAsState(initial = emptyList())
+    val scope = rememberCoroutineScope()
+    var selectedChat by remember { mutableStateOf<FamilyChatConversation?>(null) }
     var selectedTab by remember { mutableIntStateOf(0) }
-    var selectedChat by remember { mutableStateOf<ChatPreview?>(null) }
-    val chats = listOf(
-        ChatPreview("Family Group", "မိသားစု Group မှ ကြိုဆိုပါတယ်", "Now", "FC", 0, true),
-        ChatPreview("Mum", "Private chat", "—", "M"),
-        ChatPreview("Dad", "Private chat", "—", "D"),
-        ChatPreview("Sister", "Private chat", "—", "S")
-    )
+    var showNewChat by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
 
     if (selectedChat != null) {
-        ChatScreen(chat = selectedChat!!, onBack = { selectedChat = null })
+        ChatScreen(chat = selectedChat!!, uid = uid, repository = repository, onBack = { selectedChat = null })
         return
+    }
+
+    if (showNewChat) {
+        AlertDialog(
+            onDismissRequest = { showNewChat = false },
+            title = { Text("Start a private chat") },
+            text = {
+                if (users.none { it.uid != uid }) Text("No other accounts are available yet.")
+                else LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    items(users.filter { it.uid != uid }, key = { it.uid }) { user ->
+                        TextButton(
+                            onClick = {
+                                scope.launch {
+                                    try {
+                                        val id = repository.createDirectConversation(uid, user.uid)
+                                        selectedChat = chats.firstOrNull { it.id == id }
+                                            ?: FamilyChatConversation(id, listOf(uid, user.uid), "direct", "", "", "")
+                                        showNewChat = false
+                                    } catch (e: Exception) { error = e.localizedMessage ?: "Could not create chat." }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.fillMaxWidth()) {
+                                Text(user.displayName, color = Navy, fontWeight = FontWeight.SemiBold)
+                                Text("@${user.username}", color = Color.Gray, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showNewChat = false }) { Text("Close") } }
+        )
     }
 
     Scaffold(
@@ -171,122 +166,58 @@ private fun FamilyChatApp() {
                 title = {
                     Column {
                         Text("Family Chat", fontWeight = FontWeight.Bold, color = Navy)
-                        Text("Your private family space", fontSize = 12.sp, color = Color.Gray)
+                        Text("Connected account", fontSize = 12.sp, color = Color.Gray)
                     }
                 },
-                actions = {
-                    IconButton(onClick = { }) { Icon(Icons.Default.Add, contentDescription = "New chat") }
-                },
+                actions = { IconButton(onClick = { showNewChat = true }) { Icon(Icons.Default.Add, contentDescription = "New chat") } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White)
             )
         },
         bottomBar = {
             NavigationBar(containerColor = Color.White) {
-                NavigationBarItem(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    icon = { Icon(Icons.Default.Chat, contentDescription = null) },
-                    label = { Text("Chats") }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    icon = { Icon(Icons.Default.Call, contentDescription = null) },
-                    label = { Text("Calls") }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    icon = { Icon(Icons.Default.VideoCall, contentDescription = null) },
-                    label = { Text("Profile") }
-                )
+                NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 }, icon = { Icon(Icons.Default.Chat, null) }, label = { Text("Chats") })
+                NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 }, icon = { Icon(Icons.Default.Call, null) }, label = { Text("Calls") })
+                NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2 }, icon = { Icon(Icons.Default.VideoCall, null) }, label = { Text("Profile") })
             }
         },
         containerColor = Page
     ) { padding ->
         when (selectedTab) {
             0 -> LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(padding),
+                Modifier.fillMaxSize().padding(padding),
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                item {
-                    Text(
-                        "FAMILY MESSAGES",
-                        color = Color.Gray,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                item { Text("CHATS", color = Color.Gray, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                if (chats.isEmpty()) item { EmptyFeature("No conversations yet. Tap + to start a chat.") }
+                items(chats, key = { it.id }) { chat ->
+                    val other = users.firstOrNull { it.uid != uid && it.uid in chat.memberIds }
+                    val title = if (chat.type == "group") chat.title.ifBlank { "Group chat" } else other?.displayName ?: "Private chat"
+                    ConversationRow(title, chat.lastMessage.ifBlank { "Start a conversation" }) { selectedChat = chat }
                 }
-                items(chats) { chat ->
-                    ChatRow(chat = chat, onClick = { selectedChat = chat })
-                }
-                item {
-                    Text(
-                        "Private by invitation • Family members only",
-                        modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
-                        color = Color.Gray,
-                        fontSize = 12.sp
-                    )
-                }
+                if (error.isNotBlank()) item { Text(error, color = Color(0xFFB3261E), fontSize = 12.sp) }
             }
-            1 -> EmptyFeature("Voice and video call history will appear here.")
-            else -> EmptyFeature("Your family profile and app settings will appear here.")
+            1 -> EmptyFeature("Voice and video call history will appear here when calling is implemented.")
+            else -> Column(Modifier.fillMaxSize().padding(padding).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(users.firstOrNull { it.uid == uid }?.displayName ?: "Your profile", style = MaterialTheme.typography.headlineSmall, color = Navy)
+                Text("@${users.firstOrNull { it.uid == uid }?.username.orEmpty()}", color = Color.Gray)
+                OutlinedButton(onClick = { auth.signOut() }) { Text("Sign out") }
+            }
         }
     }
 }
 
 @Composable
-private fun ChatRow(chat: ChatPreview, onClick: () -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
-        color = Color.White,
-        shadowElevation = 1.dp
-    ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box {
-                Box(
-                    modifier = Modifier.size(52.dp).background(
-                        if (chat.name == "Family Group") Teal else Color(0xFFE4EBF2),
-                        CircleShape
-                    ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        chat.initials,
-                        color = if (chat.name == "Family Group") Color.White else Navy,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                if (chat.online) {
-                    Box(
-                        Modifier.size(12.dp)
-                            .background(Color(0xFF31B76A), CircleShape)
-                            .align(Alignment.BottomEnd)
-                    )
-                }
+private fun ConversationRow(title: String, preview: String, onClick: () -> Unit) {
+    Surface(onClick = onClick, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = Color.White, shadowElevation = 1.dp) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(48.dp).background(Teal, CircleShape), contentAlignment = Alignment.Center) {
+                Text(title.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(chat.name, color = Navy, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(4.dp))
-                Text(chat.message, color = Color.Gray, fontSize = 13.sp, maxLines = 1)
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(chat.time, color = Color.Gray, fontSize = 11.sp)
-                if (chat.unread > 0) {
-                    Spacer(Modifier.height(7.dp))
-                    Box(
-                        Modifier.size(21.dp).background(Teal, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(chat.unread.toString(), color = Color.White, fontSize = 11.sp)
-                    }
-                }
+                Text(title, color = Navy, fontWeight = FontWeight.SemiBold)
+                Text(preview, color = Color.Gray, fontSize = 13.sp, maxLines = 1)
             }
         }
     }
@@ -294,63 +225,86 @@ private fun ChatRow(chat: ChatPreview, onClick: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ChatScreen(chat: ChatPreview, onBack: () -> Unit) {
+private fun ChatScreen(
+    chat: FamilyChatConversation,
+    uid: String,
+    repository: FirebaseChatRepository,
+    onBack: () -> Unit
+) {
+    val messages by repository.observeMessages(chat.id).collectAsState(initial = emptyList())
+    val scope = rememberCoroutineScope()
     var draft by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+
     Scaffold(
         topBar = {
             TopAppBar(
-                title = {
-                    Column {
-                        Text(chat.name, color = Navy, fontWeight = FontWeight.Bold)
-                        Text("Family chat", color = Color.Gray, fontSize = 11.sp)
-                    }
-                },
-                navigationIcon = {
-                    TextButton(onClick = onBack) { Text("Back") }
-                },
+                title = { Text(if (chat.type == "group") chat.title.ifBlank { "Group chat" } else "Private chat", color = Navy, fontWeight = FontWeight.Bold) },
+                navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
                 actions = {
-                    IconButton(onClick = { }) { Icon(Icons.Default.Call, contentDescription = "Voice call") }
-                    IconButton(onClick = { }) { Icon(Icons.Default.VideoCall, contentDescription = "Video call") }
+                    IconButton(onClick = { error = "Voice calling is not available in this build yet." }) { Icon(Icons.Default.Call, contentDescription = "Voice call") }
+                    IconButton(onClick = { error = "Video calling is not available in this build yet." }) { Icon(Icons.Default.VideoCall, contentDescription = "Video call") }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White)
             )
         },
         bottomBar = {
-            Row(
-                Modifier.fillMaxWidth().background(Color.White).padding(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    modifier = Modifier.weight(1f),
-                    placeholder = { Text("Write a message…") },
-                    shape = RoundedCornerShape(24.dp),
-                    singleLine = true
-                )
-                Spacer(Modifier.width(8.dp))
-                Button(onClick = { draft = "" }, enabled = draft.isNotBlank()) { Text("Send") }
+            Column(Modifier.fillMaxWidth().background(Color.White).padding(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = draft, onValueChange = { if (it.length <= 4000) draft = it },
+                        modifier = Modifier.weight(1f), placeholder = { Text("Write a message…") },
+                        shape = RoundedCornerShape(24.dp), maxLines = 4
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                busy = true
+                                error = ""
+                                try {
+                                    repository.sendTextMessage(chat.id, uid, draft)
+                                    draft = ""
+                                } catch (e: Exception) { error = e.localizedMessage ?: "Message could not be sent." }
+                                finally { busy = false }
+                            }
+                        },
+                        enabled = draft.isNotBlank() && !busy
+                    ) { Text(if (busy) "…" else "Send") }
+                }
+                if (error.isNotBlank()) Text(error, color = Color(0xFFB3261E), fontSize = 12.sp)
             }
         },
         containerColor = Page
     ) { padding ->
-        Column(
-            Modifier.fillMaxSize().padding(padding).padding(16.dp),
-            verticalArrangement = Arrangement.Bottom
-        ) {
-            Text(
-                "Firebase messaging will be connected in the next implementation stage.",
-                modifier = Modifier.fillMaxWidth(),
-                color = Color.Gray,
-                fontSize = 13.sp
-            )
+        if (messages.isEmpty()) {
+            Box(Modifier.fillMaxSize().padding(padding).padding(24.dp), contentAlignment = Alignment.Center) {
+                Text("No messages yet. Say hello!", color = Color.Gray)
+            }
+        } else {
+            LazyColumn(
+                Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp),
+                contentPadding = PaddingValues(vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(messages, key = { it.id }) { message ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.senderId == uid) Arrangement.End else Arrangement.Start) {
+                        Surface(
+                            color = if (message.senderId == uid) Color(0xFFDDF4F0) else Color.White,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.widthIn(max = 300.dp)
+                        ) { Text(message.text, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), color = Navy) }
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
 private fun EmptyFeature(message: String) {
-    Box(Modifier.fillMaxSize().padding(28.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
         Text(message, color = Color.Gray)
     }
 }
