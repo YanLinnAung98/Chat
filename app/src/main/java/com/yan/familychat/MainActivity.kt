@@ -17,6 +17,9 @@ import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.VideoCall
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -31,7 +34,7 @@ private val Page = Color(0xFFF5F7FA)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { FamilyChatTheme { FamilyChatApp() } }
+        setContent { FamilyChatTheme { AuthGate() } }
     }
 }
 
@@ -46,6 +49,93 @@ private fun FamilyChatTheme(content: @Composable () -> Unit) {
         ),
         content = content
     )
+}
+
+
+@Composable
+private fun AuthGate() {
+    val auth = remember { FirebaseAuth.getInstance() }
+    var currentUser by remember { mutableStateOf(auth.currentUser) }
+    DisposableEffect(auth) {
+        val listener = FirebaseAuth.AuthStateListener { currentUser = it.currentUser }
+        auth.addAuthStateListener(listener)
+        onDispose { auth.removeAuthStateListener(listener) }
+    }
+    if (currentUser == null) AuthScreen() else FamilyChatApp()
+}
+
+@Composable
+private fun AuthScreen() {
+    val repository = remember { FirebaseAccountRepository() }
+    val scope = rememberCoroutineScope()
+    var registerMode by remember { mutableStateOf(false) }
+    var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var displayName by remember { mutableStateOf("") }
+    var inviteCode by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier.fillMaxSize().background(Page).padding(24.dp),
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text("Family Chat", style = MaterialTheme.typography.headlineLarge,
+            color = Navy, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        Text("မိသားစုဝင်များအတွက် သီးသန့် Messenger", color = Color.Gray)
+        Spacer(Modifier.height(24.dp))
+        Surface(shape = RoundedCornerShape(20.dp), color = Color.White, shadowElevation = 2.dp) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(if (registerMode) "Create family account" else "Sign in",
+                    style = MaterialTheme.typography.titleLarge, color = Navy)
+                OutlinedTextField(username, { username = it }, label = { Text("Username") },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(password, { password = it }, label = { Text("Password") },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    visualTransformation = PasswordVisualTransformation())
+                if (registerMode) {
+                    OutlinedTextField(displayName, { displayName = it }, label = { Text("Your name") },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(inviteCode, { inviteCode = it }, label = { Text("Admin invite code") },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true)
+                }
+                if (message.isNotBlank()) Text(message, color = Color(0xFFB3261E))
+                Button(onClick = {
+                    scope.launch {
+                        busy = true
+                        message = ""
+                        try {
+                            if (registerMode) {
+                                repository.register(username, password, displayName, inviteCode)
+                                message = "Account created. Please sign in."
+                                registerMode = false
+                                password = ""
+                                inviteCode = ""
+                            } else {
+                                repository.signIn(username, password)
+                            }
+                        } catch (e: Exception) {
+                            message = e.message ?: "Something went wrong."
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }, enabled = !busy && username.isNotBlank() && password.isNotBlank() &&
+                    (!registerMode || (displayName.isNotBlank() && inviteCode.isNotBlank())),
+                    modifier = Modifier.fillMaxWidth()) {
+                    Text(if (busy) "Please wait…" else if (registerMode) "Register" else "Sign in")
+                }
+                TextButton(onClick = { registerMode = !registerMode; message = "" },
+                    modifier = Modifier.fillMaxWidth()) {
+                    Text(if (registerMode) "Already have an account? Sign in"
+                        else "New family member? Register with invite code")
+                }
+                Text("No email address required • Invite code required for registration",
+                    color = Color.Gray, fontSize = 12.sp)
+            }
+        }
+    }
 }
 
 private data class ChatPreview(
