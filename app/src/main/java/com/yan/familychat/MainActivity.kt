@@ -72,7 +72,6 @@ private fun AuthScreen() {
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var displayName by remember { mutableStateOf("") }
-    var inviteCode by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
 
@@ -107,11 +106,10 @@ private fun AuthScreen() {
                         message = ""
                         try {
                             if (registerMode) {
-                                repository.register(username, password, displayName, inviteCode)
+                                repository.register(username, password, displayName)
                                 message = "Account created. Please sign in."
                                 registerMode = false
                                 password = ""
-                                inviteCode = ""
                             } else {
                                 repository.signIn(username, password)
                             }
@@ -122,12 +120,20 @@ private fun AuthScreen() {
                         }
                     }
                 }, enabled = !busy && username.isNotBlank() && password.isNotBlank() &&
-                    (!registerMode || (displayName.isNotBlank() && inviteCode.isNotBlank())),
+                    (!registerMode || displayName.isNotBlank()),
                     modifier = Modifier.fillMaxWidth()) {
                     Text(if (busy) "Please wait…" else if (registerMode) "Register" else "Sign in")
                 }
+                TextButton(
+                    onClick = { registerMode = !registerMode; message = ""; password = "" },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (registerMode) "Already have an account? Sign in"
+                        else "Create a new account")
+                }
                 Text(
-                    "အကောင့်အသစ်ဖွင့်ခြင်းကို ယာယီပိတ်ထားပါတယ်။ Admin အကောင့် ပြန်လည်အသုံးပြုနိုင်တဲ့အခါ မိသားစုဝင်အသစ်များအတွက် ပြန်ဖွင့်ပေးပါမယ်။",
+                    if (registerMode) "အကောင့်ဖွင့်ရန် Email မလိုပါ။ Username၊ Password နှင့် အမည်သာ လိုအပ်ပါတယ်။"
+                    else "မိသားစု Messenger သို့ ဝင်ရောက်ရန် သင့်အကောင့်ကို အသုံးပြုပါ။",
                     color = Color.Gray,
                     fontSize = 12.sp
                 )
