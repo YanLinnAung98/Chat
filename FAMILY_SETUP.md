@@ -27,10 +27,22 @@ in; a secure admin-assisted recovery flow requires a trusted server/Admin SDK.
 
 ## Initial admin bootstrap
 
-The project owner must first create one administrator account using a valid
-invite. Copy that account's Firebase Authentication UID from Firebase Console
-→ Authentication. In Firestore, manually create admins/{UID} with a field such
-as role: owner. Client apps cannot create or modify admin records.
+Bootstrap the first admin manually because no admin exists yet to issue the
+first invite:
+
+1. In Firebase Console → Authentication, create an initial Auth user with a
+   username alias such as owner@familychat.invalid and a strong password.
+2. Copy its UID. In Firestore Console, manually create admins/{UID} with
+   role: owner.
+3. Also create users/{UID} with uid, username, displayName, createdAt and
+   updatedAt fields, and usernames/{username} with uid and createdAt. Use
+   Console/server-side setup for these bootstrap documents; client rules do not
+   allow users to self-assign admin status.
+4. Open the admin panel and sign in with that username and password. Create
+   the first family invite code.
+
+The initial admin should store a unique username in lowercase. Client apps
+cannot create or modify admin records.
 
 ## Admin panel
 
