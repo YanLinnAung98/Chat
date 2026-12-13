@@ -39,6 +39,8 @@ service cloud.firestore {
         && request.resource.data.used == true
         && request.resource.data.redeemedBy == request.auth.uid
         && request.resource.data.redeemedAt == request.time
+        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.inviteHash == hash
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['used', 'redeemedBy', 'redeemedAt']);
       allow delete: if admin() && resource.data.used == false;
