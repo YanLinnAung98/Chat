@@ -96,8 +96,6 @@ private fun AuthScreen() {
                 if (registerMode) {
                     OutlinedTextField(displayName, { displayName = it }, label = { Text("Your name") },
                         modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    OutlinedTextField(inviteCode, { inviteCode = it }, label = { Text("Admin invite code") },
-                        modifier = Modifier.fillMaxWidth(), singleLine = true)
                 }
                 if (message.isNotBlank()) Text(message, color = Color(0xFFB3261E))
                 Button(onClick = {
