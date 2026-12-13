@@ -34,7 +34,7 @@ import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase
 import {getAuth,signInWithEmailAndPassword,signOut as authSignOut} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {getFirestore,doc,getDoc,collection,setDoc,getDocs,deleteDoc,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 let auth,db;const $=id=>document.getElementById(id);
-const alias=u=>u.trim().toLowerCase()+"@familychat.invalid";
+const alias=u=>u.trim().toLowerCase()+"@chat-a447e.firebaseapp.com";
 async function sha(s){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}
 function makeCode(){const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789",a=new Uint8Array(12);crypto.getRandomValues(a);return [...a].map(x=>alphabet[x%alphabet.length]).join("").match(/.{1,4}/g).join("-")}
 $("loadConfig").onclick=()=>{try{const app=initializeApp(JSON.parse($("firebaseConfig").value));auth=getAuth(app);db=getFirestore(app);$("config").classList.add("hidden");$("login").classList.remove("hidden");$("status").textContent="Firebase connected"}catch(e){$("status").textContent=e.message}};
