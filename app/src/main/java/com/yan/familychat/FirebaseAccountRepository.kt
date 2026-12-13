@@ -59,7 +59,8 @@ class FirebaseAccountRepository(
             auth.signOut()
             throw error
         }
-        auth.signOut()
+        // Keep the newly created Firebase session active so registration
+        // immediately enters the app without asking the user to sign in again.
     }
 
     suspend fun signIn(usernameInput: String, password: String) {
