@@ -105,9 +105,8 @@ private fun AuthScreen() {
                         try {
                             if (registerMode) {
                                 repository.register(username, password, displayName)
-                                message = "Account created. Please sign in."
-                                registerMode = false
-                                password = ""
+                                // Registration keeps Firebase Auth signed in.
+                                // AuthGate will switch to the chat screen automatically.
                             } else {
                                 repository.signIn(username, password)
                             }
