@@ -502,6 +502,24 @@ private fun ChatScreen(
     var draft by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+    var activeCallMode by remember { mutableStateOf<String?>(null) }
+
+    if (activeCallMode != null) {
+        val peerId = chat.memberIds.firstOrNull { it != uid }
+        if (chat.type != "direct" || peerId == null) {
+            activeCallMode = null
+            error = "Voice/Video Call သည် တစ်ဦးချင်း Chat တွင်သာ အသုံးပြုနိုင်ပါတယ်။"
+        } else {
+            NativeCallScreen(
+                chatId = chat.id,
+                callerId = uid,
+                calleeId = peerId,
+                mode = activeCallMode!!,
+                onClose = { activeCallMode = null }
+            )
+            return
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -509,8 +527,8 @@ private fun ChatScreen(
                 title = { Text(if (chat.type == "group") chat.title.ifBlank { "Group chat" } else "Private chat", color = Navy, fontWeight = FontWeight.Bold) },
                 navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
                 actions = {
-                    IconButton(onClick = { error = "Voice calling is not available in this build yet." }) { Icon(Icons.Default.Call, contentDescription = "Voice call") }
-                    IconButton(onClick = { error = "Video calling is not available in this build yet." }) { Icon(Icons.Default.VideoCall, contentDescription = "Video call") }
+                    IconButton(onClick = { if (chat.type == "direct") activeCallMode = "audio" else error = "Voice Call သည် တစ်ဦးချင်း Chat တွင်သာ ရပါတယ်။" }) { Icon(Icons.Default.Call, contentDescription = "Voice call") }
+                    IconButton(onClick = { if (chat.type == "direct") activeCallMode = "video" else error = "Video Call သည် တစ်ဦးချင်း Chat တွင်သာ ရပါတယ်။" }) { Icon(Icons.Default.VideoCall, contentDescription = "Video call") }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White)
             )
