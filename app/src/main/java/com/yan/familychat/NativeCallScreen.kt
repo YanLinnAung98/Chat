@@ -52,6 +52,7 @@ fun NativeCallScreen(
     var engine by remember { mutableStateOf<NativeWebRtcCallEngine?>(null) }
     val queuedIce = remember { mutableStateListOf<IceCandidate>() }
     val pendingRemoteIce = remember { mutableStateListOf<IceCandidate>() }
+    val receivedRemoteIceIds = remember { mutableSetOf<String>() }
     var remoteDescriptionSet by remember { mutableStateOf(false) }
     val permissions = if (mode == "video") arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
         else arrayOf(Manifest.permission.RECORD_AUDIO)
@@ -161,6 +162,8 @@ fun NativeCallScreen(
         val id = callId ?: return@LaunchedEffect
         repository.observeIceCandidates(id, isIncoming).collect { candidates ->
             candidates.forEach { item ->
+                val documentId = item["_id"] as? String ?: return@forEach
+                if (!receivedRemoteIceIds.add(documentId)) return@forEach
                 val data = item["candidate"] as? Map<*, *> ?: return@forEach
                 val candidate = data["candidate"] as? String ?: return@forEach
                 val mid = data["sdpMid"] as? String
