@@ -144,5 +144,65 @@ service cloud.firestore {
         allow update, delete: if false;
       }
     }
+
+    match /calls/{callId} {
+      function participant() {
+        return familyMember()
+          && (request.auth.uid == resource.data.callerId
+            || request.auth.uid == resource.data.calleeId);
+      }
+      function callData() {
+        return get(/databases/$(database)/documents/calls/$(callId)).data;
+      }
+      function validCallChat() {
+        return exists(/databases/$(database)/documents/chats/$(request.resource.data.chatId))
+          && get(/databases/$(database)/documents/chats/$(request.resource.data.chatId)).data.type == 'direct'
+          && request.auth.uid in get(/databases/$(database)/documents/chats/$(request.resource.data.chatId)).data.memberIds
+          && request.resource.data.calleeId in get(/databases/$(database)/documents/chats/$(request.resource.data.chatId)).data.memberIds;
+      }
+      allow create: if familyMember()
+        && request.resource.data.keys().hasOnly(['chatId','callerId','calleeId','mode','status','offer','createdAt','updatedAt'])
+        && request.resource.data.callerId == request.auth.uid
+        && request.resource.data.calleeId is string
+        && request.resource.data.calleeId != request.auth.uid
+        && request.resource.data.mode in ['audio','video']
+        && request.resource.data.status == 'ringing'
+        && request.resource.data.offer.type == 'offer'
+        && request.resource.data.offer.sdp is string
+        && validCallChat();
+      allow get, list: if familyMember()
+        && (request.auth.uid == resource.data.callerId || request.auth.uid == resource.data.calleeId);
+      allow update: if participant()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['answer','status','updatedAt','endedBy'])
+        && request.resource.data.status in ['ringing','active','rejected','ended']
+        && request.resource.data.updatedAt == request.time
+        && (!request.resource.data.keys().hasAny(['answer'])
+          || (request.resource.data.answer.type == 'answer' && request.resource.data.answer.sdp is string))
+        && (!request.resource.data.keys().hasAny(['endedBy']) || request.resource.data.endedBy == request.auth.uid);
+      allow delete: if false;
+
+      match /callerCandidates/{candidateId} {
+        allow get, list: if familyMember()
+          && (request.auth.uid == callData().callerId || request.auth.uid == callData().calleeId);
+        allow create: if familyMember()
+          && request.resource.data.keys().hasOnly(['senderId','candidate','createdAt'])
+          && request.resource.data.senderId == request.auth.uid
+          && request.auth.uid == callData().callerId
+          && request.resource.data.candidate is map
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+      match /calleeCandidates/{candidateId} {
+        allow get, list: if familyMember()
+          && (request.auth.uid == callData().callerId || request.auth.uid == callData().calleeId);
+        allow create: if familyMember()
+          && request.resource.data.keys().hasOnly(['senderId','candidate','createdAt'])
+          && request.resource.data.senderId == request.auth.uid
+          && request.auth.uid == callData().calleeId
+          && request.resource.data.candidate is map
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
   }
 }
