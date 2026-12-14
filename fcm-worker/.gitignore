@@ -1,0 +1,7 @@
+# Never commit service-account keys or local secrets
+*.pem
+*.key
+*service-account*.json
+.env
+.dev.vars
+.wrangler/
