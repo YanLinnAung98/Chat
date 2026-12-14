@@ -66,8 +66,7 @@ export default {
 
       // Atomically claim both this call and a 30-second per-caller rate-limit slot.
       // Firestore create-only preconditions make duplicate/replayed requests fail closed.
-      const bucket = Math.floor(Date.now() / 30_000);
-      const claimResult = await claimOnce(googleToken, callId, call.callerId, bucket);
+      const claimResult = await claimOnce(googleToken, callId, call.callerId);
       if (!claimResult) return json({ error: "duplicate_or_rate_limited" }, 429);
 
       const callerName = String(caller.displayName || "Family Chat member").slice(0, 60);
@@ -218,8 +217,26 @@ function decodeValue(value) {
   return null;
 }
 
-async function claimOnce(accessToken, callId, callerId, bucket) {
+async function claimOnce(accessToken, callId, callerId) {
   const base = `projects/${PROJECT_ID}/databases/(default)/documents`;
+  const ratePath = `users/${callerId}/serverRateLimits/incomingCall`;
+  const rateUrl = `https://firestore.googleapis.com/v1/${base}/${ratePath}`;
+  const rateResponse = await fetch(rateUrl, {
+    headers: { authorization: `Bearer ${accessToken}` }
+  });
+  let ratePrecondition;
+  if (rateResponse.status === 404) {
+    ratePrecondition = { exists: false };
+  } else if (rateResponse.ok) {
+    const existing = await rateResponse.json();
+    const lastSent = Date.parse(existing.fields?.createdAt?.timestampValue || "");
+    if (Number.isFinite(lastSent) && Date.now() - lastSent < 30_000) return false;
+    if (!existing.updateTime) throw new Error("rate_limit_state_invalid");
+    ratePrecondition = { updateTime: existing.updateTime };
+  } else {
+    throw new Error("firestore_rate_limit_read_failed");
+  }
+
   const timestamp = new Date().toISOString();
   const writes = [
     {
@@ -231,10 +248,10 @@ async function claimOnce(accessToken, callId, callerId, bucket) {
     },
     {
       update: {
-        name: `${base}/users/${callerId}/serverRateLimits/fcm_${bucket}`,
+        name: `${base}/${ratePath}`,
         fields: { createdAt: { timestampValue: timestamp }, kind: { stringValue: "incoming_call" } }
       },
-      currentDocument: { exists: false }
+      currentDocument: ratePrecondition
     }
   ];
   const response = await fetch(`https://firestore.googleapis.com/v1/${base}:commit`, {
@@ -246,7 +263,6 @@ async function claimOnce(accessToken, callId, callerId, bucket) {
   if (!response.ok) throw new Error("firestore_claim_failed");
   return true;
 }
-
 async function sendFcm(accessToken, token, data) {
   const response = await fetch(`https://fcm.googleapis.com/v1/projects/${PROJECT_ID}/messages:send`, {
     method: "POST",
