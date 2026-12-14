@@ -1,6 +1,11 @@
-name: Manual Family Chat Pages Deploy
+name: Deploy Family Chat Web to GitHub Pages
 
 on:
+  push:
+    branches: ["main"]
+    paths:
+      - "web/**"
+      - ".github/workflows/deploy-pages.yml"
   workflow_dispatch:
 
 permissions:
@@ -27,6 +32,19 @@ jobs:
 
       - name: Validate web entry points
         run: test -s index.html && test -s web/index.html
+
+      - name: Check WebRTC JavaScript syntax
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          html = Path("web/index.html").read_text(encoding="utf-8")
+          match = re.search(r'<script type="module">(.*?)</script>', html, re.S)
+          if not match:
+              raise SystemExit("Module script not found")
+          Path("/tmp/family-chat-web.mjs").write_text(match.group(1), encoding="utf-8")
+          PY
+          node --check /tmp/family-chat-web.mjs
 
       - name: Upload site
         uses: actions/upload-pages-artifact@v3
