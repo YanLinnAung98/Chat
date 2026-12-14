@@ -61,14 +61,7 @@ exports.notifyIncomingCall = onDocumentCreated(
         priority: "high",
         ttl: 45 * 1000,
         collapseKey: `call_${event.params.callId}`,
-        notification: {
-          channelId: "family_chat_calls",
-          title,
-          body: `${callerName} is calling you`,
-          sound: "default",
-          notificationPriority: "PRIORITY_MAX",
-          tag: `call_${event.params.callId}`,
-        },
+
       },
     });
 
