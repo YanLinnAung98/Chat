@@ -60,7 +60,7 @@ exports.notifyIncomingCall = onDocumentCreated(
       android: {
         priority: "high",
         ttl: 45 * 1000,
-        collapseKey: `call_${event.params.callId}`,
+        collapseKey: "incoming_call",
 
       },
     });
