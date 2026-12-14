@@ -1,8 +1,11 @@
-name: Deploy Family Chat Admin to GitHub Pages
+name: Deploy Family Chat Web to GitHub Pages
 
 on:
   push:
     branches: ["main"]
+    paths:
+      - "web/**"
+      - ".github/workflows/deploy-pages.yml"
   workflow_dispatch:
 
 permissions:
@@ -27,10 +30,13 @@ jobs:
       - name: Configure Pages
         uses: actions/configure-pages@v5
 
-      - name: Upload site
+      - name: Validate web entry point
+        run: test -s web/index.html
+
+      - name: Upload web app
         uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: web
 
       - name: Deploy to GitHub Pages
         id: deployment
