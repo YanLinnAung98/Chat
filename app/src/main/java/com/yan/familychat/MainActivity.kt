@@ -52,6 +52,7 @@ private fun AuthGate() {
     var currentUser by remember { mutableStateOf(auth.currentUser) }
     var profileState by remember { mutableStateOf("checking") }
     var profileError by remember { mutableStateOf("") }
+    var retryToken by remember { mutableIntStateOf(0) }
 
     DisposableEffect(auth) {
         val listener = FirebaseAuth.AuthStateListener { currentUser = it.currentUser }
@@ -59,7 +60,7 @@ private fun AuthGate() {
         onDispose { auth.removeAuthStateListener(listener) }
     }
 
-    LaunchedEffect(currentUser?.uid) {
+    LaunchedEffect(currentUser?.uid, retryToken) {
         if (currentUser == null) {
             profileState = "signed_out"
             profileError = ""
@@ -85,7 +86,7 @@ private fun AuthGate() {
         )
         profileState == "error" -> ProfileCheckErrorScreen(
             message = profileError,
-            onRetry = { profileState = "checking"; profileState = "error" },
+            onRetry = { retryToken++ },
             onSignOut = { auth.signOut() }
         )
         else -> Box(Modifier.fillMaxSize().background(Page), contentAlignment = Alignment.Center) {
