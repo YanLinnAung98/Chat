@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.VideoCall
+import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -225,6 +226,10 @@ private fun FamilyChatApp() {
     var selectedChat by remember { mutableStateOf<FamilyChatConversation?>(null) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var showNewChat by remember { mutableStateOf(false) }
+    var showNewGroup by remember { mutableStateOf(false) }
+    var groupTitle by remember { mutableStateOf("") }
+    var selectedGroupMembers by remember { mutableStateOf(setOf<String>()) }
+    var groupBusy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
 
     if (selectedChat != null) {
@@ -265,6 +270,72 @@ private fun FamilyChatApp() {
         )
     }
 
+    if (showNewGroup) {
+        AlertDialog(
+            onDismissRequest = { if (!groupBusy) showNewGroup = false },
+            title = { Text("Create a group") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = groupTitle,
+                        onValueChange = { if (it.length <= 60) groupTitle = it },
+                        label = { Text("Group name") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Text("Select members (up to 9 others)", color = Color.Gray, fontSize = 12.sp)
+                    LazyColumn(Modifier.heightIn(max = 280.dp)) {
+                        items(users.filter { it.uid != uid }, key = { it.uid }) { user ->
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = user.uid in selectedGroupMembers,
+                                    onCheckedChange = { checked ->
+                                        selectedGroupMembers = if (checked) {
+                                            if (selectedGroupMembers.size < 9) selectedGroupMembers + user.uid
+                                            else selectedGroupMembers
+                                        } else selectedGroupMembers - user.uid
+                                    }
+                                )
+                                Column(Modifier.weight(1f)) {
+                                    Text(user.displayName, color = Navy)
+                                    Text("@${user.username}", color = Color.Gray, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !groupBusy && groupTitle.isNotBlank() && selectedGroupMembers.isNotEmpty(),
+                    onClick = {
+                        scope.launch {
+                            groupBusy = true
+                            try {
+                                val members = selectedGroupMembers.toList() + uid
+                                val id = repository.createGroupConversation(uid, groupTitle, selectedGroupMembers.toList())
+                                selectedChat = FamilyChatConversation(id, members, "group", groupTitle.trim(), "", "")
+                                showNewGroup = false
+                                groupTitle = ""
+                                selectedGroupMembers = emptySet()
+                            } catch (e: Exception) {
+                                error = e.localizedMessage ?: "Could not create group."
+                            } finally {
+                                groupBusy = false
+                            }
+                        }
+                    }
+                ) { Text(if (groupBusy) "Creating…" else "Create") }
+            },
+            dismissButton = {
+                TextButton(onClick = { if (!groupBusy) showNewGroup = false }) { Text("Cancel") }
+            }
+        )
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -274,7 +345,10 @@ private fun FamilyChatApp() {
                         Text("Connected account", fontSize = 12.sp, color = Color.Gray)
                     }
                 },
-                actions = { IconButton(onClick = { showNewChat = true }) { Icon(Icons.Default.Add, contentDescription = "New chat") } },
+                actions = {
+                    IconButton(onClick = { showNewChat = true }) { Icon(Icons.Default.Add, contentDescription = "New private chat") }
+                    IconButton(onClick = { showNewGroup = true }) { Icon(Icons.Default.GroupAdd, contentDescription = "Create group") }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White)
             )
         },
