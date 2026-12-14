@@ -27,11 +27,18 @@ export default {
     }
     const callId = body?.callId;
     if (!isSafeDocumentId(callId)) return json({ error: "invalid_call_id" }, 400);
+    const action = body?.action || "incoming-call";
+    if (action !== "incoming-call" && action !== "livekit-token") {
+      return json({ error: "unsupported_action" }, 400);
+    }
 
     try {
       requireSecrets(env);
       const identity = await verifyFirebaseIdToken(match[1], env.FIREBASE_WEB_API_KEY);
       const googleToken = await getGoogleAccessToken(env);
+      if (action === "livekit-token") {
+        return await issueLiveKitToken(callId, identity.localId, googleToken, env);
+      }
       const call = await getDocument(googleToken, `calls/${callId}`);
       if (!call) return json({ error: "call_not_found" }, 404);
       if (call.callerId !== identity.localId) return json({ error: "forbidden" }, 403);
@@ -88,6 +95,79 @@ export default {
     }
   }
 };
+
+async function issueLiveKitToken(callId, uid, googleToken, env) {
+  for (const name of ["LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "LIVEKIT_URL"]) {
+    if (typeof env[name] !== "string" || !env[name].trim()) {
+      return json({ error: "livekit_not_configured" }, 503);
+    }
+  }
+  if (!isValidLiveKitUrl(env.LIVEKIT_URL)) return json({ error: "livekit_url_invalid" }, 503);
+  const call = await getDocument(googleToken, `calls/${callId}`);
+  if (!call) return json({ error: "call_not_found" }, 404);
+  if (!["ringing", "active"].includes(call.status) ||
+      ![call.callerId, call.calleeId].includes(uid)) {
+    return json({ error: "call_access_denied" }, 403);
+  }
+  if (!isSafeDocumentId(call.chatId) || !isSafeDocumentId(call.callerId) ||
+      !isSafeDocumentId(call.calleeId) || call.callerId === call.calleeId) {
+    return json({ error: "invalid_call_record" }, 400);
+  }
+  if (call.status === "ringing" && uid !== call.callerId) {
+    return json({ error: "callee_must_accept_first" }, 409);
+  }
+  const chat = await getDocument(googleToken, `chats/${call.chatId}`);
+  if (!chat || chat.type !== "direct" || !Array.isArray(chat.memberIds) ||
+      chat.memberIds.length !== 2 || !chat.memberIds.includes(call.callerId) ||
+      !chat.memberIds.includes(call.calleeId) || !chat.memberIds.includes(uid)) {
+    return json({ error: "chat_membership_invalid" }, 403);
+  }
+  const profile = await getDocument(googleToken, `users/${uid}`);
+  if (!profile) return json({ error: "user_profile_missing" }, 403);
+  const now = Math.floor(Date.now() / 1000);
+  const room = `fc_${callId}`;
+  const allowedSources = call.mode === "video" ? ["microphone", "camera"] : ["microphone"];
+  const claims = {
+    iss: env.LIVEKIT_API_KEY.trim(),
+    sub: uid,
+    name: String(profile.displayName || "Family Chat member").slice(0, 60),
+    nbf: now - 5,
+    iat: now,
+    exp: now + 900,
+    video: {
+      room,
+      roomJoin: true,
+      canPublish: true,
+      canSubscribe: true,
+      canPublishData: false,
+      canPublishSources: allowedSources
+    }
+  };
+  const token = await signLiveKitJwt(claims, env.LIVEKIT_API_SECRET);
+  return json({
+    ok: true,
+    serverUrl: env.LIVEKIT_URL.trim(),
+    participantToken: token,
+    expiresAt: new Date((now + 900) * 1000).toISOString()
+  });
+}
+
+export function isValidLiveKitUrl(value) {
+  return typeof value === "string" && /^wss:\/\/[a-z0-9.-]+(?::[0-9]{1,5})?$/i.test(value.trim());
+}
+
+async function signLiveKitJwt(claims, secret) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const unsigned = `${base64url(JSON.stringify({ alg: "HS256", typ: "JWT" }))}.${base64url(JSON.stringify(claims))}`;
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(unsigned));
+  return `${unsigned}.${base64urlBytes(new Uint8Array(signature))}`;
+}
 
 export function isSafeDocumentId(value) {
   return typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value);
