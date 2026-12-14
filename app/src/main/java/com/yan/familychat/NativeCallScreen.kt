@@ -27,6 +27,7 @@ import io.livekit.android.LiveKit
 import io.livekit.android.events.RoomEvent
 import io.livekit.android.renderer.TextureViewRenderer
 import io.livekit.android.room.Room
+import io.livekit.android.room.track.Track
 import io.livekit.android.room.track.VideoTrack
 import kotlinx.coroutines.launch
 
@@ -50,6 +51,7 @@ fun NativeCallScreen(
     var micEnabled by remember { mutableStateOf(true) }
     var cameraEnabled by remember { mutableStateOf(mode == "video") }
     var remoteVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
+    var localVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
     var room by remember { mutableStateOf<Room?>(null) }
     var closing by remember { mutableStateOf(false) }
     val permissions = if (mode == "video") {
@@ -131,7 +133,10 @@ fun NativeCallScreen(
             status = "Connecting to LiveKit…"
             liveRoom.connect(credentials.serverUrl, credentials.participantToken)
             liveRoom.localParticipant.setMicrophoneEnabled(true)
-            if (mode == "video") liveRoom.localParticipant.setCameraEnabled(true)
+            if (mode == "video") {
+                liveRoom.localParticipant.setCameraEnabled(true)
+                localVideoTrack = liveRoom.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? VideoTrack
+            }
             status = "Connected"
         } catch (e: Exception) {
             error = e.localizedMessage ?: "Call connection failed."
@@ -192,11 +197,20 @@ fun NativeCallScreen(
             }
             if (mode == "video") {
                 if (room != null && remoteVideoTrack != null) {
-                    LiveKitVideoSurface(
-                        room = room!!,
-                        track = remoteVideoTrack,
-                        modifier = Modifier.fillMaxWidth().weight(1f)
-                    )
+                    Box(Modifier.fillMaxWidth().weight(1f)) {
+                        LiveKitVideoSurface(
+                            room = room!!,
+                            track = remoteVideoTrack,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        if (localVideoTrack != null) {
+                            LiveKitVideoSurface(
+                                room = room!!,
+                                track = localVideoTrack,
+                                modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).size(width = 112.dp, height = 160.dp)
+                            )
+                        }
+                    }
                 } else {
                     Box(
                         Modifier.fillMaxWidth().weight(1f).background(Color(0xFF26384D)),
@@ -223,7 +237,14 @@ fun NativeCallScreen(
                 if (mode == "video") FilledIconButton(
                     onClick = {
                         cameraEnabled = !cameraEnabled
-                        scope.launch { runCatching { room?.localParticipant?.setCameraEnabled(cameraEnabled) } }
+                        scope.launch {
+                            runCatching {
+                                room?.localParticipant?.setCameraEnabled(cameraEnabled)
+                                localVideoTrack = if (cameraEnabled) {
+                                    room?.localParticipant?.getTrackPublication(Track.Source.CAMERA)?.track as? VideoTrack
+                                } else null
+                            }
+                        }
                     },
                     colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xFF34465C))
                 ) {
