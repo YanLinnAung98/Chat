@@ -25,11 +25,11 @@ import androidx.core.content.ContextCompat
 import com.google.firebase.auth.FirebaseAuth
 import io.livekit.android.LiveKit
 import io.livekit.android.events.RoomEvent
+import io.livekit.android.events.collect
 import io.livekit.android.renderer.TextureViewRenderer
 import io.livekit.android.room.Room
 import io.livekit.android.room.track.Track
 import io.livekit.android.room.track.VideoTrack
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 @Composable
