@@ -28,6 +28,13 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
+    }
+
+    val fcmWorkerUrl = (project.findProperty("FCM_WORKER_URL") as String?) ?: System.getenv("FCM_WORKER_URL") ?: ""
+    val escapedFcmWorkerUrl = fcmWorkerUrl.replace("\\", "\\\\").replace("\"", "\\\"")
+    defaultConfig {
+        buildConfigField("String", "FCM_WORKER_URL", "\"$escapedFcmWorkerUrl\"")
     }
 
     packaging {
