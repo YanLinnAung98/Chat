@@ -18,8 +18,8 @@ The alias is an internal sign-in identifier, not a mailbox. Do not expect email 
 
 ## Product scope
 
-- Included: 1:1 text chat, group text chat, image/file sharing, push notifications, online/last seen, read receipts, profiles, voice calls and video calls.
-- Explicitly excluded: voice messages.
+- Included: 1:1 and group text chat, image/file sharing, push notifications, online/last seen, read receipts, profiles, voice calls and video calls.
+- Explicitly excluded: voice messages and the admin system/admin panel.
 - Voice/video calls are separate features and may still need microphone/camera permissions.
 
 ## Security expectations
@@ -36,14 +36,10 @@ The repository is public. Do not commit Firebase service-account credentials, pr
 4. Keep `app/google-services.json` local and uncommitted.
 5. GitHub Actions needs the full client config in repository secret `GOOGLE_SERVICES_JSON` or `GOOGLE_SERVICES_JSON_BASE64`. Never put service-account JSON in these secrets.
 
-## Admin bootstrap
-
-Admin records live under `admins/{uid}`. Client rules deny creating or modifying admin records. Admin privileges must be granted through a trusted administrative process, not from the Android client.
-
 ## Known limitations
 
 - Username aliases are not real mailboxes; account recovery requires a separate trusted recovery design.
-- Android chat list and conversation UI are currently demo state, not yet Firestore-backed.
+- The direct chat list and text-message screen use Firestore listeners; validate on physical devices. Group creation UI is still incomplete.
 - Push notifications, presence, read receipts, image/file upload and voice/video calling are not implemented.
-- The web Admin Panel is not yet a complete user-management console.
+- Legacy Admin Panel files may remain in the repository, but they are not part of the app and must not be used or expanded for this scope.
 - Debug APK build success is not production validation.
