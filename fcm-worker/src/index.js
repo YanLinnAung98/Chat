@@ -105,7 +105,7 @@ async function issueLiveKitToken(callId, uid, googleToken, env) {
   if (!isValidLiveKitUrl(env.LIVEKIT_URL)) return json({ error: "livekit_url_invalid" }, 503);
   const call = await getDocument(googleToken, `calls/${callId}`);
   if (!call) return json({ error: "call_not_found" }, 404);
-  if (!["ringing", "active"].includes(call.status) ||
+  if (!["ringing", "active"].includes(call.status) || !["audio", "video"].includes(call.mode) ||
       ![call.callerId, call.calleeId].includes(uid)) {
     return json({ error: "call_access_denied" }, 403);
   }
@@ -122,7 +122,7 @@ async function issueLiveKitToken(callId, uid, googleToken, env) {
       !chat.memberIds.includes(call.calleeId) || !chat.memberIds.includes(uid)) {
     return json({ error: "chat_membership_invalid" }, 403);
   }
-  const profile = await getDocument(googleToken, `users/${uid}`);
+  if (!(await claimLiveKitTokenRateLimit(googleToken, uid, callId))) {\n    return json({ error: "token_rate_limited" }, 429);\n  }\n  const profile = await getDocument(googleToken, `users/${uid}`);
   if (!profile) return json({ error: "user_profile_missing" }, 403);
   const now = Math.floor(Date.now() / 1000);
   const room = `fc_${callId}`;
@@ -154,6 +154,41 @@ async function issueLiveKitToken(callId, uid, googleToken, env) {
 
 export function isValidLiveKitUrl(value) {
   return typeof value === "string" && /^wss:\/\/[a-z0-9.-]+(?::[0-9]{1,5})?$/i.test(value.trim());
+}
+
+async function claimLiveKitTokenRateLimit(accessToken, uid, callId) {
+  const base = `projects/${PROJECT_ID}/databases/(default)/documents`;
+  const path = `users/${uid}/serverRateLimits/livekit_${callId}`;
+  const url = `https://firestore.googleapis.com/v1/${base}/${path}`;
+  const current = await fetch(url, { headers: { authorization: `Bearer ${accessToken}` } });
+  let precondition;
+  if (current.status === 404) {
+    precondition = { exists: false };
+  } else if (current.ok) {
+    const doc = await current.json();
+    const last = Date.parse(doc.fields?.createdAt?.timestampValue || "");
+    if (Number.isFinite(last) && Date.now() - last < 10_000) return false;
+    if (!doc.updateTime) throw new Error("livekit_rate_limit_state_invalid");
+    precondition = { updateTime: doc.updateTime };
+  } else {
+    throw new Error("livekit_rate_limit_read_failed");
+  }
+  const response = await fetch(`https://firestore.googleapis.com/v1/${base}:commit`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      writes: [{
+        update: {
+          name: `${base}/${path}`,
+          fields: { createdAt: { timestampValue: new Date().toISOString() }, kind: { stringValue: "livekit_token" } }
+        },
+        currentDocument: precondition
+      }]
+    })
+  });
+  if (response.status === 409 || response.status === 400) return false;
+  if (!response.ok) throw new Error("livekit_rate_limit_claim_failed");
+  return true;
 }
 
 async function signLiveKitJwt(claims, secret) {
