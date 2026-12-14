@@ -16,9 +16,16 @@ jobs:
     env:
       GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
       GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+      FCM_WORKER_URL: ${{ vars.FCM_WORKER_URL }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Validate Cloudflare FCM Worker source
+        run: |
+          node --check fcm-worker/src/index.js
+          node --test fcm-worker/test/worker.test.js
+          node -e "JSON.parse(require('fs').readFileSync('fcm-worker/package.json', 'utf8'))"
 
       - name: Validate Firebase Functions source
         run: |
