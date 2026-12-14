@@ -35,12 +35,14 @@ fun NativeCallScreen(
     callerId: String,
     calleeId: String,
     mode: String,
+    incomingCall: FamilyCall? = null,
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
     val repository = remember { FirebaseCallRepository() }
     val scope = rememberCoroutineScope()
-    var callId by remember { mutableStateOf<String?>(null) }
+    val isIncoming = incomingCall != null
+    var callId by remember { mutableStateOf(incomingCall?.id) }
     var status by remember { mutableStateOf("Preparing call…") }
     var error by remember { mutableStateOf("") }
     var micEnabled by remember { mutableStateOf(true) }
@@ -73,7 +75,7 @@ fun NativeCallScreen(
                     scope.launch {
                         val currentId = callId
                         if (currentId == null) queuedIce.add(candidate)
-                        else repository.addIceCandidate(currentId, true, callerId, candidate.toFirestoreMap())
+                        else repository.addIceCandidate(currentId, !isIncoming, callerId, candidate.toFirestoreMap())
                     }
                 },
                 onConnectionState = { state -> status = when (state) {
@@ -89,20 +91,38 @@ fun NativeCallScreen(
             engine = media
             check(media.createPeerConnection()) { "Could not create WebRTC peer connection." }
             if (mode == "video") localTrack = media.startLocalVideo()
-            media.createOffer { result ->
-                scope.launch {
-                    result.fold(
-                        onSuccess = { offer ->
-                            try {
-                                val id = repository.createOutgoingCall(chatId, callerId, calleeId, mode, offer)
-                                callId = id
-                                queuedIce.toList().forEach { repository.addIceCandidate(id, true, callerId, it.toFirestoreMap()) }
-                                queuedIce.clear()
-                                status = "Ringing…"
-                            } catch (e: Exception) { error = e.localizedMessage ?: "Could not start call." }
-                        },
-                        onFailure = { error = it.localizedMessage ?: "Could not create call offer." }
-                    )
+            if (isIncoming) {
+                media.acceptOffer(incomingCall!!.offerSdp) { result ->
+                    scope.launch {
+                        result.fold(
+                            onSuccess = { answer ->
+                                try {
+                                    repository.acceptCall(incomingCall.id, answer)
+                                    queuedIce.toList().forEach { repository.addIceCandidate(incomingCall.id, false, callerId, it.toFirestoreMap()) }
+                                    queuedIce.clear()
+                                    status = "Connecting…"
+                                } catch (e: Exception) { error = e.localizedMessage ?: "Could not accept call." }
+                            },
+                            onFailure = { error = it.localizedMessage ?: "Could not answer call offer." }
+                        )
+                    }
+                }
+            } else {
+                media.createOffer { result ->
+                    scope.launch {
+                        result.fold(
+                            onSuccess = { offer ->
+                                try {
+                                    val id = repository.createOutgoingCall(chatId, callerId, calleeId, mode, offer)
+                                    callId = id
+                                    queuedIce.toList().forEach { repository.addIceCandidate(id, true, callerId, it.toFirestoreMap()) }
+                                    queuedIce.clear()
+                                    status = "Ringing…"
+                                } catch (e: Exception) { error = e.localizedMessage ?: "Could not start call." }
+                            },
+                            onFailure = { error = it.localizedMessage ?: "Could not create call offer." }
+                        )
+                    }
                 }
             }
         } catch (e: Exception) {
@@ -117,7 +137,7 @@ fun NativeCallScreen(
                 "active" -> {
                     status = "Connected"
                     val answer = call.answerSdp
-                    if (!answer.isNullOrBlank()) engine?.setRemoteAnswer(answer) { result ->
+                    if (!isIncoming && !answer.isNullOrBlank()) engine?.setRemoteAnswer(answer) { result ->
                         result.onFailure { error = it.localizedMessage ?: "Could not apply call answer." }
                     }
                 }
@@ -130,7 +150,7 @@ fun NativeCallScreen(
 
     LaunchedEffect(callId) {
         val id = callId ?: return@LaunchedEffect
-        repository.observeIceCandidates(id, false).collect { candidates ->
+        repository.observeIceCandidates(id, isIncoming).collect { candidates ->
             candidates.forEach { item ->
                 val data = item["candidate"] as? Map<*, *> ?: return@forEach
                 val candidate = data["candidate"] as? String ?: return@forEach
