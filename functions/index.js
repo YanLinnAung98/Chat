@@ -28,6 +28,14 @@ exports.notifyIncomingCall = onDocumentCreated(
     }
 
     const db = getFirestore();
+    const latestCall = await db.doc(`calls/${event.params.callId}`).get();
+    if (!latestCall.exists || latestCall.get("status") !== "ringing") return;
+    if (
+      latestCall.get("callerId") !== callerId ||
+      latestCall.get("calleeId") !== calleeId ||
+      latestCall.get("chatId") !== chatId
+    ) return;
+
     const [callee, caller, chat] = await Promise.all([
       db.doc(`users/${calleeId}`).get(),
       db.doc(`users/${callerId}`).get(),
@@ -45,7 +53,6 @@ exports.notifyIncomingCall = onDocumentCreated(
     if (tokens.length === 0) return;
 
     const callerName = caller.get("displayName") || "Family Chat member";
-    const title = mode === "video" ? "Incoming video call" : "Incoming voice call";
     const response = await getMessaging().sendEachForMulticast({
       tokens,
       data: {
