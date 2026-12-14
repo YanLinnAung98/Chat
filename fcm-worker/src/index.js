@@ -122,7 +122,9 @@ async function issueLiveKitToken(callId, uid, googleToken, env) {
       !chat.memberIds.includes(call.calleeId) || !chat.memberIds.includes(uid)) {
     return json({ error: "chat_membership_invalid" }, 403);
   }
-  if (!(await claimLiveKitTokenRateLimit(googleToken, uid, callId))) {\n    return json({ error: "token_rate_limited" }, 429);\n  }\n  const profile = await getDocument(googleToken, `users/${uid}`);
+  if (!(await claimLiveKitTokenRateLimit(googleToken, uid, callId))) {
+    return json({ error: "token_rate_limited" }, 429);
+  }\n  const profile = await getDocument(googleToken, `users/${uid}`);
   if (!profile) return json({ error: "user_profile_missing" }, 403);
   const now = Math.floor(Date.now() / 1000);
   const room = `fc_${callId}`;
