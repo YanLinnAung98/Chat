@@ -196,8 +196,8 @@ fun NativeCallScreen(
             }
             if (mode == "video") {
                 Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    VideoSurface(track = remoteTrack, modifier = Modifier.fillMaxWidth().weight(1f))
-                    VideoSurface(track = localTrack, modifier = Modifier.fillMaxWidth().height(150.dp))
+                    VideoSurface(track = remoteTrack, mirror = false, modifier = Modifier.fillMaxWidth().weight(1f))
+                    VideoSurface(track = localTrack, mirror = true, modifier = Modifier.fillMaxWidth().height(150.dp))
                 }
             } else {
                 Box(Modifier.size(160.dp).background(Color(0xFF24415E), CircleShape), contentAlignment = Alignment.Center) {
@@ -234,19 +234,22 @@ fun NativeCallScreen(
 }
 
 @Composable
-private fun VideoSurface(track: VideoTrack?, modifier: Modifier = Modifier) {
+private fun VideoSurface(track: VideoTrack?, mirror: Boolean, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val renderer = remember { SurfaceViewRenderer(context) }
     val egl = remember { org.webrtc.EglBase.create() }
-    DisposableEffect(renderer, track) {
+    DisposableEffect(renderer) {
         renderer.init(egl.eglBaseContext, null)
         renderer.setEnableHardwareScaler(true)
-        renderer.setMirror(true)
-        track?.addSink(renderer)
+        renderer.setMirror(mirror)
         onDispose {
-            track?.removeSink(renderer)
             renderer.release()
+            egl.release()
         }
+    }
+    DisposableEffect(track, renderer) {
+        track?.addSink(renderer)
+        onDispose { track?.removeSink(renderer) }
     }
     AndroidView(
         factory = {
