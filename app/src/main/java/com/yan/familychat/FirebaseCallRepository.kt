@@ -110,7 +110,9 @@ class FirebaseCallRepository(
         val collection = if (fromCaller) "callerCandidates" else "calleeCandidates"
         val registration = db.collection("calls").document(callId).collection(collection)
             .addSnapshotListener { snapshot, _ ->
-                trySend(snapshot?.documents.orEmpty().mapNotNull { it.data })
+                trySend(snapshot?.documents.orEmpty().mapNotNull { document ->
+                    document.data?.toMutableMap()?.apply { put("_id", document.id) }
+                })
             }
         awaitClose { registration.remove() }
     }
