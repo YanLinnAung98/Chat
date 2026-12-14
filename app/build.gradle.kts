@@ -9,6 +9,9 @@ android {
     namespace = "com.yan.familychat"
     compileSdk = 35
 
+    val fcmWorkerUrl = (project.findProperty("FCM_WORKER_URL") as String?) ?: System.getenv("FCM_WORKER_URL") ?: ""
+    val escapedFcmWorkerUrl = fcmWorkerUrl.replace("\\", "\\\\").replace("\"", "\\\"")
+
     defaultConfig {
         applicationId = "com.yan.familychat"
         minSdk = 24
@@ -32,8 +35,6 @@ android {
         buildConfig = true
     }
 
-    val fcmWorkerUrl = (project.findProperty("FCM_WORKER_URL") as String?) ?: System.getenv("FCM_WORKER_URL") ?: ""
-    val escapedFcmWorkerUrl = fcmWorkerUrl.replace("\\", "\\\\").replace("\"", "\\\"")
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
