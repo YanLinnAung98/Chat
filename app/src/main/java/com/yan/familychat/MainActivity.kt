@@ -225,13 +225,14 @@ private fun AuthScreen() {
 private fun FamilyChatApp() {
     val auth = remember { FirebaseAuth.getInstance() }
     val uid = auth.currentUser?.uid ?: return
+    val appContext = androidx.compose.ui.platform.LocalContext.current
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
     LaunchedEffect(uid) {
         runCatching { FcmTokenRepository.syncCurrentDevice() }
         if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(context = androidx.compose.ui.platform.LocalContext.current, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ContextCompat.checkSelfPermission(appContext, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
