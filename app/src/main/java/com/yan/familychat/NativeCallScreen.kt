@@ -51,6 +51,8 @@ fun NativeCallScreen(
     var remoteTrack by remember { mutableStateOf<VideoTrack?>(null) }
     var engine by remember { mutableStateOf<NativeWebRtcCallEngine?>(null) }
     val queuedIce = remember { mutableStateListOf<IceCandidate>() }
+    val pendingRemoteIce = remember { mutableStateListOf<IceCandidate>() }
+    var remoteDescriptionSet by remember { mutableStateOf(false) }
     val permissions = if (mode == "video") arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
         else arrayOf(Manifest.permission.RECORD_AUDIO)
     var permissionsGranted by remember {
@@ -97,6 +99,9 @@ fun NativeCallScreen(
                         result.fold(
                             onSuccess = { answer ->
                                 try {
+                                    remoteDescriptionSet = true
+                                    pendingRemoteIce.toList().forEach { media.addRemoteIceCandidate(it) }
+                                    pendingRemoteIce.clear()
                                     repository.acceptCall(incomingCall.id, answer)
                                     queuedIce.toList().forEach { repository.addIceCandidate(incomingCall.id, false, callerId, it.toFirestoreMap()) }
                                     queuedIce.clear()
@@ -137,8 +142,12 @@ fun NativeCallScreen(
                 "active" -> {
                     status = "Connected"
                     val answer = call.answerSdp
-                    if (!isIncoming && !answer.isNullOrBlank()) engine?.setRemoteAnswer(answer) { result ->
-                        result.onFailure { error = it.localizedMessage ?: "Could not apply call answer." }
+                    if (!isIncoming && !answer.isNullOrBlank() && !remoteDescriptionSet) engine?.setRemoteAnswer(answer) { result ->
+                        result.onSuccess {
+                            remoteDescriptionSet = true
+                            pendingRemoteIce.toList().forEach { engine?.addRemoteIceCandidate(it) }
+                            pendingRemoteIce.clear()
+                        }.onFailure { error = it.localizedMessage ?: "Could not apply call answer." }
                     }
                 }
                 "rejected" -> { status = "Call declined"; onClose() }
@@ -156,7 +165,9 @@ fun NativeCallScreen(
                 val candidate = data["candidate"] as? String ?: return@forEach
                 val mid = data["sdpMid"] as? String
                 val line = (data["sdpMLineIndex"] as? Number)?.toInt() ?: 0
-                engine?.addRemoteIceCandidate(IceCandidate(mid, line, candidate))
+                val parsed = IceCandidate(mid, line, candidate)
+                if (remoteDescriptionSet && engine != null) engine?.addRemoteIceCandidate(parsed)
+                else pendingRemoteIce.add(parsed)
             }
         }
     }
