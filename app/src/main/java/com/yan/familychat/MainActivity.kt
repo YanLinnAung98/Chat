@@ -48,13 +48,117 @@ private fun FamilyChatTheme(content: @Composable () -> Unit) {
 @Composable
 private fun AuthGate() {
     val auth = remember { FirebaseAuth.getInstance() }
+    val repository = remember { FirebaseAccountRepository() }
     var currentUser by remember { mutableStateOf(auth.currentUser) }
+    var profileState by remember { mutableStateOf("checking") }
+    var profileError by remember { mutableStateOf("") }
+
     DisposableEffect(auth) {
         val listener = FirebaseAuth.AuthStateListener { currentUser = it.currentUser }
         auth.addAuthStateListener(listener)
         onDispose { auth.removeAuthStateListener(listener) }
     }
-    if (currentUser == null) AuthScreen() else FamilyChatApp()
+
+    LaunchedEffect(currentUser?.uid) {
+        if (currentUser == null) {
+            profileState = "signed_out"
+            profileError = ""
+        } else {
+            profileState = "checking"
+            profileError = ""
+            try {
+                profileState = if (repository.hasCurrentUserProfile()) "ready" else "incomplete"
+            } catch (e: Exception) {
+                profileState = "error"
+                profileError = e.localizedMessage ?: "Could not check account profile."
+            }
+        }
+    }
+
+    when {
+        currentUser == null -> AuthScreen()
+        profileState == "ready" -> FamilyChatApp()
+        profileState == "incomplete" -> ProfileRecoveryScreen(
+            initialUsername = currentUser?.email?.substringBefore("@").orEmpty(),
+            onCompleted = { profileState = "ready" },
+            onSignOut = { auth.signOut() }
+        )
+        profileState == "error" -> ProfileCheckErrorScreen(
+            message = profileError,
+            onRetry = { profileState = "checking"; profileState = "error" },
+            onSignOut = { auth.signOut() }
+        )
+        else -> Box(Modifier.fillMaxSize().background(Page), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = Teal)
+        }
+    }
+}
+
+@Composable
+private fun ProfileRecoveryScreen(
+    initialUsername: String,
+    onCompleted: () -> Unit,
+    onSignOut: () -> Unit
+) {
+    val repository = remember { FirebaseAccountRepository() }
+    val scope = rememberCoroutineScope()
+    var username by remember { mutableStateOf(initialUsername) }
+    var displayName by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+
+    Column(
+        Modifier.fillMaxSize().background(Page).padding(24.dp),
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text("Finish account setup", style = MaterialTheme.typography.headlineSmall, color = Navy, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        Text("Account ဖွင့်ပြီးပါပြီ။ Profile သိမ်းဆည်းမှု မပြီးသေးသောကြောင့် အောက်ပါအချက်အလက်များကို ဖြည့်ပြီး ထပ်မံကြိုးစားပါ။", color = Color.Gray)
+        Spacer(Modifier.height(20.dp))
+        OutlinedTextField(username, { username = it.trimStart() }, label = { Text("Username") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(displayName, { displayName = it }, label = { Text("Display name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        if (message.isNotBlank()) {
+            Spacer(Modifier.height(10.dp))
+            Text(message, color = Color(0xFFB3261E), fontSize = 13.sp)
+        }
+        Spacer(Modifier.height(16.dp))
+        Button(
+            onClick = {
+                scope.launch {
+                    busy = true
+                    message = ""
+                    try {
+                        repository.completeRegistrationProfile(username, displayName)
+                        onCompleted()
+                    } catch (e: Exception) {
+                        message = e.localizedMessage ?: "Profile setup failed. Please try again."
+                    } finally {
+                        busy = false
+                    }
+                }
+            },
+            enabled = !busy && username.isNotBlank() && displayName.isNotBlank(),
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (busy) "Please wait…" else "Retry profile setup") }
+        TextButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth()) { Text("Sign out") }
+    }
+}
+
+@Composable
+private fun ProfileCheckErrorScreen(message: String, onRetry: () -> Unit, onSignOut: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().background(Page).padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text("Connection problem", style = MaterialTheme.typography.headlineSmall, color = Navy)
+        Spacer(Modifier.height(8.dp))
+        Text(message, color = Color(0xFFB3261E))
+        Spacer(Modifier.height(16.dp))
+        Button(onClick = onRetry) { Text("Retry") }
+        TextButton(onClick = onSignOut) { Text("Sign out") }
+    }
 }
 
 @Composable
