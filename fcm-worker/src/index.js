@@ -1,0 +1,263 @@
+const PROJECT_ID = "chat-a447e";
+const FIREBASE_AUTH_LOOKUP = "https://identitytoolkit.googleapis.com/v1/accounts:lookup";
+const OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
+const FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
+const FIRESTORE_SCOPE = "https://www.googleapis.com/auth/datastore";
+const MAX_CALL_AGE_MS = 120_000;
+const MAX_FCM_TOKENS = 10;
+let cachedAccessToken = null;
+let cachedAccessTokenExpiry = 0;
+
+export default {
+  async fetch(request, env) {
+    if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+    if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
+      return json({ error: "content_type_required" }, 415);
+    }
+    const auth = request.headers.get("authorization") || "";
+    const match = /^Bearer ([\w.-]+)$/.exec(auth);
+    if (!match) return json({ error: "unauthorized" }, 401);
+    let body;
+    try {
+      const raw = await request.text();
+      if (raw.length > 2048) return json({ error: "payload_too_large" }, 413);
+      body = JSON.parse(raw);
+    } catch {
+      return json({ error: "invalid_json" }, 400);
+    }
+    const callId = body?.callId;
+    if (!isSafeDocumentId(callId)) return json({ error: "invalid_call_id" }, 400);
+
+    try {
+      requireSecrets(env);
+      const identity = await verifyFirebaseIdToken(match[1], env.FIREBASE_WEB_API_KEY);
+      const googleToken = await getGoogleAccessToken(env);
+      const call = await getDocument(googleToken, `calls/${callId}`);
+      if (!call) return json({ error: "call_not_found" }, 404);
+      if (call.callerId !== identity.localId) return json({ error: "forbidden" }, 403);
+      if (call.status !== "ringing" || !["audio", "video"].includes(call.mode)) {
+        return json({ error: "call_not_ringing" }, 409);
+      }
+      if (!isSafeDocumentId(call.chatId) || !isSafeDocumentId(call.calleeId) || call.calleeId === call.callerId) {
+        return json({ error: "invalid_call_record" }, 400);
+      }
+      const createdAt = Date.parse(call.createdAt || "");
+      if (!Number.isFinite(createdAt) || Date.now() - createdAt > MAX_CALL_AGE_MS || createdAt > Date.now() + 30_000) {
+        return json({ error: "call_expired" }, 410);
+      }
+
+      const [chat, caller, tokenDocs] = await Promise.all([
+        getDocument(googleToken, `chats/${call.chatId}`),
+        getDocument(googleToken, `users/${call.callerId}`),
+        listDocuments(googleToken, `users/${call.calleeId}/fcmTokens`)
+      ]);
+      if (!chat || chat.type !== "direct" || !Array.isArray(chat.memberIds) ||
+          chat.memberIds.length !== 2 || !chat.memberIds.includes(call.callerId) ||
+          !chat.memberIds.includes(call.calleeId)) {
+        return json({ error: "chat_membership_invalid" }, 403);
+      }
+      if (!caller) return json({ error: "caller_profile_missing" }, 403);
+
+      const tokens = tokenDocs
+        .filter(doc => doc.platform === "android" && isValidFcmToken(doc.token))
+        .slice(0, MAX_FCM_TOKENS)
+        .map(doc => doc.token);
+      if (tokens.length === 0) return json({ error: "no_valid_recipient_tokens" }, 404);
+
+      // Atomically claim both this call and a 30-second per-caller rate-limit slot.
+      // Firestore create-only preconditions make duplicate/replayed requests fail closed.
+      const bucket = Math.floor(Date.now() / 30_000);
+      const claimResult = await claimOnce(googleToken, callId, call.callerId, bucket);
+      if (!claimResult) return json({ error: "duplicate_or_rate_limited" }, 429);
+
+      const callerName = String(caller.displayName || "Family Chat member").slice(0, 60);
+      const results = await Promise.all(tokens.map(token =>
+        sendFcm(googleToken, token, {
+          type: "incoming_call",
+          callId,
+          calleeId: call.calleeId,
+          mode: call.mode,
+          callerName
+        })
+      ));
+      const delivered = results.filter(Boolean).length;
+      if (delivered === 0) return json({ error: "fcm_delivery_failed" }, 502);
+      return json({ ok: true, sent: delivered });
+    } catch (error) {
+      const status = error?.status || 500;
+      return json({ error: status === 401 ? "unauthorized" : "request_failed" }, status);
+    }
+  }
+};
+
+export function isSafeDocumentId(value) {
+  return typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+}
+
+export function isValidFcmToken(value) {
+  return typeof value === "string" && value.length >= 20 && value.length <= 4096 &&
+    /^[A-Za-z0-9_:\-]+$/.test(value);
+}
+
+function json(value, status = 200) {
+  return new Response(JSON.stringify(value), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
+  });
+}
+
+function requireSecrets(env) {
+  for (const name of ["FIREBASE_WEB_API_KEY", "GOOGLE_SERVICE_ACCOUNT_EMAIL", "GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY"]) {
+    if (typeof env[name] !== "string" || !env[name].trim()) throw new Error("missing_secret");
+  }
+}
+
+async function verifyFirebaseIdToken(idToken, apiKey) {
+  if (idToken.length > 8192) throw Object.assign(new Error("bad_token"), { status: 401 });
+  const response = await fetch(`${FIREBASE_AUTH_LOOKUP}?key=${encodeURIComponent(apiKey)}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ idToken })
+  });
+  if (!response.ok) throw Object.assign(new Error("invalid_firebase_token"), { status: 401 });
+  const data = await response.json();
+  const user = data.users?.[0];
+  if (!user?.localId || user.disabled === true) throw Object.assign(new Error("invalid_firebase_user"), { status: 401 });
+  return { localId: user.localId };
+}
+
+async function getGoogleAccessToken(env) {
+  if (cachedAccessToken && cachedAccessTokenExpiry > Date.now() + 60_000) return cachedAccessToken;
+  const email = env.GOOGLE_SERVICE_ACCOUNT_EMAIL.trim();
+  const privateKeyPem = env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY.replace(/\\n/g, "\n");
+  const keyBytes = pemToBytes(privateKeyPem);
+  const key = await crypto.subtle.importKey(
+    "pkcs8", keyBytes, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]
+  );
+  const now = Math.floor(Date.now() / 1000);
+  const assertion = {
+    iss: email,
+    scope: `${FCM_SCOPE} ${FIRESTORE_SCOPE}`,
+    aud: OAUTH_TOKEN_URL,
+    iat: now,
+    exp: now + 3600
+  };
+  const unsigned = `${base64url(JSON.stringify({ alg: "RS256", typ: "JWT" }))}.${base64url(JSON.stringify(assertion))}`;
+  const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(unsigned));
+  const jwt = `${unsigned}.${base64urlBytes(new Uint8Array(signature))}`;
+  const response = await fetch(OAUTH_TOKEN_URL, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion: jwt
+    })
+  });
+  if (!response.ok) throw new Error("google_oauth_failed");
+  const data = await response.json();
+  if (!data.access_token || !Number.isFinite(data.expires_in)) throw new Error("google_oauth_invalid_response");
+  cachedAccessToken = data.access_token;
+  cachedAccessTokenExpiry = Date.now() + data.expires_in * 1000;
+  return cachedAccessToken;
+}
+
+function pemToBytes(pem) {
+  const base64 = pem.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g, "");
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function base64url(value) {
+  return base64urlBytes(new TextEncoder().encode(value));
+}
+function base64urlBytes(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+async function getDocument(accessToken, path) {
+  const response = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/${path}`, {
+    headers: { authorization: `Bearer ${accessToken}` }
+  });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error("firestore_read_failed");
+  const doc = await response.json();
+  return decodeFields(doc.fields || {});
+}
+
+async function listDocuments(accessToken, path) {
+  const response = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/${path}?pageSize=100`, {
+    headers: { authorization: `Bearer ${accessToken}` }
+  });
+  if (!response.ok) throw new Error("firestore_list_failed");
+  const data = await response.json();
+  return (data.documents || []).map(doc => decodeFields(doc.fields || {}));
+}
+
+function decodeFields(fields) {
+  const out = {};
+  for (const [key, value] of Object.entries(fields)) {
+    if ("stringValue" in value) out[key] = value.stringValue;
+    else if ("booleanValue" in value) out[key] = value.booleanValue;
+    else if ("integerValue" in value) out[key] = Number(value.integerValue);
+    else if ("timestampValue" in value) out[key] = value.timestampValue;
+    else if ("arrayValue" in value) out[key] = (value.arrayValue.values || []).map(item => decodeValue(item));
+    else if ("mapValue" in value) out[key] = decodeFields(value.mapValue.fields || {});
+  }
+  return out;
+}
+function decodeValue(value) {
+  if ("stringValue" in value) return value.stringValue;
+  if ("booleanValue" in value) return value.booleanValue;
+  if ("integerValue" in value) return Number(value.integerValue);
+  if ("timestampValue" in value) return value.timestampValue;
+  if ("mapValue" in value) return decodeFields(value.mapValue.fields || {});
+  return null;
+}
+
+async function claimOnce(accessToken, callId, callerId, bucket) {
+  const base = `projects/${PROJECT_ID}/databases/(default)/documents`;
+  const timestamp = new Date().toISOString();
+  const writes = [
+    {
+      update: {
+        name: `${base}/calls/${callId}/serverNotifications/fcm`,
+        fields: { createdAt: { timestampValue: timestamp }, kind: { stringValue: "incoming_call" } }
+      },
+      currentDocument: { exists: false }
+    },
+    {
+      update: {
+        name: `${base}/users/${callerId}/serverRateLimits/fcm_${bucket}`,
+        fields: { createdAt: { timestampValue: timestamp }, kind: { stringValue: "incoming_call" } }
+      },
+      currentDocument: { exists: false }
+    }
+  ];
+  const response = await fetch(`https://firestore.googleapis.com/v1/${base}:commit`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
+    body: JSON.stringify({ writes })
+  });
+  if (response.status === 409 || response.status === 400) return false;
+  if (!response.ok) throw new Error("firestore_claim_failed");
+  return true;
+}
+
+async function sendFcm(accessToken, token, data) {
+  const response = await fetch(`https://fcm.googleapis.com/v1/projects/${PROJECT_ID}/messages:send`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      message: {
+        token,
+        data,
+        android: { priority: "high", ttl: "45s" }
+      }
+    })
+  });
+  return response.ok;
+}
