@@ -5,6 +5,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
+import android.util.Log
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -49,7 +50,8 @@ class FirebaseChatRepository(
                 .orderBy("lastMessageAt", Query.Direction.DESCENDING)
                 .addSnapshotListener { snapshot, error ->
                     if (error != null) {
-                        close(error)
+                        Log.e("FamilyChat", "Conversation listener failed", error)
+                        trySend(emptyList())
                         return@addSnapshotListener
                     }
                     val conversations = snapshot?.documents.orEmpty().mapNotNull { doc ->
@@ -67,7 +69,8 @@ class FirebaseChatRepository(
                 .orderBy("createdAt", Query.Direction.ASCENDING)
                 .addSnapshotListener { snapshot, error ->
                     if (error != null) {
-                        close(error)
+                        Log.e("FamilyChat", "Message listener failed", error)
+                        trySend(emptyList())
                         return@addSnapshotListener
                     }
                     val messages = snapshot?.documents.orEmpty().mapNotNull { doc ->
@@ -91,7 +94,8 @@ class FirebaseChatRepository(
             .orderBy("displayName", Query.Direction.ASCENDING)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    close(error)
+                    Log.e("FamilyChat", "User listener failed", error)
+                    trySend(emptyList())
                     return@addSnapshotListener
                 }
                 val users = snapshot?.documents.orEmpty().mapNotNull { doc ->
