@@ -13,8 +13,9 @@ Audit baseline: source tree after the Firestore text-chat UI/repository commits 
 - Real-time 1:1 and group text messaging.
 - Image/file sharing.
 - Push notifications, online/last seen, sent/delivered/read states.
-- Profiles and admin tools.
+- Profiles.
 - Voice and video calls as distinct calling features.
+- Admin system/admin panel is excluded from the approved scope.
 
 ## Findings
 
@@ -82,6 +83,12 @@ Audit baseline: source tree after the Firestore text-chat UI/repository commits 
 - [ ] Add unit/UI/integration tests and crash handling.
 - [ ] Configure signed release builds, versioning and secure key storage.
 - [ ] Complete privacy/security review and end-to-end acceptance testing.
+
+## Approved exclusions
+
+- Do not implement voice messages.
+- Do not implement an admin system or admin panel as part of this product.
+- Voice calling and video calling are included, but must be implemented as real-time calls (not placeholder buttons).
 
 ## Important note
 
