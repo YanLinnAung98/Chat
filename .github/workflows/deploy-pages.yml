@@ -1,4 +1,5 @@
-name: Deploy Family Chat Web to GitHub Pages\n# Includes a syntax gate for the browser WebRTC module.
+name: Deploy Family Chat Web to GitHub Pages
+# Includes a syntax gate for the browser WebRTC module.
 
 on:
   push:
