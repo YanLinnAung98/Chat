@@ -1,56 +1,46 @@
-# Family Chat FCM Worker (Cloudflare Workers Free)
+# Family Chat Cloudflare Worker
 
-This Worker sends data-only incoming-call FCM notifications without Firebase Cloud Functions. It does not replace Firestore Rules or WebRTC signaling.
+One Cloudflare Worker provides two authenticated endpoints for Family Chat:
+
+- Default action: sends data-only FCM incoming-call notifications.
+- `action: "livekit-token"`: issues short-lived LiveKit Cloud participant tokens.
+
+Firebase Cloud Functions are not used. Firestore Rules still need to be published separately.
 
 ## Security model
 
-- Accepts only POST JSON requests with a Firebase ID token in the Authorization bearer header.
-- Validates the ID token against Firebase Authentication's `accounts:lookup` endpoint; the caller UID is taken from the verified response, never from the request body.
-- Loads the call, chat, caller profile, and recipient token documents from Firestore using a service-account OAuth access token.
-- Requires a fresh (maximum 120 seconds old), still-ringing call and an exact two-member direct chat containing caller and callee.
-- Validates stored Android FCM token shape and caps sends to 10 devices.
-- Uses a single atomic Firestore commit with create-only preconditions for both a per-call replay marker and a per-caller 30-second rate-limit marker.
-- Sends only call metadata; never sends SDP, ICE candidates, service-account credentials, or Firebase ID tokens in FCM data.
-- No CORS is enabled because the native Android client does not need browser cross-origin access.
+- Verifies Firebase sign-in through Firebase Authentication `accounts:lookup`; UID is derived from the verified token, never from client-supplied UID.
+- Reads call/chat/profile/FCM token data from Firestore using a service-account OAuth token.
+- Checks exact direct-chat membership and call participants before either notification or LiveKit token issuance.
+- FCM path accepts only fresh ringing calls, validates Android FCM tokens, caps sends at 10 devices, and uses atomic Firestore replay/rate-limit claims.
+- LiveKit path permits only the caller while ringing; the callee must accept first. Both participants must be members of the same two-person direct chat.
+- LiveKit JWT is scoped to a deterministic room `fc_<callId>`, verified Firebase UID, audio/video publish sources, subscribe permission, and no data publishing. JWT lifetime is 15 minutes.
+- LiveKit API key and secret stay in Cloudflare encrypted Secrets. They are never sent to Android.
+- No browser CORS access is enabled; Android native clients call the Worker directly.
 
-The claim is intentionally one-shot: if FCM itself is unavailable after the claim, the same call will not be resent. A new call creates a new call ID. This favors duplicate-notification prevention over retrying.
+## Cloudflare setup
 
-## Cloudflare setup (phone-friendly)
+1. Open Cloudflare Dashboard → Workers & Pages → Create Worker.
+2. Name it `family-chat-fcm` and deploy `src/index.js` from this folder (or connect the GitHub repository with root directory `fcm-worker`).
+3. Worker → Settings → Variables and Secrets: add the following encrypted Secrets:
+   - `GOOGLE_SERVICE_ACCOUNT_EMAIL`: dedicated service-account email.
+   - `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY`: private key PEM.
+   - `LIVEKIT_API_KEY`: LiveKit Cloud project API key.
+   - `LIVEKIT_API_SECRET`: LiveKit Cloud project API secret.
+   - `LIVEKIT_URL`: LiveKit Cloud WebSocket URL, for example `wss://your-project.livekit.cloud`.
+4. Add `FIREBASE_WEB_API_KEY` as a Worker variable. This is the Firebase Web API key, not a service-account key.
+5. Grant the dedicated Google service account only the permissions needed for FCM HTTP v1 and Firestore document reads/writes. Enable Firebase Cloud Messaging API (V1).
+6. Create a LiveKit Cloud project on the Build plan. Copy its API key, API secret and WebSocket URL into the Worker settings above.
+7. Deploy the Worker and copy its HTTPS URL.
+8. GitHub repository → Settings → Secrets and variables → Actions → Variables: set `FCM_WORKER_URL` to the Worker HTTPS URL.
+9. Run Android CI again and install the newly built APK.
 
-1. Create a Cloudflare account and open **Workers & Pages**.
-2. Create a Worker named `family-chat-fcm`.
-3. Deploy the contents of `src/index.js` (or connect this repository and set the Worker root directory to `fcm-worker`).
-4. In Worker **Settings → Variables and Secrets**, add these as encrypted **Secrets**, not plain variables:
-   - `GOOGLE_SERVICE_ACCOUNT_EMAIL`: service-account email.
-   - `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY`: the private key PEM only. Preserve line breaks; if pasted with literal `\\n`, the Worker normalizes them.\n   - `LIVEKIT_API_KEY`: LiveKit Cloud project API key (encrypted Secret).\n   - `LIVEKIT_API_SECRET`: LiveKit Cloud project API secret (encrypted Secret).\n   - `LIVEKIT_URL`: LiveKit Cloud WebSocket URL, e.g. `wss://your-project.livekit.cloud` (encrypted Secret or Worker variable).
-5. Add `FIREBASE_WEB_API_KEY` as a Worker variable. This is the Firebase web API key (not a service-account key); restrict the API key to Identity Toolkit API in Google Cloud if your project configuration permits.
-6. In Google Cloud IAM, grant the service account only the roles needed:
-   - Firebase Cloud Messaging API Admin (`roles/firebasecloudmessaging.admin`).
-   - Cloud Datastore User (`roles/datastore.user`) for Firestore document reads and create-only claims.
-   Enable Firebase Cloud Messaging API (V1).
-7. In Firebase Console → Project settings → Service accounts, create a dedicated service account/key for this Worker. Store the JSON file privately and copy only `client_email` and `private_key` into the Cloudflare Secrets. Never upload the JSON key to GitHub, chat, or the app.
-8. In Cloudflare Worker settings, add the two encrypted secrets and the API key variable, then deploy.
-9. Copy the Worker HTTPS URL. In GitHub → Settings → Secrets and variables → Actions → Variables, add `FCM_WORKER_URL` with that URL. Run Android CI again and install the resulting APK.
-10. Sign in on both phones, allow notifications, and test calls with the app foregrounded, backgrounded, and screen off.
+Never upload a service-account JSON key, private key, LiveKit API secret, or any credential to GitHub, the APK, or chat. Copy the service-account email/private key only into Cloudflare encrypted Secrets. Rotate keys if they are exposed.
 
-## Google/Firebase notes
+## FCM endpoint
 
-- Cloud Functions are not used; this Worker does not require Firebase Blaze just to deploy.
-- FCM HTTP v1 itself is a no-cost Firebase product, but Firestore usage still consumes the project's Spark free quota. Exceeding free quotas can make Firestore requests fail; monitor Firebase usage.
-- Cloudflare Workers Free currently lists 100,000 requests/day and 10 ms CPU time per invocation. This implementation performs RSA signing on cold starts, so validate actual Worker CPU usage after deployment. Exceeding free limits can cause requests to fail; no paid upgrade is assumed.
-- Creating/using service-account credentials and enabling APIs are Google Cloud IAM tasks. Project organization policies may restrict key creation. Prefer key rotation and least privilege.
-- This repository does not contain service-account credentials.
+`POST /` with Firebase ID token:
 
-## Local validation
-
-```sh
-node --check fcm-worker/src/index.js
-node --test fcm-worker/test/worker.test.js
-```
-
-## Endpoint contract
-
-`POST /` with:
 ```http
 Authorization: Bearer <Firebase ID token>
 Content-Type: application/json
@@ -58,4 +48,42 @@ Content-Type: application/json
 {"callId":"<Firestore call document ID>"}
 ```
 
-The Worker derives all other data from Firestore and the verified identity.\n\n## LiveKit token endpoint\n\nSend `POST /` with the same Firebase bearer token and body `{"action":"livekit-token","callId":"<call document ID>"}`. The Worker verifies the Firebase user, verifies that the user is one of the two members of the active direct call, and confirms both call participants belong to that direct chat. While a call is still ringing, only the caller may receive a token; the callee must accept the call first. It then signs a 15-minute LiveKit JWT using `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET`, scoped to the deterministic room `fc_<callId>`, the verified Firebase UID, microphone-only publishing for audio calls or microphone+camera for video calls, subscribe permission, and no data publishing. The response contains `serverUrl` and `participantToken`. API credentials never leave the Worker.\n\nCreate the LiveKit project on the Build plan, then add its API key, secret, and `wss://` server URL to Worker settings. Do not use the LiveKit development token server in production. The app obtains credentials from this Worker only.
+Worker reads the call and derives recipient, mode, caller name and FCM tokens from Firestore. SDP and ICE are never sent through FCM.
+
+## LiveKit token endpoint
+
+`POST /` with the same Firebase ID token:
+
+```http
+Authorization: Bearer <Firebase ID token>
+Content-Type: application/json
+
+{"action":"livekit-token","callId":"<Firestore call document ID>"}
+```
+
+Successful response:
+
+```json
+{
+  "ok": true,
+  "serverUrl": "wss://your-project.livekit.cloud",
+  "participantToken": "<short-lived LiveKit JWT>",
+  "expiresAt": "<ISO timestamp>"
+}
+```
+
+The Worker verifies the Firebase identity and Firestore call/chat membership, then signs the participant token. While the call is ringing only the caller can get a token; the callee gets one after accepting the call. Audio calls may publish microphone only; video calls may publish microphone and camera. Both may subscribe, and data publishing is disabled.
+
+## Cost and limits
+
+- LiveKit Cloud Build currently includes 5,000 WebRTC participant minutes, 100 concurrent participants and 50 GB downstream transfer. Free Build allowances are hard caps: new operations fail when exhausted rather than generating overage charges. All free projects under the account share allowances. Check the project's Usage and Limits page for live usage.
+- Cloudflare Workers Free has request/CPU quotas. This Worker performs cryptographic signing and several external API calls; monitor actual Worker usage after deployment.
+- Firestore reads/writes still consume the Firebase Spark free quota. If Firestore free quota is exceeded, token and notification requests can fail.
+- No Firebase Blaze plan or Firebase Cloud Functions deployment is required for this Worker flow. Google Cloud API/IAM configuration is still required for the service account.
+
+## Local validation
+
+```sh
+node --check fcm-worker/src/index.js
+node --test fcm-worker/test/worker.test.js
+```
