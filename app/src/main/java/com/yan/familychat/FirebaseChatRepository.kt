@@ -17,7 +17,8 @@ data class FamilyChatConversation(
     val type: String,
     val title: String,
     val lastMessage: String,
-    val lastMessageSenderId: String
+    val lastMessageSenderId: String,
+    val lastMessageAtMillis: Long = 0L
 )
 
 data class FamilyChatMessage(
@@ -46,17 +47,18 @@ class FirebaseChatRepository(
     fun observeConversations(uid: String): Flow<List<FamilyChatConversation>> =
         callbackFlow {
             val registration: ListenerRegistration = db.collection("chats")
+                // Avoid a composite-index dependency: filter by membership on the server,
+                // then sort the small per-user result set locally.
                 .whereArrayContains("memberIds", uid)
-                .orderBy("lastMessageAt", Query.Direction.DESCENDING)
                 .addSnapshotListener { snapshot, error ->
                     if (error != null) {
                         Log.e("FamilyChat", "Conversation listener failed", error)
                         trySend(emptyList())
                         return@addSnapshotListener
                     }
-                    val conversations = snapshot?.documents.orEmpty().mapNotNull { doc ->
-                        doc.toConversation()
-                    }
+                    val conversations = snapshot?.documents.orEmpty()
+                        .mapNotNull { doc -> doc.toConversation() }
+                        .sortedByDescending { it.lastMessageAtMillis }
                     trySend(conversations)
                 }
             awaitClose { registration.remove() }
@@ -200,7 +202,8 @@ class FirebaseChatRepository(
             type = getString("type") ?: "direct",
             title = getString("title") ?: "",
             lastMessage = getString("lastMessage") ?: "",
-            lastMessageSenderId = getString("lastMessageSenderId") ?: ""
+            lastMessageSenderId = getString("lastMessageSenderId") ?: "",
+            lastMessageAtMillis = getTimestamp("lastMessageAt")?.toDate()?.time ?: 0L
         )
     }
 }
