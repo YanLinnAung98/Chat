@@ -22,7 +22,7 @@ The claim is intentionally one-shot: if FCM itself is unavailable after the clai
 3. Deploy the contents of `src/index.js` (or connect this repository and set the Worker root directory to `fcm-worker`).
 4. In Worker **Settings → Variables and Secrets**, add these as encrypted **Secrets**, not plain variables:
    - `GOOGLE_SERVICE_ACCOUNT_EMAIL`: service-account email.
-   - `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY`: the private key PEM only. Preserve line breaks; if pasted with literal `\\n`, the Worker normalizes them.
+   - `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY`: the private key PEM only. Preserve line breaks; if pasted with literal `\\n`, the Worker normalizes them.\n   - `LIVEKIT_API_KEY`: LiveKit Cloud project API key (encrypted Secret).\n   - `LIVEKIT_API_SECRET`: LiveKit Cloud project API secret (encrypted Secret).\n   - `LIVEKIT_URL`: LiveKit Cloud WebSocket URL, e.g. `wss://your-project.livekit.cloud` (encrypted Secret or Worker variable).
 5. Add `FIREBASE_WEB_API_KEY` as a Worker variable. This is the Firebase web API key (not a service-account key); restrict the API key to Identity Toolkit API in Google Cloud if your project configuration permits.
 6. In Google Cloud IAM, grant the service account only the roles needed:
    - Firebase Cloud Messaging API Admin (`roles/firebasecloudmessaging.admin`).
@@ -58,4 +58,4 @@ Content-Type: application/json
 {"callId":"<Firestore call document ID>"}
 ```
 
-The Worker derives all other data from Firestore and the verified identity.
+The Worker derives all other data from Firestore and the verified identity.\n\n## LiveKit token endpoint\n\nSend `POST /` with the same Firebase bearer token and body `{"action":"livekit-token","callId":"<call document ID>"}`. The Worker verifies the Firebase user, verifies that the user is one of the two members of the active direct call, and confirms both call participants belong to that direct chat. While a call is still ringing, only the caller may receive a token; the callee must accept the call first. It then signs a 15-minute LiveKit JWT using `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET`, scoped to the deterministic room `fc_<callId>`, the verified Firebase UID, microphone-only publishing for audio calls or microphone+camera for video calls, subscribe permission, and no data publishing. The response contains `serverUrl` and `participantToken`. API credentials never leave the Worker.\n\nCreate the LiveKit project on the Build plan, then add its API key, secret, and `wss://` server URL to Worker settings. Do not use the LiveKit development token server in production. The app obtains credentials from this Worker only.
