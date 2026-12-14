@@ -182,8 +182,9 @@ service cloud.firestore {
         && request.resource.data.calleeId != request.auth.uid
         && request.resource.data.mode in ['audio','video']
         && request.resource.data.status == 'ringing'
-        && request.resource.data.offer.type == 'offer'
-        && request.resource.data.offer.sdp is string
+        && (!request.resource.data.keys().hasAny(['offer'])
+          || (request.resource.data.offer.type == 'offer'
+            && request.resource.data.offer.sdp is string))
         && validCallChat();
       allow get, list: if familyMember()
         && (request.auth.uid == resource.data.callerId || request.auth.uid == resource.data.calleeId);
