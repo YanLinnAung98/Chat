@@ -226,6 +226,7 @@ private fun FamilyChatApp() {
     var selectedChat by remember { mutableStateOf<FamilyChatConversation?>(null) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var showNewChat by remember { mutableStateOf(false) }
+    var peopleSearch by remember { mutableStateOf("") }
     var showNewGroup by remember { mutableStateOf(false) }
     var groupTitle by remember { mutableStateOf("") }
     var selectedGroupMembers by remember { mutableStateOf(setOf<String>()) }
@@ -240,27 +241,48 @@ private fun FamilyChatApp() {
     if (showNewChat) {
         AlertDialog(
             onDismissRequest = { showNewChat = false },
-            title = { Text("Start a private chat") },
+            title = { Text("Find people") },
             text = {
-                if (users.none { it.uid != uid }) Text("No other accounts are available yet.")
-                else LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                    items(users.filter { it.uid != uid }, key = { it.uid }) { user ->
-                        TextButton(
-                            onClick = {
-                                scope.launch {
-                                    try {
-                                        val id = repository.createDirectConversation(uid, user.uid)
-                                        selectedChat = chats.firstOrNull { it.id == id }
-                                            ?: FamilyChatConversation(id, listOf(uid, user.uid), "direct", "", "", "")
-                                        showNewChat = false
-                                    } catch (e: Exception) { error = e.localizedMessage ?: "Could not create chat." }
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = peopleSearch,
+                        onValueChange = { peopleSearch = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        placeholder = { Text("Search by name or username") },
+                        leadingIcon = { Icon(Icons.Default.Chat, contentDescription = null) }
+                    )
+                    val filteredUsers = users.filter { user ->
+                        user.uid != uid && (user.displayName.contains(peopleSearch, true) || user.username.contains(peopleSearch.removePrefix("@"), true))
+                    }
+                    if (filteredUsers.isEmpty()) Text("No people found. Ask them to create an account first.", color = Color.Gray)
+                    else LazyColumn(Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        items(filteredUsers, key = { it.uid }) { user ->
+                            Surface(
+                                onClick = {
+                                    scope.launch {
+                                        try {
+                                            val id = repository.createDirectConversation(uid, user.uid)
+                                            selectedChat = chats.firstOrNull { it.id == id }
+                                                ?: FamilyChatConversation(id, listOf(uid, user.uid), "direct", "", "", "")
+                                            showNewChat = false
+                                            peopleSearch = ""
+                                        } catch (e: Exception) { error = e.localizedMessage ?: "Could not create chat." }
+                                    }
+                                },
+                                color = Color.White,
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(44.dp).background(Teal, CircleShape), contentAlignment = Alignment.Center) {
+                                        Text(user.displayName.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold)
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column {
+                                        Text(user.displayName, color = Navy, fontWeight = FontWeight.SemiBold)
+                                        Text(user.username, color = Color.Gray, fontSize = 12.sp)
+                                    }
                                 }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(Modifier.fillMaxWidth()) {
-                                Text(user.displayName, color = Navy, fontWeight = FontWeight.SemiBold)
-                                Text("@${user.username}", color = Color.Gray, fontSize = 12.sp)
                             }
                         }
                     }
@@ -355,7 +377,7 @@ private fun FamilyChatApp() {
         bottomBar = {
             NavigationBar(containerColor = Color.White) {
                 NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 }, icon = { Icon(Icons.Default.Chat, null) }, label = { Text("Chats") })
-                NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 }, icon = { Icon(Icons.Default.Call, null) }, label = { Text("Calls") })
+                NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 }, icon = { Icon(Icons.Default.GroupAdd, null) }, label = { Text("People") })
                 NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2 }, icon = { Icon(Icons.Default.VideoCall, null) }, label = { Text("Profile") })
             }
         },
@@ -376,11 +398,76 @@ private fun FamilyChatApp() {
                 }
                 if (error.isNotBlank()) item { Text(error, color = Color(0xFFB3261E), fontSize = 12.sp) }
             }
-            1 -> EmptyFeature("Voice and video call history will appear here when calling is implemented.")
-            else -> Column(Modifier.fillMaxSize().padding(padding).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(users.firstOrNull { it.uid == uid }?.displayName ?: "Your profile", style = MaterialTheme.typography.headlineSmall, color = Navy)
-                Text("@${users.firstOrNull { it.uid == uid }?.username.orEmpty()}", color = Color.Gray)
-                OutlinedButton(onClick = { auth.signOut() }) { Text("Sign out") }
+            1 -> LazyColumn(
+                Modifier.fillMaxSize().padding(padding),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item {
+                    Text("People", style = MaterialTheme.typography.headlineSmall, color = Navy, fontWeight = FontWeight.Bold)
+                    Text("Find someone and start a private conversation.", color = Color.Gray, fontSize = 13.sp)
+                    Spacer(Modifier.height(10.dp))
+                }
+                items(users.filter { it.uid != uid }, key = { it.uid }) { user ->
+                    Surface(
+                        onClick = {
+                            scope.launch {
+                                try {
+                                    val id = repository.createDirectConversation(uid, user.uid)
+                                    selectedChat = chats.firstOrNull { it.id == id }
+                                        ?: FamilyChatConversation(id, listOf(uid, user.uid), "direct", "", "", "")
+                                } catch (e: Exception) { error = e.localizedMessage ?: "Could not open chat." }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+                        color = Color.White, shadowElevation = 1.dp
+                    ) {
+                        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(48.dp).background(Teal, CircleShape), contentAlignment = Alignment.Center) {
+                                Text(user.displayName.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold)
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(user.displayName, color = Navy, fontWeight = FontWeight.SemiBold)
+                                Text(user.username, color = Color.Gray, fontSize = 12.sp)
+                            }
+                            Icon(Icons.Default.Chat, contentDescription = "Message", tint = Teal)
+                        }
+                    }
+                }
+                if (users.none { it.uid != uid }) item { EmptyFeature("No other accounts yet.") }
+            }
+            else -> {
+                val me = users.firstOrNull { it.uid == uid }
+                Column(Modifier.fillMaxSize().padding(padding).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text("Profile", style = MaterialTheme.typography.headlineSmall, color = Navy, fontWeight = FontWeight.Bold)
+                    Surface(shape = RoundedCornerShape(22.dp), color = Color.White, modifier = Modifier.fillMaxWidth(), shadowElevation = 1.dp) {
+                        Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(Modifier.size(88.dp).background(Teal, CircleShape), contentAlignment = Alignment.Center) {
+                                Text(me?.displayName?.take(1)?.uppercase() ?: "U", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            Text(me?.displayName ?: "Your profile", style = MaterialTheme.typography.titleLarge, color = Navy, fontWeight = FontWeight.Bold)
+                            Text(me?.username ?: "", color = Color.Gray)
+                            Spacer(Modifier.height(12.dp))
+                            Text("Family Chat member", color = Teal, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    Text("ACCOUNT", color = Color.Gray, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Surface(shape = RoundedCornerShape(16.dp), color = Color.White, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("Username", color = Color.Gray, fontSize = 12.sp)
+                            Text(me?.username ?: "Loading profile…", color = Navy, fontWeight = FontWeight.Medium)
+                            Divider(color = Page)
+                            Text("Private conversations are visible only to their members.", color = Color.Gray, fontSize = 13.sp)
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    OutlinedButton(onClick = { auth.signOut() }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Sign out")
+                    }
+                    Text("Family Chat • Private messaging", color = Color.Gray, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+                }
             }
         }
     }
