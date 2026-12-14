@@ -1,6 +1,12 @@
 package com.yan.familychat
 
 import android.os.Bundle
+import androidx.core.content.ContextCompat
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import android.os.Build
+import android.content.pm.PackageManager
+import android.Manifest
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -219,6 +225,17 @@ private fun AuthScreen() {
 private fun FamilyChatApp() {
     val auth = remember { FirebaseAuth.getInstance() }
     val uid = auth.currentUser?.uid ?: return
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+    LaunchedEffect(uid) {
+        runCatching { FcmTokenRepository.syncCurrentDevice() }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context = androidx.compose.ui.platform.LocalContext.current, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
     val repository = remember { FirebaseChatRepository() }
     val chats by repository.observeConversations(uid).collectAsState(initial = emptyList())
     val users by repository.observeUsers().collectAsState(initial = emptyList())
