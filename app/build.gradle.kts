@@ -15,6 +15,7 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        buildConfigField("String", "FCM_WORKER_URL", "\"$escapedFcmWorkerUrl\"")
     }
 
     compileOptions {
@@ -33,10 +34,6 @@ android {
 
     val fcmWorkerUrl = (project.findProperty("FCM_WORKER_URL") as String?) ?: System.getenv("FCM_WORKER_URL") ?: ""
     val escapedFcmWorkerUrl = fcmWorkerUrl.replace("\\", "\\\\").replace("\"", "\\\"")
-    defaultConfig {
-        buildConfigField("String", "FCM_WORKER_URL", "\"$escapedFcmWorkerUrl\"")
-    }
-
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
