@@ -122,6 +122,10 @@ fun NativeCallScreen(
                                 try {
                                     val id = repository.createOutgoingCall(chatId, callerId, calleeId, mode, offer)
                                     callId = id
+                                    scope.launch {
+                                        val pushQueued = IncomingCallNotifier.notify(id)
+                                        if (!pushQueued) status = "Ringing… (incoming push unavailable)"
+                                    }
                                     queuedIce.toList().forEach { repository.addIceCandidate(id, true, callerId, it.toFirestoreMap()) }
                                     queuedIce.clear()
                                     status = "Ringing…"
