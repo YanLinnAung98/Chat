@@ -16,13 +16,12 @@ data class FamilyCall(
     val calleeId: String,
     val mode: String,
     val status: String,
-    val offerSdp: String,
-    val answerSdp: String?
+    val offerSdp: String = "",
+    val answerSdp: String? = null
 )
 
 /**
- * Firestore signaling shared with the Family Chat web client.
- * Media itself is peer-to-peer through WebRTC; Firestore only carries SDP and ICE.
+ * Firestore stores call invitations and state. LiveKit Cloud carries all audio/video media.
  */
 class FirebaseCallRepository(
     private val db: FirebaseFirestore = FirebaseFirestore.getInstance()
@@ -31,8 +30,7 @@ class FirebaseCallRepository(
         chatId: String,
         callerId: String,
         calleeId: String,
-        mode: String,
-        offerSdp: String
+        mode: String
     ): String {
         require(mode == "audio" || mode == "video")
         require(callerId != calleeId)
@@ -44,7 +42,6 @@ class FirebaseCallRepository(
                 "calleeId" to calleeId,
                 "mode" to mode,
                 "status" to "ringing",
-                "offer" to mapOf("type" to "offer", "sdp" to offerSdp),
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -74,10 +71,9 @@ class FirebaseCallRepository(
         awaitClose { registration.remove() }
     }
 
-    suspend fun acceptCall(callId: String, answerSdp: String) {
+    suspend fun acceptCall(callId: String) {
         db.collection("calls").document(callId).update(
             mapOf(
-                "answer" to mapOf("type" to "answer", "sdp" to answerSdp),
                 "status" to "active",
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -118,7 +114,7 @@ class FirebaseCallRepository(
     }
 
     private fun DocumentSnapshot.toFamilyCall(): FamilyCall? {
-        val offer = get("offer") as? Map<*, *> ?: return null
+        val offer = get("offer") as? Map<*, *>
         val answer = get("answer") as? Map<*, *>
         return FamilyCall(
             id = id,
@@ -127,7 +123,7 @@ class FirebaseCallRepository(
             calleeId = getString("calleeId").orEmpty(),
             mode = getString("mode") ?: "audio",
             status = getString("status") ?: "ended",
-            offerSdp = offer["sdp"] as? String ?: "",
+            offerSdp = offer?.get("sdp") as? String ?: "",
             answerSdp = answer?.get("sdp") as? String
         )
     }
