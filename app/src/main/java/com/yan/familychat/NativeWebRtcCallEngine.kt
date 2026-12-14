@@ -91,7 +91,7 @@ class NativeWebRtcCallEngine(
             override fun onTrack(transceiver: org.webrtc.RtpTransceiver) {
                 (transceiver.receiver.track() as? VideoTrack)?.let(onRemoteVideoTrack)
             }
-        }) != null
+        })
         peerConnection?.addTrack(localAudioTrack, listOf("familychat_stream"))
         return peerConnection != null
     }
