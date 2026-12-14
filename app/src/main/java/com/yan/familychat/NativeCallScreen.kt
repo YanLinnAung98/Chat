@@ -71,6 +71,7 @@ fun NativeCallScreen(
     LaunchedEffect(permissionsGranted) {
         if (!permissionsGranted) return@LaunchedEffect
         try {
+            CallForegroundService.start(context, mode)
             status = "Connecting…"
             val media = NativeWebRtcCallEngine(
                 context = context,
@@ -179,6 +180,7 @@ fun NativeCallScreen(
         onDispose {
             engine?.close()
             engine = null
+            CallForegroundService.stop(context)
         }
     }
 
