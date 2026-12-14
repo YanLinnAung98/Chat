@@ -29,6 +29,7 @@ import io.livekit.android.renderer.TextureViewRenderer
 import io.livekit.android.room.Room
 import io.livekit.android.room.track.Track
 import io.livekit.android.room.track.VideoTrack
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 @Composable
