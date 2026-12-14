@@ -232,6 +232,41 @@ private fun FamilyChatApp() {
     var selectedGroupMembers by remember { mutableStateOf(setOf<String>()) }
     var groupBusy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+    val callRepository = remember { FirebaseCallRepository() }
+    val incomingCalls by callRepository.observeIncomingCalls(uid).collectAsState(initial = emptyList())
+    var acceptedIncomingCall by remember { mutableStateOf<FamilyCall?>(null) }
+    val pendingIncomingCall = incomingCalls.firstOrNull()
+
+    if (pendingIncomingCall != null && acceptedIncomingCall == null) {
+        AlertDialog(
+            onDismissRequest = { },
+            title = { Text(if (pendingIncomingCall.mode == "video") "Incoming video call" else "Incoming voice call") },
+            text = { Text("မိသားစုဝင်တစ်ဦးက သင့်ကို ဖုန်းခေါ်နေပါတယ်။") },
+            confirmButton = {
+                TextButton(onClick = { acceptedIncomingCall = pendingIncomingCall }) { Text("လက်ခံမည်") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        runCatching { callRepository.updateStatus(pendingIncomingCall.id, "rejected", uid) }
+                    }
+                }) { Text("ငြင်းပယ်မည်") }
+            }
+        )
+    }
+
+    if (acceptedIncomingCall != null) {
+        val call = acceptedIncomingCall!!
+        NativeCallScreen(
+            chatId = call.chatId,
+            callerId = uid,
+            calleeId = call.callerId,
+            mode = call.mode,
+            incomingCall = call,
+            onClose = { acceptedIncomingCall = null }
+        )
+        return
+    }
 
     if (selectedChat != null) {
         ChatScreen(chat = selectedChat!!, uid = uid, repository = repository, onBack = { selectedChat = null })
