@@ -2,7 +2,6 @@ package com.yan.familychat
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.view.ViewGroup
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -23,11 +22,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
-import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.auth.FirebaseAuth
+import io.livekit.android.LiveKit
+import io.livekit.android.events.RoomEvent
+import io.livekit.android.renderer.TextureViewRenderer
+import io.livekit.android.room.Room
+import io.livekit.android.room.track.VideoTrack
 import kotlinx.coroutines.launch
-import org.webrtc.IceCandidate
-import org.webrtc.SurfaceViewRenderer
-import org.webrtc.VideoTrack
 
 @Composable
 fun NativeCallScreen(
@@ -42,26 +43,41 @@ fun NativeCallScreen(
     val repository = remember { FirebaseCallRepository() }
     val scope = rememberCoroutineScope()
     val isIncoming = incomingCall != null
+    val localUid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
     var callId by remember { mutableStateOf(incomingCall?.id) }
-    var status by remember { mutableStateOf("Preparing call…") }
+    var status by remember { mutableStateOf("Preparing secure call…") }
     var error by remember { mutableStateOf("") }
     var micEnabled by remember { mutableStateOf(true) }
     var cameraEnabled by remember { mutableStateOf(mode == "video") }
-    var localTrack by remember { mutableStateOf<VideoTrack?>(null) }
-    var remoteTrack by remember { mutableStateOf<VideoTrack?>(null) }
-    var engine by remember { mutableStateOf<NativeWebRtcCallEngine?>(null) }
-    val queuedIce = remember { mutableStateListOf<IceCandidate>() }
-    val pendingRemoteIce = remember { mutableStateListOf<IceCandidate>() }
-    val receivedRemoteIceIds = remember { mutableSetOf<String>() }
-    var remoteDescriptionSet by remember { mutableStateOf(false) }
-    val permissions = if (mode == "video") arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
-        else arrayOf(Manifest.permission.RECORD_AUDIO)
-    var permissionsGranted by remember {
-        mutableStateOf(permissions.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED })
+    var remoteVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
+    var room by remember { mutableStateOf<Room?>(null) }
+    var closing by remember { mutableStateOf(false) }
+    val permissions = if (mode == "video") {
+        arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+    } else {
+        arrayOf(Manifest.permission.RECORD_AUDIO)
     }
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        permissionsGranted = permissions.all { result[it] == true || ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
-        if (!permissionsGranted) error = "Call လုပ်ရန် Microphone နှင့် လိုအပ်ပါက Camera Permission ပေးပါ။"
+    var permissionsGranted by remember {
+        mutableStateOf(permissions.all {
+            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+        })
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        permissionsGranted = permissions.all {
+            result[it] == true || ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+        }
+        if (!permissionsGranted) error = "Call အတွက် Microphone နှင့် လိုအပ်ပါက Camera Permission ပေးပါ။"
+    }
+
+    fun endCall() {
+        if (closing) return
+        closing = true
+        scope.launch {
+            callId?.let { runCatching { repository.updateStatus(it, "ended", localUid) } }
+            onClose()
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -69,75 +85,61 @@ fun NativeCallScreen(
     }
 
     LaunchedEffect(permissionsGranted) {
-        if (!permissionsGranted) return@LaunchedEffect
+        if (!permissionsGranted || localUid.isBlank()) return@LaunchedEffect
+        var createdRoom: Room? = null
         try {
             CallForegroundService.start(context, mode)
-            status = "Connecting…"
-            val media = NativeWebRtcCallEngine(
-                context = context,
-                onIceCandidate = { candidate ->
-                    scope.launch {
-                        val currentId = callId
-                        if (currentId == null) queuedIce.add(candidate)
-                        else repository.addIceCandidate(currentId, !isIncoming, callerId, candidate.toFirestoreMap())
-                    }
-                },
-                onConnectionState = { state -> status = when (state) {
-                    "connected", "completed" -> "Connected"
-                    "checking", "connecting" -> "Connecting…"
-                    "disconnected" -> "Connection interrupted"
-                    "failed" -> "Connection failed — network may require TURN"
-                    "closed" -> "Call ended"
-                    else -> state.replaceFirstChar { it.uppercase() }
-                } },
-                onRemoteVideoTrack = { track -> remoteTrack = track }
-            )
-            engine = media
-            check(media.createPeerConnection()) { "Could not create WebRTC peer connection." }
-            if (mode == "video") localTrack = media.startLocalVideo()
-            if (isIncoming) {
-                media.acceptOffer(incomingCall!!.offerSdp) { result ->
-                    scope.launch {
-                        result.fold(
-                            onSuccess = { answer ->
-                                try {
-                                    remoteDescriptionSet = true
-                                    pendingRemoteIce.toList().forEach { media.addRemoteIceCandidate(it) }
-                                    pendingRemoteIce.clear()
-                                    repository.acceptCall(incomingCall.id, answer)
-                                    queuedIce.toList().forEach { repository.addIceCandidate(incomingCall.id, false, callerId, it.toFirestoreMap()) }
-                                    queuedIce.clear()
-                                    status = "Connecting…"
-                                } catch (e: Exception) { error = e.localizedMessage ?: "Could not accept call." }
-                            },
-                            onFailure = { error = it.localizedMessage ?: "Could not answer call offer." }
-                        )
-                    }
+            status = "Preparing call…"
+            val id = if (isIncoming) {
+                incomingCall!!.id.also {
+                    repository.acceptCall(it)
+                    callId = it
                 }
             } else {
-                media.createOffer { result ->
+                require(localUid == callerId) { "Signed-in account နှင့် Caller မကိုက်ညီပါ။" }
+                repository.createOutgoingCall(chatId, callerId, calleeId, mode).also {
+                    callId = it
+                    status = "Calling…"
                     scope.launch {
-                        result.fold(
-                            onSuccess = { offer ->
-                                try {
-                                    val id = repository.createOutgoingCall(chatId, callerId, calleeId, mode, offer)
-                                    callId = id
-                                    scope.launch {
-                                        val pushQueued = IncomingCallNotifier.notify(id)
-                                        if (!pushQueued) status = "Ringing… (incoming push unavailable)"
-                                    }
-                                    queuedIce.toList().forEach { repository.addIceCandidate(id, true, callerId, it.toFirestoreMap()) }
-                                    queuedIce.clear()
-                                    status = "Ringing…"
-                                } catch (e: Exception) { error = e.localizedMessage ?: "Could not start call." }
-                            },
-                            onFailure = { error = it.localizedMessage ?: "Could not create call offer." }
-                        )
+                        if (!IncomingCallNotifier.notify(it)) {
+                            // The call itself still works when the recipient has the app open.
+                        }
                     }
                 }
             }
+
+            status = "Requesting secure room access…"
+            val credentials = LiveKitTokenRepository.fetch(id)
+            val liveRoom = LiveKit.create(appContext = context.applicationContext)
+            createdRoom = liveRoom
+            room = liveRoom
+
+            scope.launch {
+                liveRoom.events.collect { event ->
+                    when (event) {
+                        is RoomEvent.TrackSubscribed -> {
+                            if (event.track is VideoTrack) remoteVideoTrack = event.track as VideoTrack
+                        }
+                        is RoomEvent.TrackUnsubscribed -> {
+                            if (event.track == remoteVideoTrack) remoteVideoTrack = null
+                        }
+                        else -> Unit
+                    }
+                }
+            }
+
+            status = "Connecting to LiveKit…"
+            liveRoom.connect(credentials.serverUrl, credentials.participantToken)
+            liveRoom.localParticipant.setMicrophoneEnabled(true)
+            if (mode == "video") liveRoom.localParticipant.setCameraEnabled(true)
+            status = "Connected"
         } catch (e: Exception) {
-            error = e.localizedMessage ?: "Call initialization failed."
+            error = e.localizedMessage ?: "Call connection failed."
+            status = "Unable to connect"
+            createdRoom?.disconnect()
+            createdRoom?.release()
+            room = null
+            CallForegroundService.stop(context)
         }
     }
 
@@ -145,45 +147,30 @@ fun NativeCallScreen(
         val id = callId ?: return@LaunchedEffect
         repository.observeCall(id).collect { call ->
             when (call?.status) {
-                "active" -> {
-                    status = "Connected"
-                    val answer = call.answerSdp
-                    if (!isIncoming && !answer.isNullOrBlank() && !remoteDescriptionSet) engine?.setRemoteAnswer(answer) { result ->
-                        result.onSuccess {
-                            remoteDescriptionSet = true
-                            pendingRemoteIce.toList().forEach { engine?.addRemoteIceCandidate(it) }
-                            pendingRemoteIce.clear()
-                        }.onFailure { error = it.localizedMessage ?: "Could not apply call answer." }
+                "active" -> if (room != null) status = "Connected"
+                "rejected" -> {
+                    status = "Call declined"
+                    if (!closing) {
+                        closing = true
+                        onClose()
                     }
                 }
-                "rejected" -> { status = "Call declined"; onClose() }
-                "ended" -> { status = "Call ended"; onClose() }
-                "ringing" -> status = "Ringing…"
-            }
-        }
-    }
-
-    LaunchedEffect(callId) {
-        val id = callId ?: return@LaunchedEffect
-        repository.observeIceCandidates(id, isIncoming).collect { candidates ->
-            candidates.forEach { item ->
-                val documentId = item["_id"] as? String ?: return@forEach
-                if (!receivedRemoteIceIds.add(documentId)) return@forEach
-                val data = item["candidate"] as? Map<*, *> ?: return@forEach
-                val candidate = data["candidate"] as? String ?: return@forEach
-                val mid = data["sdpMid"] as? String
-                val line = (data["sdpMLineIndex"] as? Number)?.toInt() ?: 0
-                val parsed = IceCandidate(mid, line, candidate)
-                if (remoteDescriptionSet && engine != null) engine?.addRemoteIceCandidate(parsed)
-                else pendingRemoteIce.add(parsed)
+                "ended" -> {
+                    status = "Call ended"
+                    if (!closing) {
+                        closing = true
+                        onClose()
+                    }
+                }
             }
         }
     }
 
     DisposableEffect(Unit) {
         onDispose {
-            engine?.close()
-            engine = null
+            room?.disconnect()
+            room?.release()
+            room = null
             CallForegroundService.stop(context)
         }
     }
@@ -204,9 +191,19 @@ fun NativeCallScreen(
                 }
             }
             if (mode == "video") {
-                Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    VideoSurface(track = remoteTrack, mirror = false, modifier = Modifier.fillMaxWidth().weight(1f))
-                    VideoSurface(track = localTrack, mirror = true, modifier = Modifier.fillMaxWidth().height(150.dp))
+                if (room != null && remoteVideoTrack != null) {
+                    LiveKitVideoSurface(
+                        room = room!!,
+                        track = remoteVideoTrack,
+                        modifier = Modifier.fillMaxWidth().weight(1f)
+                    )
+                } else {
+                    Box(
+                        Modifier.fillMaxWidth().weight(1f).background(Color(0xFF26384D)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Waiting for video…", color = Color.White)
+                    }
                 }
             } else {
                 Box(Modifier.size(160.dp).background(Color(0xFF24415E), CircleShape), contentAlignment = Alignment.Center) {
@@ -214,64 +211,54 @@ fun NativeCallScreen(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                FilledIconButton(onClick = {
-                    micEnabled = !micEnabled
-                    engine?.setMicrophoneEnabled(micEnabled)
-                }, colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xFF34465C))) {
+                FilledIconButton(
+                    onClick = {
+                        micEnabled = !micEnabled
+                        scope.launch { runCatching { room?.localParticipant?.setMicrophoneEnabled(micEnabled) } }
+                    },
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xFF34465C))
+                ) {
                     Icon(if (micEnabled) Icons.Default.Mic else Icons.Default.MicOff, contentDescription = "Toggle microphone", tint = Color.White)
                 }
-                if (mode == "video") FilledIconButton(onClick = {
-                    cameraEnabled = !cameraEnabled
-                    engine?.setCameraEnabled(cameraEnabled)
-                    localTrack = engine?.localVideo
-                }, colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xFF34465C))) {
+                if (mode == "video") FilledIconButton(
+                    onClick = {
+                        cameraEnabled = !cameraEnabled
+                        scope.launch { runCatching { room?.localParticipant?.setCameraEnabled(cameraEnabled) } }
+                    },
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xFF34465C))
+                ) {
                     Icon(if (cameraEnabled) Icons.Default.Videocam else Icons.Default.VideocamOff, contentDescription = "Toggle camera", tint = Color.White)
                 }
                 FilledIconButton(
-                    onClick = {
-                        scope.launch {
-                            callId?.let { runCatching { repository.updateStatus(it, "ended", callerId) } }
-                            onClose()
-                        }
-                    },
+                    onClick = { endCall() },
                     colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xFFCC3344)),
                     modifier = Modifier.size(64.dp)
-                ) { Icon(Icons.Default.CallEnd, contentDescription = "End call", tint = Color.White) }
+                ) {
+                    Icon(Icons.Default.CallEnd, contentDescription = "End call", tint = Color.White)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun VideoSurface(track: VideoTrack?, mirror: Boolean, modifier: Modifier = Modifier) {
+private fun LiveKitVideoSurface(
+    room: Room,
+    track: VideoTrack?,
+    modifier: Modifier = Modifier
+) {
     val context = LocalContext.current
-    val renderer = remember { SurfaceViewRenderer(context) }
-    val egl = remember { org.webrtc.EglBase.create() }
-    DisposableEffect(renderer) {
-        renderer.init(egl.eglBaseContext, null)
-        renderer.setEnableHardwareScaler(true)
-        renderer.setMirror(mirror)
+    val renderer = remember(room) { TextureViewRenderer(context) }
+    DisposableEffect(room, renderer) {
+        room.initVideoRenderer(renderer)
         onDispose {
+            track?.removeRenderer(renderer)
             renderer.release()
-            egl.release()
         }
     }
     DisposableEffect(track, renderer) {
-        track?.addSink(renderer)
-        onDispose { track?.removeSink(renderer) }
+        track?.addRenderer(renderer)
+        onDispose { track?.removeRenderer(renderer) }
     }
-    AndroidView(
-        factory = {
-            renderer.apply {
-                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            }
-        },
-        modifier = modifier.background(Color(0xFF26384D))
-    )
+    AndroidView(factory = { renderer }, modifier = modifier.background(Color(0xFF26384D)))
 }
-
-private fun IceCandidate.toFirestoreMap(): Map<String, Any> = mapOf(
-    "candidate" to sdp,
-    "sdpMid" to (sdpMid ?: ""),
-    "sdpMLineIndex" to sdpMLineIndex
-)
