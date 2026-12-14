@@ -56,8 +56,8 @@ dependencies {
     implementation("com.google.firebase:firebase-messaging")
     implementation("com.google.firebase:firebase-database")
 
-    // Native WebRTC media engine for one-to-one voice and video calls.
-    implementation("io.github.webrtc-sdk:android:150.7871.10")
+    // LiveKit Cloud SFU media engine for voice and video calls.
+    implementation("io.livekit:livekit-android:2.32.0")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
