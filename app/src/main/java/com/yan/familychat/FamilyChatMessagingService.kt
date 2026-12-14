@@ -52,7 +52,10 @@ class FamilyChatMessagingService : FirebaseMessagingService() {
             .setContentIntent(pendingIntent)
             .setFullScreenIntent(null, false)
             .build()
-        NotificationManagerCompat.from(this).notify(callId.hashCode(), notification)
+        val notifications = NotificationManagerCompat.from(this)
+        if (notifications.areNotificationsEnabled()) {
+            runCatching { notifications.notify(callId.hashCode(), notification) }
+        }
     }
 }
 
