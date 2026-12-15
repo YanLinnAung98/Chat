@@ -26,8 +26,10 @@ export default {
       return json({ error: "invalid_json" }, 400);
     }
     const callId = body?.callId;
-    if (!isSafeDocumentId(callId)) return json({ error: "invalid_call_id" }, 400);
     const action = body?.action || "incoming-call";
+    if (action !== "message-notification" && !isSafeDocumentId(callId)) {
+      return json({ error: "invalid_call_id" }, 400);
+    }
     if (action !== "incoming-call" && action !== "livekit-token" && action !== "message-notification") {
       return json({ error: "unsupported_action" }, 400);
     }
