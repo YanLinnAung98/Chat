@@ -262,6 +262,19 @@ private fun FamilyChatApp(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit
     val repository = remember { FirebaseChatRepository() }
     val chats by repository.observeConversations(uid).collectAsState(initial = emptyList())
     val users by repository.observeUsers().collectAsState(initial = emptyList())
+    val chatIds = chats.map { it.id }
+    LaunchedEffect(chatIds, uid) {
+        chatIds.forEach { chatId ->
+            launch {
+                repository.observeRecentMessages(chatId).collect { recent ->
+                    val undelivered = recent.filter { it.senderId != uid && uid !in it.deliveredTo }.map { it.id }
+                    if (undelivered.isNotEmpty()) {
+                        runCatching { repository.markDelivered(chatId, undelivered, uid) }
+                    }
+                }
+            }
+        }
+    }
     val scope = rememberCoroutineScope()
     var selectedChat by remember { mutableStateOf<FamilyChatConversation?>(null) }
     var selectedTab by remember { mutableIntStateOf(0) }
