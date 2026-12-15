@@ -257,18 +257,22 @@ class FirebaseChatRepository(
 
     suspend fun markSeen(chatId: String, messageIds: List<String>, uid: String) {
         if (messageIds.isEmpty()) return
-        val batch = db.batch()
-        messageIds.forEach { id ->
-            batch.update(db.collection("chats").document(chatId).collection("messages").document(id),
-                mapOf("seenBy" to FieldValue.arrayUnion(uid), "deliveredTo" to FieldValue.arrayUnion(uid)))
+        val collection = db.collection("chats").document(chatId).collection("messages")
+        messageIds.chunked(450).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { id ->
+                batch.update(collection.document(id), mapOf(
+                    "seenBy" to FieldValue.arrayUnion(uid),
+                    "deliveredTo" to FieldValue.arrayUnion(uid)
+                ))
+            }
+            batch.commit().await()
         }
-        batch.commit().await()
     }
 
     suspend fun setReaction(chatId: String, messageId: String, uid: String, emoji: String?) {
         val ref = db.collection("chats").document(chatId).collection("messages").document(messageId)
-        ref.update(if (emoji == null) "reactions.$uid" to FieldValue.delete()
-            else "reactions.$uid" to emoji).await()
+        ref.update(mapOf("reactions.$uid" to (emoji ?: FieldValue.delete()))).await()
     }
 
     private fun DocumentSnapshot.toConversation(): FamilyChatConversation? {
