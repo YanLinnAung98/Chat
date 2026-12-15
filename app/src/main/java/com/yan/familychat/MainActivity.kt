@@ -141,9 +141,9 @@ private fun ProfileRecoveryScreen(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(24.dp),
         verticalArrangement = Arrangement.Center
     ) {
-        Text("Finish account setup", style = MaterialTheme.typography.headlineSmall, color = Navy, fontWeight = FontWeight.Bold)
+        Text("Finish account setup", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
-        Text("Account ဖွင့်ပြီးပါပြီ။ Profile သိမ်းဆည်းမှု မပြီးသေးသောကြောင့် အောက်ပါအချက်အလက်များကို ဖြည့်ပြီး ထပ်မံကြိုးစားပါ။", color = Color.Gray)
+        Text("Account ဖွင့်ပြီးပါပြီ။ Profile သိမ်းဆည်းမှု မပြီးသေးသောကြောင့် အောက်ပါအချက်အလက်များကို ဖြည့်ပြီး ထပ်မံကြိုးစားပါ။", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(20.dp))
         OutlinedTextField(username, { username = it.trimStart() }, label = { Text("Username") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         Spacer(Modifier.height(12.dp))
@@ -182,7 +182,7 @@ private fun ProfileCheckErrorScreen(message: String, onRetry: () -> Unit, onSign
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("Connection problem", style = MaterialTheme.typography.headlineSmall, color = Navy)
+        Text("Connection problem", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
         Spacer(Modifier.height(8.dp))
         Text(message, color = Color(0xFFB3261E))
         Spacer(Modifier.height(16.dp))
@@ -206,13 +206,13 @@ private fun AuthScreen() {
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(24.dp),
         verticalArrangement = Arrangement.Center
     ) {
-        Text("Family Chat", style = MaterialTheme.typography.headlineLarge, color = Navy, fontWeight = FontWeight.Bold)
+        Text("Family Chat", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
-        Text("မိသားစုနှင့် မိတ်ဆွေများအတွက် Messenger", color = Color.Gray)
+        Text("မိသားစုနှင့် မိတ်ဆွေများအတွက် Messenger", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(24.dp))
         Surface(shape = RoundedCornerShape(20.dp), color = Color.White, shadowElevation = 2.dp) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(if (registerMode) "Create account" else "Sign in", style = MaterialTheme.typography.titleLarge, color = Navy)
+                Text(if (registerMode) "Create account" else "Sign in", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
                 OutlinedTextField(username, { username = it.trimStart() }, label = { Text("Username") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 OutlinedTextField(password, { password = it }, label = { Text("Password") }, modifier = Modifier.fillMaxWidth(), singleLine = true, visualTransformation = PasswordVisualTransformation())
                 if (registerMode) OutlinedTextField(displayName, { displayName = it }, label = { Text("Display name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
@@ -236,7 +236,7 @@ private fun AuthScreen() {
                 TextButton(onClick = { registerMode = !registerMode; message = ""; password = "" }, modifier = Modifier.fillMaxWidth()) {
                     Text(if (registerMode) "Already have an account? Sign in" else "Create a new account")
                 }
-                Text("Email မလိုပါ။ Username နှင့် Password ဖြင့် Account ဖွင့်နိုင်ပါတယ်။", color = Color.Gray, fontSize = 12.sp)
+                Text("Email မလိုပါ။ Username နှင့် Password ဖြင့် Account ဖွင့်နိုင်ပါတယ်။", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
             }
         }
     }
@@ -343,7 +343,7 @@ private fun FamilyChatApp(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit
                     val filteredUsers = users.filter { user ->
                         user.uid != uid && (user.displayName.contains(peopleSearch, true) || user.username.contains(peopleSearch.removePrefix("@"), true))
                     }
-                    if (filteredUsers.isEmpty()) Text("No people found. Ask them to create an account first.", color = Color.Gray)
+                    if (filteredUsers.isEmpty()) Text("No people found. Ask them to create an account first.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     else LazyColumn(Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         items(filteredUsers, key = { it.uid }) { user ->
                             Surface(
@@ -367,8 +367,8 @@ private fun FamilyChatApp(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit
                                     }
                                     Spacer(Modifier.width(12.dp))
                                     Column {
-                                        Text(user.displayName, color = Navy, fontWeight = FontWeight.SemiBold)
-                                        Text(user.username, color = Color.Gray, fontSize = 12.sp)
+                                        Text(user.displayName, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                                        Text(user.username, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                                     }
                                 }
                             }
@@ -393,7 +393,7 @@ private fun FamilyChatApp(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
-                    Text("Select members (up to 9 others)", color = Color.Gray, fontSize = 12.sp)
+                    Text("Select members (up to 9 others)", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                     LazyColumn(Modifier.heightIn(max = 280.dp)) {
                         items(users.filter { it.uid != uid }, key = { it.uid }) { user ->
                             Row(
@@ -410,8 +410,8 @@ private fun FamilyChatApp(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit
                                     }
                                 )
                                 Column(Modifier.weight(1f)) {
-                                    Text(user.displayName, color = Navy)
-                                    Text("@${user.username}", color = Color.Gray, fontSize = 12.sp)
+                                    Text(user.displayName, color = MaterialTheme.colorScheme.onSurface)
+                                    Text("@${user.username}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                                 }
                             }
                         }
@@ -451,8 +451,8 @@ private fun FamilyChatApp(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit
             TopAppBar(
                 title = {
                     Column {
-                        Text("Family Chat", fontWeight = FontWeight.Bold, color = Navy)
-                        Text("Connected account", fontSize = 12.sp, color = Color.Gray)
+                        Text("Family Chat", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                        Text("Connected account", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
                 actions = {
@@ -478,7 +478,7 @@ private fun FamilyChatApp(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                item { Text("CHATS", color = Color.Gray, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                item { Text("CHATS", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                 if (chats.isEmpty()) item { EmptyFeature("No conversations yet. Tap + to start a chat.") }
                 items(chats, key = { it.id }) { chat ->
                     val other = users.firstOrNull { it.uid != uid && it.uid in chat.memberIds }
@@ -503,8 +503,8 @@ private fun FamilyChatApp(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 item {
-                    Text("People", style = MaterialTheme.typography.headlineSmall, color = Navy, fontWeight = FontWeight.Bold)
-                    Text("Find someone and start a private conversation.", color = Color.Gray, fontSize = 13.sp)
+                    Text("People", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+                    Text("Find someone and start a private conversation.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                     Spacer(Modifier.height(10.dp))
                 }
                 items(users.filter { it.uid != uid }, key = { it.uid }) { user ->
@@ -527,8 +527,8 @@ private fun FamilyChatApp(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit
                             }
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(user.displayName, color = Navy, fontWeight = FontWeight.SemiBold)
-                                Text(user.username, color = Color.Gray, fontSize = 12.sp)
+                                Text(user.displayName, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                                Text(user.username, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                             }
                             Icon(Icons.Default.Chat, contentDescription = "Message", tint = Teal)
                         }
@@ -630,7 +630,7 @@ private fun ChatScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (chat.type == "group") chat.title.ifBlank { "Group chat" } else "Private chat", color = Navy, fontWeight = FontWeight.Bold) },
+                title = { Text(if (chat.type == "group") chat.title.ifBlank { "Group chat" } else "Private chat", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold) },
                 navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
                 actions = {
                     IconButton(onClick = { if (chat.type == "direct") activeCallMode = "audio" else error = "Voice Call သည် တစ်ဦးချင်း Chat တွင်သာ ရပါတယ်။" }) { Icon(Icons.Default.Call, contentDescription = "Voice call") }
@@ -693,7 +693,7 @@ private fun ChatScreen(
     ) { padding ->
         if (messages.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(padding).padding(24.dp), contentAlignment = Alignment.Center) {
-                Text("No messages yet. Say hello!", color = Color.Gray)
+                Text("No messages yet. Say hello!", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
             LazyColumn(
@@ -754,6 +754,6 @@ private fun ChatScreen(
 @Composable
 private fun EmptyFeature(message: String) {
     Box(Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
-        Text(message, color = Color.Gray)
+        Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
