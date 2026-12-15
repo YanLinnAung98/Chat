@@ -288,6 +288,7 @@ class FirebaseChatRepository(
                 "lastMessageSenderId" to senderId
             ))
         }.await()
+        runCatching { MessageNotificationRepository.notifyMessage(chatId, messageRef.id) }
     }
 
     suspend fun setTyping(chatId: String, uid: String, typing: Boolean) {
