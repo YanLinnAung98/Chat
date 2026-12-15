@@ -158,3 +158,39 @@ test("a user outside a call cannot read its record", async () => {
   await assertSucceeds(getDoc(doc(dbFor("callee"), "calls/call-1")));
   await assertFails(getDoc(doc(dbFor("outsider"), "calls/call-1")));
 });
+
+test("only direct-chat members can read and send chat messages", async () => {
+  await seedBase();
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "chats/direct-1/messages/message-1"), {
+      senderId: "caller",
+      text: "Hello",
+      type: "text",
+      createdAt: Timestamp.now(),
+      deliveredTo: ["caller"],
+      seenBy: ["caller"]
+    });
+  });
+
+  const memberDb = dbFor("callee");
+  const outsiderDb = dbFor("outsider");
+  await assertSucceeds(getDoc(doc(memberDb, "chats/direct-1/messages/message-1")));
+  await assertFails(getDoc(doc(outsiderDb, "chats/direct-1/messages/message-1")));
+
+  await assertSucceeds(setDoc(doc(memberDb, "chats/direct-1/messages/member-message"), {
+    senderId: "callee",
+    text: "Reply",
+    type: "text",
+    createdAt: serverTimestamp(),
+    deliveredTo: ["callee"],
+    seenBy: ["callee"]
+  }));
+  await assertFails(setDoc(doc(outsiderDb, "chats/direct-1/messages/outsider-message"), {
+    senderId: "outsider",
+    text: "Unauthorized",
+    type: "text",
+    createdAt: serverTimestamp(),
+    deliveredTo: ["outsider"],
+    seenBy: ["outsider"]
+  }));
+});
