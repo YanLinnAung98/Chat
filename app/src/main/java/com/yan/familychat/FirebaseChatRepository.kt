@@ -7,6 +7,8 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
@@ -152,6 +154,15 @@ class FirebaseChatRepository(
     }
 
     fun observeTyping(chatId: String): Flow<List<String>> = callbackFlow {
+        var latestTypingDocs: List<DocumentSnapshot> = emptyList()
+        fun emitActiveTyping() {
+            val now = System.currentTimeMillis()
+            val active = latestTypingDocs.filter { doc ->
+                val updatedAt = doc.getTimestamp("updatedAt")?.toDate()?.time ?: 0L
+                now - updatedAt in 0..10_000
+            }.map { it.id }
+            trySend(active)
+        }
         val registration = db.collection("chats").document(chatId).collection("typing")
             .whereEqualTo("isTyping", true)
             .addSnapshotListener { snapshot, error ->
@@ -159,14 +170,21 @@ class FirebaseChatRepository(
                     trySend(emptyList())
                     return@addSnapshotListener
                 }
-                val now = System.currentTimeMillis()
-                val active = snapshot?.documents.orEmpty().filter { doc ->
-                    val updatedAt = doc.getTimestamp("updatedAt")?.toDate()?.time ?: 0L
-                    now - updatedAt in 0..10_000
-                }.map { it.id }
-                trySend(active)
+                latestTypingDocs = snapshot?.documents.orEmpty()
+                emitActiveTyping()
             }
-        awaitClose { registration.remove() }
+        // Firestore emits only when a document changes. Re-evaluate expiry locally
+        // so a stopped typist disappears even when no further write arrives.
+        val expiryTicker = launch {
+            while (true) {
+                delay(1_000)
+                emitActiveTyping()
+            }
+        }
+        awaitClose {
+            expiryTicker.cancel()
+            registration.remove()
+        }
     }
 
     fun observeUsers(): Flow<List<FamilyChatUser>> = callbackFlow {

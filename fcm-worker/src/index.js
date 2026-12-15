@@ -128,7 +128,7 @@ async function sendMessageNotifications(chatId, messageId, senderId, accessToken
   }
   const recipients = chat.memberIds.filter(uid => uid !== senderId);
   const senderName = String(sender?.displayName || "Family Chat member").slice(0, 60);
-  const preview = String(message.text || "New message").replace(/\\s+/g, " ").slice(0, 120);
+  const preview = String(message.text || "New message").replace(/\s+/g, " ").slice(0, 120);
   let sent = 0;
   for (const recipientId of recipients) {
     const docs = await listDocuments(accessToken, `users/${recipientId}/fcmTokens`);
