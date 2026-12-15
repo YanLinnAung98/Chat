@@ -159,7 +159,12 @@ class FirebaseChatRepository(
                     trySend(emptyList())
                     return@addSnapshotListener
                 }
-                trySend(snapshot?.documents.orEmpty().map { it.id })
+                val now = System.currentTimeMillis()
+                val active = snapshot?.documents.orEmpty().filter { doc ->
+                    val updatedAt = doc.getTimestamp("updatedAt")?.toDate()?.time ?: 0L
+                    now - updatedAt in 0..10_000
+                }.map { it.id }
+                trySend(active)
             }
         awaitClose { registration.remove() }
     }
