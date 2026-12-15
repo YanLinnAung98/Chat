@@ -288,7 +288,8 @@ class FirebaseChatRepository(
 
     suspend fun setReaction(chatId: String, messageId: String, uid: String, emoji: String?) {
         val ref = db.collection("chats").document(chatId).collection("messages").document(messageId)
-        ref.update(mapOf("reactions.$uid" to (emoji ?: FieldValue.delete()))).await()
+        val reactionValue: Any = emoji ?: FieldValue.delete()
+        ref.update(mapOf<String, Any>("reactions.$uid" to reactionValue)).await()
     }
 
     private fun DocumentSnapshot.toConversation(): FamilyChatConversation? {
