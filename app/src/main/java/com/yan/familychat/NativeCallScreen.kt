@@ -56,11 +56,15 @@ fun NativeCallScreen(
     var localVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
     var room by remember { mutableStateOf<Room?>(null) }
     var closing by remember { mutableStateOf(false) }
-    val permissions = if (mode == "video") {
+    val permissions = if (mode == "video" && cameraEnabled) {
         arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
     } else {
         arrayOf(Manifest.permission.RECORD_AUDIO)
     }
+    var cameraPermissionGranted by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+    }
+    var pendingCameraEnable by remember { mutableStateOf(false) }
     var permissionsGranted by remember {
         mutableStateOf(permissions.all {
             ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
@@ -69,9 +73,23 @@ fun NativeCallScreen(
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { result ->
-        permissionsGranted = permissions.all {
-            result[it] == true || ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+        permissionsGranted = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED &&
+            (!cameraEnabled || result[Manifest.permission.CAMERA] == true || cameraPermissionGranted)
+        cameraPermissionGranted = result[Manifest.permission.CAMERA] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (pendingCameraEnable && cameraPermissionGranted) {
+            cameraEnabled = true
+            scope.launch {
+                runCatching {
+                    room?.localParticipant?.setCameraEnabled(true)
+                    localVideoTrack = room?.localParticipant
+                        ?.getTrackPublication(Track.Source.CAMERA)?.track as? VideoTrack
+                }
+            }
         }
+        pendingCameraEnable = false
         if (!permissionsGranted) error = "Call အတွက် Microphone နှင့် လိုအပ်ပါက Camera Permission ပေးပါ။"
     }
 
@@ -238,13 +256,18 @@ fun NativeCallScreen(
                 }
                 if (mode == "video") FilledIconButton(
                     onClick = {
-                        cameraEnabled = !cameraEnabled
-                        scope.launch {
-                            runCatching {
-                                room?.localParticipant?.setCameraEnabled(cameraEnabled)
-                                localVideoTrack = if (cameraEnabled) {
-                                    room?.localParticipant?.getTrackPublication(Track.Source.CAMERA)?.track as? VideoTrack
-                                } else null
+                        if (!cameraEnabled && !cameraPermissionGranted) {
+                            pendingCameraEnable = true
+                            permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA))
+                        } else {
+                            cameraEnabled = !cameraEnabled
+                            scope.launch {
+                                runCatching {
+                                    room?.localParticipant?.setCameraEnabled(cameraEnabled)
+                                    localVideoTrack = if (cameraEnabled) {
+                                        room?.localParticipant?.getTrackPublication(Track.Source.CAMERA)?.track as? VideoTrack
+                                    } else null
+                                }
                             }
                         }
                     },
