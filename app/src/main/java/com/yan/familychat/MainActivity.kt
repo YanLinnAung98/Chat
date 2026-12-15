@@ -18,9 +18,13 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -45,6 +49,7 @@ import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 
 private val Navy = Color(0xFF17324D)
 private val Teal = Color(0xFF19A7A0)
@@ -607,6 +612,17 @@ private fun ChatScreen(
     var error by remember { mutableStateOf("") }
     var activeCallMode by remember { mutableStateOf<String?>(null) }
     var reactionPickerMessageId by remember { mutableStateOf<String?>(null) }
+    val messageListState = rememberLazyListState()
+    var highlightedMessageId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) messageListState.animateScrollToItem(messages.lastIndex)
+    }
+    LaunchedEffect(highlightedMessageId) {
+        if (highlightedMessageId != null) {
+            delay(1600)
+            highlightedMessageId = null
+        }
+    }
     val toneGenerator = remember { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 65) }
     DisposableEffect(Unit) { onDispose { toneGenerator.release() } }
     LaunchedEffect(messages, chat.id) {
@@ -666,11 +682,11 @@ private fun ChatScreen(
                                 draft = it
                                 typingJob?.cancel()
                                 typingJob = scope.launch {
-                                    delay(350)
+                                    delay(250)
                                     runCatching { repository.setTyping(chat.id, uid, it.isNotBlank()) }
                                     if (it.isNotBlank()) {
                                         delay(5_000)
-                                        runCatching { repository.setTyping(chat.id, uid, false) }
+                                        if (draft.isNotBlank()) runCatching { repository.setTyping(chat.id, uid, false) }
                                     }
                                 }
                             }
@@ -681,22 +697,33 @@ private fun ChatScreen(
                     Spacer(Modifier.width(8.dp))
                     Button(
                         onClick = {
-                            scope.launch {
-                                busy = true
-                                error = ""
-                                try {
-                                    repository.sendTextMessage(
-                                        chat.id, uid, draft,
-                                        replyTarget?.id.orEmpty(),
-                                        replyTarget?.text.orEmpty()
-                                    )
-                                    if (prefs.getBoolean("send_sound", true)) toneGenerator.startTone(ToneGenerator.TONE_PROP_ACK, 90)
-                                    draft = ""
-                                    replyTarget = null
-                                    typingJob?.cancel()
-                                    repository.setTyping(chat.id, uid, false)
-                                } catch (e: Exception) { error = e.localizedMessage ?: "Message could not be sent." }
-                                finally { busy = false }
+                            val textToSend = draft.trim()
+                            val replyToSend = replyTarget
+                            if (textToSend.isNotEmpty() && !busy) {
+                                // Clear the composer immediately so the next message can be typed without tapping elsewhere.
+                                draft = ""
+                                replyTarget = null
+                                typingJob?.cancel()
+                                typingJob = null
+                                scope.launch {
+                                    busy = true
+                                    error = ""
+                                    try {
+                                        runCatching { repository.setTyping(chat.id, uid, false) }
+                                        repository.sendTextMessage(
+                                            chat.id, uid, textToSend,
+                                            replyToSend?.id.orEmpty(),
+                                            replyToSend?.text.orEmpty()
+                                        )
+                                        if (prefs.getBoolean("send_sound", true)) toneGenerator.startTone(ToneGenerator.TONE_PROP_ACK, 90)
+                                    } catch (e: Exception) {
+                                        if (draft.isBlank()) {
+                                            draft = textToSend
+                                            replyTarget = replyToSend
+                                        }
+                                        error = e.localizedMessage ?: "Message could not be sent."
+                                    } finally { busy = false }
+                                }
                             }
                         },
                         enabled = draft.isNotBlank() && !busy
@@ -714,10 +741,12 @@ private fun ChatScreen(
         } else {
             LazyColumn(
                 Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp),
+                state = messageListState,
                 contentPadding = PaddingValues(vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(messages, key = { it.id }) { message ->
+                    var horizontalDrag by remember(message.id) { mutableFloatStateOf(0f) }
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (message.senderId == uid) Alignment.End else Alignment.Start) {
                         AnimatedVisibility(
                             visible = reactionPickerMessageId == message.id,
@@ -741,20 +770,53 @@ private fun ChatScreen(
                                 }
                             }
                         }
+                        val isHighlighted = highlightedMessageId == message.id
+                        val bubbleColor by androidx.compose.animation.animateColorAsState(
+                            targetValue = if (isHighlighted) Color(0xFFFFD66B) else if (message.senderId == uid) chatColor else MaterialTheme.colorScheme.surface,
+                            label = "message-highlight"
+                        )
                         Surface(
-                            color = if (message.senderId == uid) chatColor else MaterialTheme.colorScheme.surface,
+                            color = bubbleColor,
                             shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.widthIn(max = 300.dp).combinedClickable(
-                                onClick = { replyTarget = message; reactionPickerMessageId = null },
-                                onLongClick = { reactionPickerMessageId = if (reactionPickerMessageId == message.id) null else message.id }
-                            )
+                            modifier = Modifier.widthIn(max = 300.dp)
+                                .pointerInput(message.id) {
+                                    detectHorizontalDragGestures(
+                                        onHorizontalDrag = { change, amount ->
+                                            horizontalDrag += amount
+                                            change.consume()
+                                        },
+                                        onDragEnd = {
+                                            if (abs(horizontalDrag) >= 64f) {
+                                                replyTarget = message
+                                                reactionPickerMessageId = null
+                                            }
+                                            horizontalDrag = 0f
+                                        },
+                                        onDragCancel = { horizontalDrag = 0f }
+                                    )
+                                }
+                                .combinedClickable(
+                                    onClick = { replyTarget = message; reactionPickerMessageId = null },
+                                    onLongClick = { reactionPickerMessageId = if (reactionPickerMessageId == message.id) null else message.id }
+                                )
                         ) {
                             Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                                 if (message.replyToText.isNotBlank()) {
-                                    Text("↪ ${message.replyToText.take(90)}", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
+                                    Text(
+                                        "↪ ${message.replyToText.take(90)}",
+                                        modifier = Modifier.clickable {
+                                            val originalIndex = messages.indexOfFirst { it.id == message.replyToMessageId }
+                                            if (originalIndex >= 0) {
+                                                scope.launch { messageListState.animateScrollToItem(originalIndex) }
+                                                highlightedMessageId = message.replyToMessageId
+                                            }
+                                        },
+                                        color = MaterialTheme.colorScheme.primary,
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
                                     Spacer(Modifier.height(4.dp))
                                 }
-                                Text(message.text, color = if (message.senderId == uid) outgoingMessageTextColor else MaterialTheme.colorScheme.onSurface)
+                                Text(message.text, color = if (isHighlighted) Color(0xFF202020) else if (message.senderId == uid) outgoingMessageTextColor else MaterialTheme.colorScheme.onSurface)
                                 if (message.reactions.isNotEmpty()) {
                                     Text(message.reactions.entries.groupBy { it.value }.entries.joinToString("  ") { (emoji, entries) -> "$emoji ${entries.size}" },
                                         style = MaterialTheme.typography.bodySmall)
