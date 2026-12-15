@@ -657,6 +657,10 @@ private fun ChatScreen(
                                 typingJob = scope.launch {
                                     delay(350)
                                     runCatching { repository.setTyping(chat.id, uid, it.isNotBlank()) }
+                                    if (it.isNotBlank()) {
+                                        delay(5_000)
+                                        runCatching { repository.setTyping(chat.id, uid, false) }
+                                    }
                                 }
                             }
                         },
