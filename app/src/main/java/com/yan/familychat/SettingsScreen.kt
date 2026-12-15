@@ -2,6 +2,8 @@ package com.yan.familychat
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.provider.Settings as AndroidSettings
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -66,8 +68,12 @@ fun SettingsScreen(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit) {
             Text("Choose the exact ringtone and notification tone from Android's notification settings.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedButton(onClick = {
-                val intent = Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                    putExtra(AndroidSettings.EXTRA_APP_PACKAGE, context.packageName)
+                val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                        putExtra(AndroidSettings.EXTRA_APP_PACKAGE, context.packageName)
+                    }
+                } else {
+                    Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
                 }
                 context.startActivity(intent)
             }, modifier = Modifier.fillMaxWidth()) { Text("Open Android sound settings") }
