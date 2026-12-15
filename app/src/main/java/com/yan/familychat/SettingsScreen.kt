@@ -39,6 +39,9 @@ fun SettingsScreen(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit) {
             }
         }
         SettingsGroup("Sounds & vibration") {
+            SettingsSwitch("Notifications", "Allow incoming call and message alerts", notifications) {
+                notifications = it; prefs.edit().putBoolean("notifications", it).apply()
+            }
             Text("Control sounds played by Family Chat. Android notification and silent-mode settings may also affect alerts.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             SettingsSwitch("Incoming call sound", "Play a sound when a voice or video call arrives", callSound) {
@@ -60,8 +63,14 @@ fun SettingsScreen(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit) {
                 messageVibration = it; prefs.edit().putBoolean("message_vibration", it).apply()
                 CallNotificationChannels.refreshMessages(context)
             }
-            Text("Sound selection: Android default notification / ringtone sound. You can change the exact tone in Android Settings → Apps → Family Chat → Notifications.",
+            Text("Choose the exact ringtone and notification tone from Android's notification settings.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton(onClick = {
+                val intent = Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(AndroidSettings.EXTRA_APP_PACKAGE, context.packageName)
+                }
+                context.startActivity(intent)
+            }, modifier = Modifier.fillMaxWidth()) { Text("Open Android sound settings") }
         }
         SettingsGroup("Language") {
             listOf("my" to "မြန်မာ", "en" to "English").forEach { (key, label) ->
