@@ -161,6 +161,11 @@ fun NativeCallScreen(
         } catch (e: Exception) {
             error = e.localizedMessage ?: "Call connection failed."
             status = "Unable to connect"
+            // End the Firestore invitation as well as the local media session so the
+            // other participant is not left with a stale ringing/active call.
+            callId?.let { id ->
+                scope.launch { runCatching { repository.updateStatus(id, "ended", localUid) } }
+            }
             createdRoom?.disconnect()
             createdRoom?.release()
             room = null

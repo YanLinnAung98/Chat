@@ -32,7 +32,7 @@ jobs:
         uses: actions/configure-pages@v5
 
       - name: Validate web entry points
-        run: test -s index.html && test -s web/index.html
+        run: test -s web/index.html
 
       - name: Check WebRTC JavaScript syntax
         run: |
@@ -50,7 +50,7 @@ jobs:
       - name: Upload site
         uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: web
 
       - name: Deploy to GitHub Pages
         id: deployment
