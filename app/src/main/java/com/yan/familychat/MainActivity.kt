@@ -559,7 +559,7 @@ private fun ConversationRow(title: String, preview: String, onClick: () -> Unit,
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun ChatScreen(
     chat: FamilyChatConversation,
