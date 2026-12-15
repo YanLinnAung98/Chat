@@ -49,6 +49,7 @@ import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.withLock
 import kotlin.math.abs
 
 private val Navy = Color(0xFF17324D)
@@ -609,7 +610,6 @@ private fun ChatScreen(
     var replyTarget by remember { mutableStateOf<FamilyChatMessage?>(null) }
     var typingJob by remember { mutableStateOf<Job?>(null) }
     val sendMutex = remember(chat.id) { kotlinx.coroutines.sync.Mutex() }
-    var sendingCount by remember(chat.id) { mutableIntStateOf(0) }
     var error by remember { mutableStateOf("") }
     var activeCallMode by remember { mutableStateOf<String?>(null) }
     var reactionPickerMessageId by remember { mutableStateOf<String?>(null) }
@@ -712,7 +712,6 @@ private fun ChatScreen(
                                 typingJob?.cancel()
                                 typingJob = null
                                 scope.launch {
-                                    sendingCount++
                                     try {
                                         sendMutex.withLock {
                                             error = ""
@@ -732,14 +731,12 @@ private fun ChatScreen(
                                             replyTarget = replyToSend
                                         }
                                         error = e.localizedMessage ?: "Message could not be sent."
-                                    } finally {
-                                        sendingCount = (sendingCount - 1).coerceAtLeast(0)
                                     }
                                 }
                             }
                         },
                         enabled = draft.isNotBlank()
-                    ) { Text(if (sendingCount > 0) "Send" else "Send") }
+                    ) { Text("Send") }
                 }
                 if (error.isNotBlank()) Text(error, color = Color(0xFFB3261E), fontSize = 12.sp)
             }
