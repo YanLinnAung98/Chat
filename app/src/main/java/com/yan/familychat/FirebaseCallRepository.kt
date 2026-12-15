@@ -17,7 +17,8 @@ data class FamilyCall(
     val mode: String,
     val status: String,
     val offerSdp: String = "",
-    val answerSdp: String? = null
+    val answerSdp: String? = null,
+    val createdAtMillis: Long = 0L
 )
 
 /**
@@ -57,8 +58,13 @@ class FirebaseCallRepository(
                     trySend(emptyList())
                     return@addSnapshotListener
                 }
+                val now = System.currentTimeMillis()
                 trySend(snapshot?.documents.orEmpty().mapNotNull { it.toFamilyCall() }
-                    .filter { it.status == "ringing" })
+                    .filter { call ->
+                        call.status == "ringing" &&
+                            call.createdAtMillis > 0L &&
+                            now - call.createdAtMillis in 0..120_000
+                    })
             }
         awaitClose { registration.remove() }
     }
@@ -124,7 +130,8 @@ class FirebaseCallRepository(
             mode = getString("mode") ?: "audio",
             status = getString("status") ?: "ended",
             offerSdp = offer?.get("sdp") as? String ?: "",
-            answerSdp = answer?.get("sdp") as? String
+            answerSdp = answer?.get("sdp") as? String,
+            createdAtMillis = getTimestamp("createdAt")?.toDate()?.time ?: 0L
         )
     }
 }
