@@ -1,65 +1,65 @@
-# Family Chat — Project Audit and Phone-Only Roadmap
+# Family Chat — Current Status and Roadmap
 
-Last reviewed: 2026-12-14
+Last reviewed: 2026-12-15
 
-## Current repository
+## Project
 
 - Repository: `YanLinnAung98/Chat`
-- Default branch: `main`
-- Application: native Android (Kotlin + Jetpack Compose), not a React/Vite web app.
-- Application ID: `com.yan.familychat`
-- Minimum Android SDK: 24
+- Branch: `main`
+- Android package: `com.yan.familychat`
 - Firebase project: `chat-a447e`
-- Authentication: Firebase Email/Password using username-derived aliases.
-- Database: Cloud Firestore.
-- Existing source separation: `FirebaseAccountRepository.kt` and `FirebaseChatRepository.kt`.
-- Main UI entry point: `MainActivity.kt`; current UI/auth flow is substantially concentrated in this file.
-- Firestore rules and one composite chat-list index are present.
+- Stack: Kotlin, Jetpack Compose, Firebase Auth, Firestore, Storage, FCM, Cloudflare Worker and LiveKit.
 
-## Product scope
+## Approved scope
 
-In scope:
-- Username/password registration and sign-in.
-- Private 1-to-1 text conversations and group text conversations.
-- Voice calls and video calls as real-time calls (not voice messages).
-- User profile and settings.
-- Responsive, polished Android UI.
-- Push notifications, online/last-seen and read receipts after core messaging is stable.
-- GitHub Actions APK build suitable for a phone-only workflow.
+Included:
+- Open username/password registration and sign-in.
+- Private 1:1 and group text chat.
+- Voice calls and video calls.
+- Profile, profile photo and settings.
+- Reply, reactions, typing and message receipts.
+- Notifications, presence, attachments and localization as ongoing work.
 
-Out of scope unless explicitly requested:
+Excluded:
 - Voice messages.
-- Admin panel/system.
+- Admin system/admin panel.
 - Paid infrastructure without explicit approval.
 
-## Verified implementation snapshot
+## Current implementation snapshot
 
-- Registration/sign-in and profile creation logic exist in source; actual device verification is still required.
-- Firestore conversation and message observation logic exists.
-- Firestore rules require authentication and conversation membership for private chat data.
-- Group chat UI, media sharing, push notification integration, presence, and read receipts are incomplete or not implemented.
-- Voice/video call UI is only a placeholder; no WebRTC calling implementation was found in the inspected source.
-- A signed release APK pipeline is not confirmed.
-- The README describes a debug APK workflow, but the workflow file path was not confirmed during this review.
+- Direct and group chat UI/repository paths exist.
+- Duplicate direct conversations are collapsed in the chat list; old histories are not merged.
+- Chat remove hides a conversation for the current user; it does not delete shared messages.
+- Profile photo upload uses Firebase Storage.
+- Theme and bubble-color preferences are implemented.
+- Language preference is saved but app-wide translations are incomplete.
+- FCM incoming-call notification path uses Cloudflare Worker.
+- LiveKit call flow exists but has not passed two-device acceptance tests.
+- Android CI produces a debug APK; it is not a signed release.
+- Pages deploy publishes only `web/`.
 
-## Phone-only development approach
+## Active work
 
-All repository edits should be made through GitHub's mobile browser or connected GitHub tools. Build and APK packaging should run in GitHub Actions. No PC, local terminal, Android Studio, or local Node/Gradle setup is required from the user.
+1. PR #3 tightens Firestore call-state authorization and adds Emulator tests.
+2. After the tests pass, review and publish Firestore rules to Firebase Console.
+3. Verify that only one incoming-call notification trigger is deployed (Cloudflare Worker vs legacy Firebase Function).
+4. Run two-device chat, profile, notification, voice-call and video-call acceptance tests.
 
-## Implementation order
+## Remaining release work
 
-1. **Baseline and build pipeline** — confirm workflow file, build result, APK artifact, and required Firebase configuration. Never commit `google-services.json`, service-account keys, signing keys, or other secrets.
-2. **Code structure and UI foundation** — separate screens, navigation, theme, localization, and state from the current large activity file; verify 320–430px phone layouts.
-3. **Core text messaging** — verify registration/login, user discovery, direct chats, group chat creation, real-time messages, and Firestore rules/indexes.
-4. **Profiles and settings** — profile editing, sign-out, language/theme preferences, and account state handling.
-5. **Notifications and messaging status** — FCM, online/last-seen, and read receipts with privacy-aware rules.
-6. **Voice/video calling** — WebRTC signaling, call states, permissions, ICE configuration, TURN fallback assessment, and real-device tests. Do not enable paid TURN infrastructure without approval.
-7. **Release readiness** — automated tests, rules tests, crash/error handling, APK signing strategy, backup/recovery notes, and final device QA.
+- Chat image/file attachments.
+- New-message push notifications.
+- Online/last-seen presence.
+- Full Burmese/English localization.
+- Per-member group read receipts.
+- Account recovery design for username aliases (they are not real email mailboxes).
+- TURN/network fallback verification for calls.
+- Crash handling, automated Android tests and signed release APK/AAB.
 
-## Important release cautions
+## Development and safety notes
 
-- A successful debug APK build proves compilation and packaging, not Firebase runtime correctness or call quality.
-- Username-derived aliases are not real mailboxes; ordinary email password-reset flows cannot deliver to them.
-- Open registration does not mean users can read other users' chats. Firestore membership checks must remain enforced.
-- Because the GitHub repository is public, source code and published web assets are visible publicly. Keep all private data and secrets out of the repository.
-- Firebase Spark quotas and real-time calling relay costs must be monitored. Do not enable paid services without the user's explicit approval.
+- A successful debug build proves compilation/packaging only.
+- Do not commit `google-services.json`, service-account keys, LiveKit secrets or signing keys.
+- The repository is public; keep private family data out of source and public Pages.
+- Test Firestore rules in the Emulator before publishing.
+- Do not enable paid services without explicit approval.
