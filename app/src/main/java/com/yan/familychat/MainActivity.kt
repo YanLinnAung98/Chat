@@ -1,6 +1,8 @@
 package com.yan.familychat
 
 import android.os.Bundle
+import android.media.AudioManager
+import android.media.ToneGenerator
 import androidx.core.content.ContextCompat
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -9,6 +11,11 @@ import android.content.pm.PackageManager
 import android.Manifest
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -599,7 +606,9 @@ private fun ChatScreen(
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var activeCallMode by remember { mutableStateOf<String?>(null) }
-
+    var reactionPickerMessageId by remember { mutableStateOf<String?>(null) }
+    val toneGenerator = remember { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 65) }
+    DisposableEffect(Unit) { onDispose { toneGenerator.release() } }
     LaunchedEffect(messages, chat.id) {
         val unread = messages.filter { it.senderId != uid && uid !in it.seenBy }.map { it.id }
         if (unread.isNotEmpty()) runCatching { repository.markSeen(chat.id, unread, uid) }
@@ -681,6 +690,7 @@ private fun ChatScreen(
                                         replyTarget?.id.orEmpty(),
                                         replyTarget?.text.orEmpty()
                                     )
+                                    if (prefs.getBoolean("send_sound", true)) toneGenerator.startTone(ToneGenerator.TONE_PROP_ACK, 90)
                                     draft = ""
                                     replyTarget = null
                                     typingJob?.cancel()
@@ -709,12 +719,34 @@ private fun ChatScreen(
             ) {
                 items(messages, key = { it.id }) { message ->
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (message.senderId == uid) Alignment.End else Alignment.Start) {
+                        AnimatedVisibility(
+                            visible = reactionPickerMessageId == message.id,
+                            enter = fadeIn() + scaleIn(),
+                            exit = fadeOut() + scaleOut()
+                        ) {
+                            Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceVariant, shadowElevation = 5.dp) {
+                                Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    listOf("👍", "❤️", "😂", "😮", "😢", "😡", "🙏", "🔥").forEach { emoji ->
+                                        TextButton(
+                                            contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp),
+                                            onClick = {
+                                                scope.launch {
+                                                    val selected = message.reactions[uid] == emoji
+                                                    runCatching { repository.setReaction(chat.id, message.id, uid, if (selected) null else emoji) }
+                                                    reactionPickerMessageId = null
+                                                }
+                                            }
+                                        ) { Text(emoji, style = MaterialTheme.typography.titleMedium) }
+                                    }
+                                }
+                            }
+                        }
                         Surface(
                             color = if (message.senderId == uid) chatColor else MaterialTheme.colorScheme.surface,
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier.widthIn(max = 300.dp).combinedClickable(
-                                onClick = { replyTarget = message },
-                                onLongClick = { replyTarget = message }
+                                onClick = { replyTarget = message; reactionPickerMessageId = null },
+                                onLongClick = { reactionPickerMessageId = if (reactionPickerMessageId == message.id) null else message.id }
                             )
                         ) {
                             Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
@@ -724,22 +756,16 @@ private fun ChatScreen(
                                 }
                                 Text(message.text, color = if (message.senderId == uid) outgoingMessageTextColor else MaterialTheme.colorScheme.onSurface)
                                 if (message.reactions.isNotEmpty()) {
-                                    Text(message.reactions.values.joinToString(" "), style = MaterialTheme.typography.bodySmall)
+                                    Text(message.reactions.entries.groupBy { it.value }.entries.joinToString("  ") { (emoji, entries) -> "$emoji ${entries.size}" },
+                                        style = MaterialTheme.typography.bodySmall)
                                 }
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            listOf("👍", "❤️", "😂", "😮").forEach { emoji ->
-                                TextButton(
-                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                                    onClick = {
-                                        scope.launch {
-                                            val selected = message.reactions[uid] == emoji
-                                            runCatching { repository.setReaction(chat.id, message.id, uid, if (selected) null else emoji) }
-                                        }
-                                    }
-                                ) { Text(emoji, style = MaterialTheme.typography.labelMedium) }
-                            }
+                            TextButton(
+                                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp),
+                                onClick = { reactionPickerMessageId = if (reactionPickerMessageId == message.id) null else message.id }
+                            ) { Text("＋", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
                             if (message.senderId == uid) {
                                 val peerSeen = message.seenBy.any { it != uid }
                                 val peerDelivered = message.deliveredTo.any { it != uid }

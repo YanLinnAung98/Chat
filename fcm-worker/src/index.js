@@ -26,9 +26,11 @@ export default {
       return json({ error: "invalid_json" }, 400);
     }
     const callId = body?.callId;
-    if (!isSafeDocumentId(callId)) return json({ error: "invalid_call_id" }, 400);
     const action = body?.action || "incoming-call";
-    if (action !== "incoming-call" && action !== "livekit-token") {
+    if (action !== "message-notification" && !isSafeDocumentId(callId)) {
+      return json({ error: "invalid_call_id" }, 400);
+    }
+    if (action !== "incoming-call" && action !== "livekit-token" && action !== "message-notification") {
       return json({ error: "unsupported_action" }, 400);
     }
 
@@ -38,6 +40,14 @@ export default {
       const googleToken = await getGoogleAccessToken(env);
       if (action === "livekit-token") {
         return await issueLiveKitToken(callId, identity.localId, googleToken, env);
+      }
+      if (action === "message-notification") {
+        const chatId = body?.chatId;
+        const messageId = body?.messageId;
+        if (!isSafeDocumentId(chatId) || !isSafeDocumentId(messageId)) {
+          return json({ error: "invalid_message_reference" }, 400);
+        }
+        return await sendMessageNotifications(chatId, messageId, identity.localId, googleToken);
       }
       const call = await getDocument(googleToken, `calls/${callId}`);
       if (!call) return json({ error: "call_not_found" }, 404);
@@ -95,6 +105,63 @@ export default {
     }
   }
 };
+
+
+async function sendMessageNotifications(chatId, messageId, senderId, accessToken) {
+  const [chat, message, sender] = await Promise.all([
+    getDocument(accessToken, `chats/${chatId}`),
+    getDocument(accessToken, `chats/${chatId}/messages/${messageId}`),
+    getDocument(accessToken, `users/${senderId}`)
+  ]);
+  if (!chat || !Array.isArray(chat.memberIds) || !chat.memberIds.includes(senderId)) {
+    return json({ error: "chat_access_denied" }, 403);
+  }
+  if (!message || message.senderId !== senderId || message.type !== "text") {
+    return json({ error: "message_not_owned" }, 403);
+  }
+  const createdAt = Date.parse(message.createdAt || "");
+  if (!Number.isFinite(createdAt) || Date.now() - createdAt > 120_000 || createdAt > Date.now() + 30_000) {
+    return json({ error: "message_notification_expired" }, 410);
+  }
+  if (!(await claimMessageOnce(accessToken, chatId, messageId))) {
+    return json({ ok: true, sent: 0, duplicate: true });
+  }
+  const recipients = chat.memberIds.filter(uid => uid !== senderId);
+  const senderName = String(sender?.displayName || "Family Chat member").slice(0, 60);
+  const preview = String(message.text || "New message").replace(/\\s+/g, " ").slice(0, 120);
+  let sent = 0;
+  for (const recipientId of recipients) {
+    const docs = await listDocuments(accessToken, `users/${recipientId}/fcmTokens`);
+    const tokens = docs.filter(doc => doc.platform === "android" && isValidFcmToken(doc.token))
+      .slice(0, MAX_FCM_TOKENS).map(doc => doc.token);
+    if (!tokens.length) continue;
+    const results = await Promise.all(tokens.map(token => sendFcm(accessToken, token, {
+      type: "chat_message", chatId, messageId, senderId, recipientId,
+      senderName, messagePreview: preview
+    })));
+    sent += results.filter(Boolean).length;
+  }
+  return json({ ok: true, sent });
+}
+
+async function claimMessageOnce(accessToken, chatId, messageId) {
+  const base = `projects/${PROJECT_ID}/databases/(default)/documents`;
+  const path = `chats/${chatId}/messages/${messageId}/serverNotifications/fcm`;
+  const response = await fetch(`https://firestore.googleapis.com/v1/${base}:commit`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
+    body: JSON.stringify({ writes: [{
+      update: {
+        name: `${base}/${path}`,
+        fields: { createdAt: { timestampValue: new Date().toISOString() }, kind: { stringValue: "chat_message" } }
+      },
+      currentDocument: { exists: false }
+    }] })
+  });
+  if (response.status === 409 || response.status === 400) return false;
+  if (!response.ok) throw new Error("message_notification_claim_failed");
+  return true;
+}
 
 async function issueLiveKitToken(callId, uid, googleToken, env) {
   for (const name of ["LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "LIVEKIT_URL"]) {

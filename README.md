@@ -29,10 +29,12 @@ Native Android messaging app built with Kotlin, Jetpack Compose, Firebase Authen
 - Realtime conversation and message listeners.
 - Reuse of direct conversations for the same two users.
 - Per-user chat hiding (does not delete shared messages).
-- Reply, emoji reactions, typing indicators and delivered/seen markers.
+- Reply, animated long-press emoji reaction picker, quick reaction button, typing indicators and delivered/seen markers.
 - Profile name, bio, status and profile-photo upload.
 - Dark/light theme and chat bubble color preferences.
 - Call notification/token Worker integration and LiveKit voice/video call UI.
+- Incoming-call and new-message FCM notification channels with configurable sound/vibration; local sent-message sound controls.
+- Authenticated Cloudflare Worker message-push delivery after a message is written.
 - Firestore and Storage rules.
 
 ## Known limitations and release gates
@@ -43,10 +45,10 @@ Native Android messaging app built with Kotlin, Jetpack Compose, Firebase Authen
 - CI build success proves compilation and packaging only.
 - Firestore Emulator tests run in CI for call participant access/state transitions and private message membership; the latest PR test run passed. Production rules still need to be published manually.
 - Chat photo/file attachments are not implemented. Profile-photo upload is separate.
-- FCM currently covers incoming calls only; new-message push notifications are not implemented.
+- New-message FCM delivery is implemented in source through the Cloudflare Worker, but the updated Worker must be deployed and verified on two physical devices in foreground, background and screen-off states. Android notification permission, per-channel settings and battery restrictions still apply.
 - Online/last-seen presence is not implemented.
 - The language preference is stored, but complete Burmese/English localization is not implemented.
-- Notification settings currently affect incoming-call alerts; Android notification permission and OS channel settings also apply.
+- Sound/vibration preferences are stored in app settings. Android notification-channel settings can override app preferences; use the Settings shortcut to choose the exact system ringtone/notification tone. Sending sound plays locally after successful message write.
 - Group message receipts currently show whether any other member has seen/delivered a message, not a per-member read roster.
 - Existing duplicate direct-chat histories are not merged; the list collapses duplicates to one visible conversation.
 - Username aliases are not real mailboxes, so standard email verification/password-reset emails cannot reach users. Account recovery needs a separate trusted design.
