@@ -152,12 +152,12 @@ service cloud.firestore {
                 in ['', '👍', '❤️', '😂', '😮']))
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['deliveredTo'])
             || (request.auth.uid in request.resource.data.deliveredTo
-              && resource.data.get('deliveredTo', []).hasOnly(request.resource.data.deliveredTo)
-              && request.resource.data.deliveredTo.hasOnly(resource.data.get('deliveredTo', []) + [request.auth.uid])))
+              && resource.data.get('deliveredTo', []).toSet().hasOnly(request.resource.data.deliveredTo.toSet())
+              && request.resource.data.deliveredTo.toSet().difference(resource.data.get('deliveredTo', []).toSet()).hasOnly([request.auth.uid])))
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['seenBy'])
             || (request.auth.uid in request.resource.data.seenBy
-              && resource.data.get('seenBy', []).hasOnly(request.resource.data.seenBy)
-              && request.resource.data.seenBy.hasOnly(resource.data.get('seenBy', []) + [request.auth.uid])));
+              && resource.data.get('seenBy', []).toSet().hasOnly(request.resource.data.seenBy.toSet())
+              && request.resource.data.seenBy.toSet().difference(resource.data.get('seenBy', []).toSet()).hasOnly([request.auth.uid])));
         allow delete: if false;
       }
 
