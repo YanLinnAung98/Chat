@@ -118,7 +118,7 @@ private fun AuthGate(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit) {
             onRetry = { retryToken++ },
             onSignOut = { auth.signOut() }
         )
-        else -> Box(Modifier.fillMaxSize().background(Page), contentAlignment = Alignment.Center) {
+        else -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(color = Teal)
         }
     }
@@ -138,7 +138,7 @@ private fun ProfileRecoveryScreen(
     var busy by remember { mutableStateOf(false) }
 
     Column(
-        Modifier.fillMaxSize().background(Page).padding(24.dp),
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(24.dp),
         verticalArrangement = Arrangement.Center
     ) {
         Text("Finish account setup", style = MaterialTheme.typography.headlineSmall, color = Navy, fontWeight = FontWeight.Bold)
@@ -178,7 +178,7 @@ private fun ProfileRecoveryScreen(
 @Composable
 private fun ProfileCheckErrorScreen(message: String, onRetry: () -> Unit, onSignOut: () -> Unit) {
     Column(
-        Modifier.fillMaxSize().background(Page).padding(24.dp),
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -203,7 +203,7 @@ private fun AuthScreen() {
     var busy by remember { mutableStateOf(false) }
 
     Column(
-        Modifier.fillMaxSize().background(Page).padding(24.dp),
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(24.dp),
         verticalArrangement = Arrangement.Center
     ) {
         Text("Family Chat", style = MaterialTheme.typography.headlineLarge, color = Navy, fontWeight = FontWeight.Bold)
@@ -446,18 +446,18 @@ private fun FamilyChatApp(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit
                     IconButton(onClick = { showNewChat = true }) { Icon(Icons.Default.Add, contentDescription = "New private chat") }
                     IconButton(onClick = { showNewGroup = true }) { Icon(Icons.Default.GroupAdd, contentDescription = "Create group") }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White)
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
             )
         },
         bottomBar = {
-            NavigationBar(containerColor = Color.White) {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                 NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 }, icon = { Icon(Icons.Default.Chat, null) }, label = { Text("Chats") })
                 NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 }, icon = { Icon(Icons.Default.GroupAdd, null) }, label = { Text("People") })
                 NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2 }, icon = { Icon(Icons.Default.Person, null) }, label = { Text("Profile") })
                 NavigationBarItem(selected = selectedTab == 3, onClick = { selectedTab = 3 }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Settings") })
             }
         },
-        containerColor = Page
+        containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
         when (selectedTab) {
             0 -> LazyColumn(
@@ -506,7 +506,7 @@ private fun FamilyChatApp(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit
                             }
                         },
                         modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
-                        color = Color.White, shadowElevation = 1.dp
+                        color = MaterialTheme.colorScheme.surface, shadowElevation = 1.dp
                     ) {
                         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(48.dp).background(Teal, CircleShape), contentAlignment = Alignment.Center) {
@@ -616,7 +616,7 @@ private fun ChatScreen(
                     IconButton(onClick = { if (chat.type == "direct") activeCallMode = "audio" else error = "Voice Call သည် တစ်ဦးချင်း Chat တွင်သာ ရပါတယ်။" }) { Icon(Icons.Default.Call, contentDescription = "Voice call") }
                     IconButton(onClick = { if (chat.type == "direct") activeCallMode = "video" else error = "Video Call သည် တစ်ဦးချင်း Chat တွင်သာ ရပါတယ်။" }) { Icon(Icons.Default.VideoCall, contentDescription = "Video call") }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White)
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
             )
         },
         bottomBar = {
@@ -669,7 +669,7 @@ private fun ChatScreen(
                 if (error.isNotBlank()) Text(error, color = Color(0xFFB3261E), fontSize = 12.sp)
             }
         },
-        containerColor = Page
+        containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
         if (messages.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(padding).padding(24.dp), contentAlignment = Alignment.Center) {
