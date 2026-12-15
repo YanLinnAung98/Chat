@@ -4,10 +4,9 @@ Last reviewed: 2026-12-15
 
 ## Project
 
-- Repository: `YanLinnAung98/Chat`
-- Branch: `main`
-- Android package: `com.yan.familychat`
-- Firebase project: `chat-a447e`
+- Repository: YanLinnAung98/Chat
+- Android package: com.yan.familychat
+- Firebase project: chat-a447e
 - Stack: Kotlin, Jetpack Compose, Firebase Auth, Firestore, Storage, FCM, Cloudflare Worker and LiveKit.
 
 ## Approved scope
@@ -17,49 +16,34 @@ Included:
 - Private 1:1 and group text chat.
 - Voice calls and video calls.
 - Profile, profile photo and settings.
-- Reply, reactions, typing and message receipts.
-- Notifications, presence, attachments and localization as ongoing work.
+- Reply, reactions, typing, delivered/seen receipts.
+- Message/call notifications with sound and vibration preferences.
 
 Excluded:
 - Voice messages.
 - Admin system/admin panel.
 - Paid infrastructure without explicit approval.
 
-## Current implementation snapshot
+## Recently merged
 
-- Direct and group chat UI/repository paths exist.
-- Duplicate direct conversations are collapsed in the chat list; old histories are not merged.
-- Chat remove hides a conversation for the current user; it does not delete shared messages.
-- Profile photo upload uses Firebase Storage.
-- Theme and bubble-color preferences are implemented.
-- Language preference is saved but app-wide translations are incomplete.
-- FCM incoming-call notification path uses Cloudflare Worker.
-- LiveKit call flow exists but has not passed two-device acceptance tests.
-- Android CI produces a debug APK; it is not a signed release.
-- Pages deploy publishes only `web/`.
+- PR #4: animated Messenger-style reactions, notification sound/vibration controls, FCM message-notification delivery code.
+- PR #5: composer reset after send, swipe-to-reply and reply-preview navigation/highlight.
+- PR #5 CI passed (Worker/Functions validation, Firestore Emulator tests and Android debug APK build).
 
-## Active work
+## Current known gaps
 
-1. PR #3 is merged; its Firestore Emulator suite passed for call lifecycle and private message membership.
-2. Review and publish the updated Firestore rules to Firebase Console; merging source code does not deploy rules.
-3. Verify that only one incoming-call notification trigger is deployed (Cloudflare Worker vs legacy Firebase Function).
-4. Run two-device chat, profile, notification, voice-call and video-call acceptance tests.
+1. Production Firestore Rules publish and Cloudflare Worker deployment must be confirmed separately.
+2. Two-device testing remains required for chat, typing, reply, reactions, notifications and calls.
+3. Android calls use LiveKit; web companion calls use a separate WebRTC/Firestore signaling flow, so cross-platform call compatibility is not established.
+4. TURN/network fallback and background/locked-screen call handling need device validation.
+5. Online/last-seen presence, chat attachments, full Burmese/English localization and per-member group read roster are not complete.
+6. Username aliases are not real mailboxes; account recovery needs a trusted alternative.
+7. Signed release APK/AAB, crash reporting, automated UI tests, recovery documentation and privacy review remain open.
 
-## Remaining release work
-
-- Chat image/file attachments.
-- New-message push notifications.
-- Online/last-seen presence.
-- Full Burmese/English localization.
-- Per-member group read receipts.
-- Account recovery design for username aliases (they are not real email mailboxes).
-- TURN/network fallback verification for calls.
-- Crash handling, automated Android tests and signed release APK/AAB.
-
-## Development and safety notes
+## Operational safety
 
 - A successful debug build proves compilation/packaging only.
-- Do not commit `google-services.json`, service-account keys, LiveKit secrets or signing keys.
+- Do not commit google-services.json, service-account keys, LiveKit secrets or signing keys.
 - The repository is public; keep private family data out of source and public Pages.
 - Test Firestore rules in the Emulator before publishing.
 - Do not enable paid services without explicit approval.
