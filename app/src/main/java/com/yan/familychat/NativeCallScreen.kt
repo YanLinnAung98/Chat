@@ -49,8 +49,9 @@ fun NativeCallScreen(
     var callId by remember { mutableStateOf(incomingCall?.id) }
     var status by remember { mutableStateOf("Preparing secure call…") }
     var error by remember { mutableStateOf("") }
+    val callPrefs = remember { context.getSharedPreferences("family_chat_settings", android.content.Context.MODE_PRIVATE) }
     var micEnabled by remember { mutableStateOf(true) }
-    var cameraEnabled by remember { mutableStateOf(mode == "video") }
+    var cameraEnabled by remember { mutableStateOf(mode == "video" && callPrefs.getBoolean("camera_default", false)) }
     var remoteVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
     var localVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
     var room by remember { mutableStateOf<Room?>(null) }
@@ -134,7 +135,7 @@ fun NativeCallScreen(
             status = "Connecting to LiveKit…"
             liveRoom.connect(credentials.serverUrl, credentials.participantToken)
             liveRoom.localParticipant.setMicrophoneEnabled(true)
-            if (mode == "video") {
+            if (mode == "video" && cameraEnabled) {
                 liveRoom.localParticipant.setCameraEnabled(true)
                 localVideoTrack = liveRoom.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? VideoTrack
             }
