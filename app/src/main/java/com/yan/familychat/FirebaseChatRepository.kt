@@ -50,7 +50,12 @@ class FirebaseChatRepository(
     fun observeConversations(uid: String): Flow<List<FamilyChatConversation>> = callbackFlow {
         var chats: List<FamilyChatConversation> = emptyList()
         var hidden: Set<String> = emptySet()
+        var chatsLoaded = false
+        var hiddenLoaded = false
         fun emit() {
+            // Both listeners must deliver their first snapshot before rendering.
+            // Otherwise a hidden row can briefly flash before hiddenChats loads.
+            if (!chatsLoaded || !hiddenLoaded) return
             val visible = chats.groupBy { conversation ->
                     if (conversation.type == "direct") {
                         "direct:" + conversation.memberIds.sorted().joinToString(":")
@@ -76,20 +81,25 @@ class FirebaseChatRepository(
             .whereArrayContains("memberIds", uid)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
+                    // Keep the last known list during transient listener failures.
                     Log.e("FamilyChat", "Conversation listener failed", error)
-                    trySend(emptyList())
                     return@addSnapshotListener
                 }
-                chats = snapshot?.documents.orEmpty().mapNotNull { it.toConversation() }
+                if (snapshot == null) return@addSnapshotListener
+                chats = snapshot.documents.mapNotNull { it.toConversation() }
+                chatsLoaded = true
                 emit()
             }
         val hiddenListener = db.collection("users").document(uid).collection("hiddenChats")
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
+                    // Do not replace the last known hidden set on a transient error.
                     Log.e("FamilyChat", "Hidden chat listener failed", error)
                     return@addSnapshotListener
                 }
-                hidden = snapshot?.documents.orEmpty().map { it.id }.toSet()
+                if (snapshot == null) return@addSnapshotListener
+                hidden = snapshot.documents.map { it.id }.toSet()
+                hiddenLoaded = true
                 emit()
             }
         awaitClose { chatsListener.remove(); hiddenListener.remove() }
