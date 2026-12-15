@@ -1,95 +1,81 @@
 # Family Chat — Engineering Audit
 
-Audit baseline: source tree after the Firestore text-chat UI/repository commits on 2026-12-14. This is a source-level review. No live Firebase project access, Android device, Firebase Emulator execution or release-signing environment was available.
+Last reviewed: 2026-12-15. This is a source and CI review. No direct Firebase production-console access or physical Android devices are available to this audit; live behavior is therefore not claimed.
 
 ## Executive assessment
 
-**Status: prototype / not production-ready.** Authentication and profile registration exist, but the Android chat UI remains mostly demo state. Open registration and exclusion of voice messages are approved product decisions.
+**Status: active prototype; not production-ready.** Android debug builds pass, core chat/profile/settings/call implementations exist in source, but device acceptance, deployed Firebase-rule verification, emulator security tests and release signing remain incomplete.
 
-## Approved product scope
+## Approved scope
 
-- Open username registration; no invite gate.
-- No voice-message feature.
-- Real-time 1:1 and group text messaging.
-- Image/file sharing.
-- Push notifications, online/last seen, sent/delivered/read states.
-- Profiles.
-- Voice and video calls as distinct calling features.
-- Admin system/admin panel is excluded from the approved scope.
+- Open username/password registration.
+- Private 1:1 and group text chat.
+- Voice and video calls (not voice messages).
+- Profiles, settings, notifications, presence and read receipts.
+- Voice messages are excluded.
+- Admin system/admin panel is excluded.
 
-## Findings
+## Current source snapshot
 
-### P0 — Messaging UI is not connected to Firestore
-- Chat previews are hard-coded.
-- Conversation content is placeholder text.
-- Send currently clears the input without writing a message.
-- No live listeners, history pagination, retry behavior or message state is wired.
-- Impact: app is not yet a working messenger.
-- Required: implement Firestore-backed chat creation, membership validation, message send/receive and real-time updates.
+- Firebase Auth registration/sign-in and retryable profile completion.
+- Firestore direct/group conversation and message repositories.
+- Duplicate direct-thread collapsing and per-user chat hiding.
+- Reply, reactions, typing, delivered/seen markers.
+- Profile photo upload and profile fields.
+- Dark/light theme and chat bubble color preferences.
+- FCM incoming-call notification flow through Cloudflare Worker.
+- LiveKit voice/video calling implementation and foreground service.
+- GitHub Actions debug APK build and Pages deployment limited to `web/`.
 
-### P1 — Open registration and authorization boundary
-- Open registration is an intentional product decision, not a defect.
-- Current `familyMember()` treats any authenticated UID with a `users/{uid}` profile as an app member.
-- Every successful registration creates such a profile.
-- Required: retain open registration but strictly enforce per-conversation membership and prevent users from reading or changing chats they do not belong to. Do not add client-controlled admin roles.
+## Findings / remaining work
 
-### P1 — Registration recovery and identity model
-- Username aliases are email-shaped Firebase Auth identifiers, not real mailboxes.
-- Standard email verification/reset flows cannot reach the user.
-- Account recovery needs a trusted admin recovery process or a redesigned identity strategy.
-- Registration rolls back/deletes the newly created Auth user if profile/username transaction fails; verify partial-failure behavior and provide a safe retry path.
+### P1 — Call lifecycle authorization
+The previous call rules allowed either participant to set a call to active. A dedicated change is in PR #3: only the callee may accept/reject a ringing call; either participant may end a ringing/active call; terminal calls cannot be reopened. The PR adds Firestore Emulator tests and CI integration. Do not publish the new rules until those tests pass and the rules have been reviewed.
 
-### P1 — Firestore rules need automated tests
-- Rules have not been demonstrated by an automated Firebase Emulator test suite.
-- Chat creation and member-ID assignment require careful authorization tests.
-- Add tests for unauthenticated access, non-member reads/writes, member reads/writes, username collisions, profile enumeration and privilege escalation.
+### P1 — Real-device call verification
+LiveKit token issuance, call invitation state and foreground service exist in source. Voice/video calls have not passed a documented two-device test. Verify microphone/camera permissions, background/locked-screen incoming calls, mobile data/Wi-Fi transitions, rejected/ended states and relay fallback. Do not enable paid TURN infrastructure without approval.
 
-### P1 — CI and release engineering
-- CI requires a Firebase client config secret and validates project ID/package name; dummy config fallback has been removed.
-- Workflow currently produces a debug APK only.
-- No release signing, versionCode policy, release notes, artifact provenance or automated Android test suite exists.
-- Add Gradle wrapper/reproducible build metadata if not maintained outside the repository.
+### P1 — Firebase rules and data privacy
+Firestore rules must be tested against the Emulator and then deployed intentionally. Open registration means any user can create an account; it must not grant access to chats where the user is not a member. User directory/profile data is visible to authenticated app members. Confirm this visibility is acceptable.
 
-### P2 — Planned features and platform integration
-- FCM dependency exists but token registration, notification channel, delivery and deep-link routing are not wired.
-- Realtime Database dependency exists but presence/call signaling is not wired.
-- Voice/video call buttons are placeholders; WebRTC, TURN, runtime permissions, foreground service and call lifecycle are absent.
-- Image/file sharing requires Firebase Storage integration and strict Storage rules.
-- Voice messages are explicitly out of scope and must not be added.
-- No crash reporting, offline-state handling or accessibility verification is present.
+### P1 — Notifications
+Cloudflare Worker sends incoming-call FCM. Message notifications are not implemented. Firebase Functions source also contains an incoming-call trigger; if deployed alongside the Worker it may send duplicate alerts. Check deployed Functions and use one notification path.
 
-### P2 — Admin web panel
-- Existing panel is a legacy invitation interface and not a complete user-management console.
-- Admin role management must remain trusted and must not be granted by client-side writes.
+### P2 — Messaging completeness
+- Chat image/file attachments are not implemented; profile-photo upload is separate.
+- Online/last-seen presence is not implemented.
+- Language preference is persisted, but full Burmese/English localization is not.
+- Group receipts do not yet provide a per-member read roster.
+- Existing duplicate direct chat histories are not merged; the list only collapses them visually.
+- Username aliases are not real mailboxes; standard password reset/verification emails are not usable for these accounts.
 
-## Changes made during this review
+### P1 — Release engineering
+CI creates a debug APK only. Signed release builds, versioning, crash reporting, automated UI/device tests, recovery documentation and final privacy review remain open.
 
-1. Documented the approved open-registration model.
-2. Explicitly removed voice messages from product scope while retaining voice/video calling as planned separate features.
-3. Clarified that open registration still requires per-conversation authorization and that the repository is public.
-4. Retained the CI rule that builds fail when Firebase config secrets are missing.
+## CI evidence reviewed
+
+- Main Android Build #168: success; debug APK artifact uploaded.
+- Main GitHub Pages deployment #50: success; deployment source limited to `web/`.
+- PR #3 introduces Firestore Emulator tests for call state transitions and membership. Its CI result must be checked before merge.
+
+A successful build proves compilation and packaging only, not runtime correctness or production readiness.
 
 ## Release gates
 
-- [ ] Verify Firestore-backed direct text messaging on two physical accounts.\n- [ ] Connect group creation UI and verify group messaging.
-- [ ] Enforce and test per-chat membership authorization.
-- [ ] Add Firebase Emulator security-rule tests.
-- [ ] Verify register/sign-in and account recovery on physical Android devices.
-- [ ] Implement image/file uploads and Storage rules.\n- [ ] Deploy and test the current Firestore rules and indexes.
-- [ ] Implement FCM push notifications and test background/terminated behavior.
-- [ ] Implement online/last-seen and sent/delivered/read receipts.
-- [ ] Implement voice/video calling with a documented TURN cost decision.
-- [ ] Complete profile and admin member-management tools.
-- [ ] Add unit/UI/integration tests and crash handling.
-- [ ] Configure signed release builds, versioning and secure key storage.
-- [ ] Complete privacy/security review and end-to-end acceptance testing.
+- [ ] PR #3 Firestore Emulator suite passes.
+- [ ] Review and publish updated Firestore rules.
+- [ ] Verify Firebase Storage rules and profile-photo upload.
+- [ ] Two-device direct/group messaging acceptance test.
+- [ ] Two-device voice and video call acceptance test, including background and network changes.
+- [ ] Verify only one incoming-call FCM trigger is deployed.
+- [ ] Add chat image/file sharing and message push notifications.
+- [ ] Implement presence and full localization.
+- [ ] Add crash handling and automated Android tests.
+- [ ] Configure signed release APK/AAB, versioning and recovery process.
+- [ ] Complete privacy and security review.
 
-## Approved exclusions
+## Important exclusions
 
 - Do not implement voice messages.
-- Do not implement an admin system or admin panel as part of this product.
-- Voice calling and video calling are included, but must be implemented as real-time calls (not placeholder buttons).
-
-## Important note
-
-A successful GitHub Actions debug build proves compilation and packaging only. It does not prove Firebase runtime behavior, deployed rules, security or feature completeness.
+- Do not implement an admin system or admin panel.
+- Voice and video calls remain in scope.
