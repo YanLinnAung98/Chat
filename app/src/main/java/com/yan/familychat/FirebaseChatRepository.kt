@@ -121,6 +121,36 @@ class FirebaseChatRepository(
         awaitClose { registration.remove() }
     }
 
+    fun observeRecentMessages(chatId: String): Flow<List<FamilyChatMessage>> = callbackFlow {
+        val registration = db.collection("chats").document(chatId).collection("messages")
+            .orderBy("createdAt", Query.Direction.DESCENDING).limit(40)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    trySend(emptyList())
+                    return@addSnapshotListener
+                }
+                val recent = snapshot?.documents.orEmpty().mapNotNull { doc ->
+                    val senderId = doc.getString("senderId") ?: return@mapNotNull null
+                    val text = doc.getString("text") ?: return@mapNotNull null
+                    FamilyChatMessage(
+                        id = doc.id,
+                        senderId = senderId,
+                        text = text,
+                        createdAtMillis = doc.getTimestamp("createdAt")?.toDate()?.time ?: 0L,
+                        replyToMessageId = doc.getString("replyToMessageId") ?: "",
+                        replyToText = doc.getString("replyToText") ?: "",
+                        reactions = (doc.get("reactions") as? Map<*, *>)?.mapNotNull { (k, v) ->
+                            if (k is String && v is String) k to v else null
+                        }?.toMap() ?: emptyMap(),
+                        deliveredTo = (doc.get("deliveredTo") as? List<*>)?.filterIsInstance<String>() ?: emptyList(),
+                        seenBy = (doc.get("seenBy") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
+                    )
+                }
+                trySend(recent)
+            }
+        awaitClose { registration.remove() }
+    }
+
     fun observeTyping(chatId: String): Flow<List<String>> = callbackFlow {
         val registration = db.collection("chats").document(chatId).collection("typing")
             .whereEqualTo("isTyping", true)
