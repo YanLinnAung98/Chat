@@ -40,8 +40,8 @@ Excluded:
 
 ## Active work
 
-1. PR #3 tightens Firestore call-state authorization and adds Emulator tests.
-2. After the tests pass, review and publish Firestore rules to Firebase Console.
+1. PR #3 is merged; its Firestore Emulator suite passed for call lifecycle and private message membership.
+2. Review and publish the updated Firestore rules to Firebase Console; merging source code does not deploy rules.
 3. Verify that only one incoming-call notification trigger is deployed (Cloudflare Worker vs legacy Firebase Function).
 4. Run two-device chat, profile, notification, voice-call and video-call acceptance tests.
 
