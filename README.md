@@ -41,7 +41,7 @@ Native Android messaging app built with Kotlin, Jetpack Compose, Firebase Authen
 - This project is not production-ready.
 - The current Android workflow creates a **debug APK**, not a signed release APK.
 - CI build success proves compilation and packaging only.
-- The Firestore call-state rules test suite is being added to CI; production rules must not be published until the Emulator tests pass.
+- Firestore Emulator tests run in CI for call participant access/state transitions and private message membership; the latest PR test run passed. Production rules still need to be published manually.
 - Chat photo/file attachments are not implemented. Profile-photo upload is separate.
 - FCM currently covers incoming calls only; new-message push notifications are not implemented.
 - Online/last-seen presence is not implemented.
@@ -58,7 +58,7 @@ Native Android messaging app built with Kotlin, Jetpack Compose, Firebase Authen
 
 - Android CI: validates Worker/Functions JavaScript, assembles the debug APK and uploads the artifact.
 - GitHub Pages deploy: publishes only the `web/` directory.
-- Firestore Emulator tests are being added for call participant authorization and state transitions.
+- Firestore Emulator tests cover call participant authorization, call state transitions and private message membership.
 - Physical-device tests, deployed-rule verification, Storage tests, crash handling, privacy review and signed release setup remain required.
 
 ## Firebase setup
