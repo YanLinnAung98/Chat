@@ -55,6 +55,8 @@ dependencies {
     implementation("com.google.firebase:firebase-firestore")
     implementation("com.google.firebase:firebase-messaging")
     implementation("com.google.firebase:firebase-database")
+    implementation("com.google.firebase:firebase-storage")
+    implementation("io.coil-kt:coil-compose:2.7.0")
 
     // LiveKit Cloud SFU media engine for voice and video calls.
     implementation("io.livekit:livekit-android:2.32.0")
