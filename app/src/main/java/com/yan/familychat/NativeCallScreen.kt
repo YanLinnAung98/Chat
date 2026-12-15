@@ -75,10 +75,10 @@ fun NativeCallScreen(
     ) { result ->
         permissionsGranted = ContextCompat.checkSelfPermission(
             context, Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED &&
-            (!cameraEnabled || result[Manifest.permission.CAMERA] == true || cameraPermissionGranted)
+        ) == PackageManager.PERMISSION_GRANTED
         cameraPermissionGranted = result[Manifest.permission.CAMERA] == true ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (mode == "video" && cameraEnabled && !cameraPermissionGranted) cameraEnabled = false
         if (pendingCameraEnable && cameraPermissionGranted) {
             cameraEnabled = true
             scope.launch {
