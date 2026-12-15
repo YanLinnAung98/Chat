@@ -1,69 +1,73 @@
 # Family Chat
 
-An Android messaging app built with Kotlin, Jetpack Compose, Firebase Authentication and Cloud Firestore.
+Native Android messaging app built with Kotlin, Jetpack Compose, Firebase Authentication, Cloud Firestore, Firebase Storage and LiveKit.
 
 ## Product decisions
 
-- Open username registration: anyone who can access the app may create an account and use it immediately.
-- No voice-message feature will be built.
-- Text-based 1:1 and group conversations are in scope.
-- Voice calls and video calls remain in scope as separate real-time calling features.
-- Image/file sharing, push notifications, presence, read receipts and profiles are planned.
-- Voice calls and video calls are planned as separate real-time calling features.
-- Admin system/admin panel is excluded from the current product scope.
+- Open username/password registration; users can create accounts and use the app immediately.
+- Private 1:1 and group text chats are in scope.
+- Voice calls and video calls are included as separate real-time features.
+- Voice messages are explicitly excluded.
+- An admin system/admin panel is explicitly excluded.
+- The repository is public. Never commit service-account keys, LiveKit secrets, signing keys or private family information.
 
-## Platform and Firebase
+## Platform and services
 
 - Android application ID: `com.yan.familychat`
-- Firebase project ID: `chat-a447e`
-- Authentication: Email/Password with a username-derived alias (no real email mailbox required).
+- Firebase project: `chat-a447e`
+- Authentication: Firebase Email/Password using a username-derived alias (not a real mailbox).
 - Database: Cloud Firestore.
-- FCM and Realtime Database dependencies exist; integrations are not complete.
-- Keep `app/google-services.json` local and uncommitted.
-- GitHub Actions requires `GOOGLE_SERVICES_JSON` or `GOOGLE_SERVICES_JSON_BASE64`; builds must fail if neither is configured.
+- Profile photos: Firebase Storage.
+- Incoming-call push: FCM through the Cloudflare Worker.
+- Call media: LiveKit Cloud; production-grade TURN fallback and two-device call verification are still release gates.
+- GitHub Actions requires `GOOGLE_SERVICES_JSON` or `GOOGLE_SERVICES_JSON_BASE64` as a repository Actions secret.
 
-## Account constraints
+## Implemented in source
 
-- Username: 3–24 lowercase Latin letters, digits, underscore, dot or hyphen.
-- Password: at least 8 characters.
-- Display name: 1–60 characters.
-- Successful registration should leave the user signed in.
-- Username-derived aliases are not mailboxes; standard email password reset cannot deliver to them.
+- Username/password registration and sign-in, plus retryable profile completion.
+- Private direct chats and group creation/chat UI.
+- Realtime conversation and message listeners.
+- Reuse of direct conversations for the same two users.
+- Per-user chat hiding (does not delete shared messages).
+- Reply, emoji reactions, typing indicators and delivered/seen markers.
+- Profile name, bio, status and profile-photo upload.
+- Dark/light theme and chat bubble color preferences.
+- Call notification/token Worker integration and LiveKit voice/video call UI.
+- Firestore and Storage rules.
 
-## Privacy and security
+## Known limitations and release gates
 
-Open registration is intentional product behavior. A successful registration creates a user profile and currently qualifies that account as an app member. This repository is public, so the source and GitHub Pages content can be viewed by anyone; do not commit secrets, private family information, service-account keys or signing keys.
+- Source implementation is not proof of live behavior. Registration, chat, profile upload, rules and calls still require physical-device/Firebase verification.
+- This project is not production-ready.
+- The current Android workflow creates a **debug APK**, not a signed release APK.
+- CI build success proves compilation and packaging only.
+- The Firestore call-state rules test suite is being added to CI; production rules must not be published until the Emulator tests pass.
+- Chat photo/file attachments are not implemented. Profile-photo upload is separate.
+- FCM currently covers incoming calls only; new-message push notifications are not implemented.
+- Online/last-seen presence is not implemented.
+- The language preference is stored, but complete Burmese/English localization is not implemented.
+- Notification settings currently affect incoming-call alerts; Android notification permission and OS channel settings also apply.
+- Group message receipts currently show whether any other member has seen/delivered a message, not a per-member read roster.
+- Existing duplicate direct-chat histories are not merged; the list collapses duplicates to one visible conversation.
+- Username aliases are not real mailboxes, so standard email verification/password-reset emails cannot reach users. Account recovery needs a separate trusted design.
+- LiveKit call connectivity has not yet passed two-physical-device acceptance tests. TURN relay fallback and network changes must be tested.
+- Firebase Functions source still contains an incoming-call notification trigger. If that legacy function is deployed alongside the Cloudflare Worker, duplicate incoming-call notifications may occur; verify deployed Functions before enabling both paths.
+- Legacy admin-panel files remain in the repository but are not part of the current product scope or GitHub Pages deployment.
 
-Firestore rules must still enforce authentication and conversation membership. One user must never be able to read or modify another user's private conversations unless they are a member. Open registration is not permission to bypass per-chat authorization.
+## Validation
 
-## Implementation status
+- Android CI: validates Worker/Functions JavaScript, assembles the debug APK and uploads the artifact.
+- GitHub Pages deploy: publishes only the `web/` directory.
+- Firestore Emulator tests are being added for call participant authorization and state transitions.
+- Physical-device tests, deployed-rule verification, Storage tests, crash handling, privacy review and signed release setup remain required.
 
-This is still an active prototype and is not yet production-ready.
+## Firebase setup
 
-| Feature | Status |
-|---|---|
-| Username/password registration and sign-in | Implemented; device verification still required |
-| User profile creation | Implemented |
-| Firestore text-chat repository and 1:1 chat UI | Implemented in source; device verification pending |
-| Group chat creation UI | Not implemented |
-| Group text messaging repository | Repository method exists; UI and device verification pending |
-| Real-time conversation/message listeners | Implemented in source; Firestore indexes/rules deployment and device verification pending |
-| Image/file sharing | Not implemented |
-| Voice messages | Explicitly out of scope |
-| Push notifications | Dependency only; integration incomplete |
-| Online/last seen | Not implemented |
-| Sent/delivered/read receipts | Not implemented |
-| Voice calls | Not implemented; UI placeholder only |
-| Video calls | Not implemented; UI placeholder only |
-| Admin system / Admin Panel | Explicitly excluded from current product scope; legacy web files may remain in repository |
-| Profile | Basic display/sign-out UI only |
-| Admin system | Excluded from current scope |
-| Signed release APK | Not configured |
+1. Enable Firebase Authentication → Email/Password.
+2. Enable Cloud Firestore and Firebase Storage.
+3. Keep `app/google-services.json` local and uncommitted.
+4. Configure `GOOGLE_SERVICES_JSON` or `GOOGLE_SERVICES_JSON_BASE64` in GitHub Actions secrets.
+5. Keep Cloudflare Worker service-account and LiveKit secrets in Cloudflare encrypted secrets only.
+6. Review and test Firestore/Storage rules before publishing them in Firebase Console.
 
-## Validation and release
-
-The current GitHub Actions workflow assembles a debug APK. A successful build proves compilation and packaging only; it does not prove Firebase runtime behavior, deployed rules, or end-to-end feature operation.
-
-Release gates include automated tests, Firestore rules tests, real-device QA, crash handling, notification validation, signed release configuration and a documented backup/recovery plan.
-
-Firebase Spark quotas should be monitored. Voice/video calling may require TURN relay infrastructure and can incur costs. No paid service should be enabled without explicit approval.
+Do not enable paid infrastructure without explicit approval. Monitor Firebase and LiveKit quotas/costs.
