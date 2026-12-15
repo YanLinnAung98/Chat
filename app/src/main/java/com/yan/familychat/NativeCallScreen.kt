@@ -55,6 +55,7 @@ fun NativeCallScreen(
     var remoteVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
     var localVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
     var room by remember { mutableStateOf<Room?>(null) }
+    var roomConnected by remember { mutableStateOf(false) }
     var closing by remember { mutableStateOf(false) }
     val permissions = if (mode == "video" && cameraEnabled) {
         arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
@@ -152,6 +153,7 @@ fun NativeCallScreen(
 
             status = "Connecting to LiveKit…"
             liveRoom.connect(credentials.serverUrl, credentials.participantToken)
+            roomConnected = true
             liveRoom.localParticipant.setMicrophoneEnabled(true)
             if (mode == "video" && cameraEnabled) {
                 liveRoom.localParticipant.setCameraEnabled(true)
@@ -164,6 +166,7 @@ fun NativeCallScreen(
             throw e
         } catch (e: Exception) {
             error = e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+            roomConnected = false
             status = "Unable to connect — call is still open"
             // Keep the shared call active/ringing so the other phone does not
             // silently navigate back to chat. Show this device's error locally;
@@ -179,7 +182,7 @@ fun NativeCallScreen(
         val id = callId ?: return@LaunchedEffect
         repository.observeCall(id).collect { call ->
             when (call?.status) {
-                "active" -> if (room != null) status = "Connected"
+                "active" -> if (roomConnected) status = "Connected"
                 "rejected" -> {
                     status = "Call declined"
                     if (!closing) {
