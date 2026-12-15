@@ -158,14 +158,16 @@ fun NativeCallScreen(
                 localVideoTrack = liveRoom.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? VideoTrack
             }
             status = "Connected"
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // A cancelled Compose effect is not a call failure. Never end the
+            // shared Firestore call just because this screen/effect is recreated.
+            throw e
         } catch (e: Exception) {
-            error = e.localizedMessage ?: "Call connection failed."
-            status = "Unable to connect"
-            // End the Firestore invitation as well as the local media session so the
-            // other participant is not left with a stale ringing/active call.
-            callId?.let { id ->
-                scope.launch { runCatching { repository.updateStatus(id, "ended", localUid) } }
-            }
+            error = e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+            status = "Unable to connect — call is still open"
+            // Keep the shared call active/ringing so the other phone does not
+            // silently navigate back to chat. Show this device's error locally;
+            // the user can explicitly end the call with the hang-up button.
             createdRoom?.disconnect()
             createdRoom?.release()
             room = null
