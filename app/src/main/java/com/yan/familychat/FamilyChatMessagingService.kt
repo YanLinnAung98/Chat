@@ -18,6 +18,8 @@ class FamilyChatMessagingService : FirebaseMessagingService() {
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
+        val preferences = getSharedPreferences("family_chat_settings", MODE_PRIVATE)
+        if (!preferences.getBoolean("notifications", true)) return
         val data = message.data
         if (data["type"] != "incoming_call") return
         val callId = data["callId"] ?: return
@@ -63,15 +65,24 @@ object CallNotificationChannels {
     const val INCOMING = "family_chat_calls"
     const val ACTIVE = "family_chat_active_call"
 
+    fun refreshIncoming(context: android.content.Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.deleteNotificationChannel(INCOMING)
+        ensure(context)
+    }
+
     fun ensure(context: android.content.Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(NotificationManager::class.java)
         if (manager.getNotificationChannel(INCOMING) == null) {
+            val vibrationEnabled = context.getSharedPreferences("family_chat_settings", android.content.Context.MODE_PRIVATE)
+                .getBoolean("call_vibration", true)
             manager.createNotificationChannel(
                 NotificationChannel(INCOMING, "Incoming calls", NotificationManager.IMPORTANCE_HIGH).apply {
                     description = "Alerts for incoming Family Chat voice and video calls"
                     lockscreenVisibility = Notification.VISIBILITY_PRIVATE
-                    enableVibration(true)
+                    enableVibration(vibrationEnabled)
                 }
             )
         }

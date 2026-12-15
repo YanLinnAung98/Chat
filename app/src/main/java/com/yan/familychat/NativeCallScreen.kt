@@ -49,17 +49,22 @@ fun NativeCallScreen(
     var callId by remember { mutableStateOf(incomingCall?.id) }
     var status by remember { mutableStateOf("Preparing secure call…") }
     var error by remember { mutableStateOf("") }
+    val callPrefs = remember { context.getSharedPreferences("family_chat_settings", android.content.Context.MODE_PRIVATE) }
     var micEnabled by remember { mutableStateOf(true) }
-    var cameraEnabled by remember { mutableStateOf(mode == "video") }
+    var cameraEnabled by remember { mutableStateOf(mode == "video" && callPrefs.getBoolean("camera_default", false)) }
     var remoteVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
     var localVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
     var room by remember { mutableStateOf<Room?>(null) }
     var closing by remember { mutableStateOf(false) }
-    val permissions = if (mode == "video") {
+    val permissions = if (mode == "video" && cameraEnabled) {
         arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
     } else {
         arrayOf(Manifest.permission.RECORD_AUDIO)
     }
+    var cameraPermissionGranted by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+    }
+    var pendingCameraEnable by remember { mutableStateOf(false) }
     var permissionsGranted by remember {
         mutableStateOf(permissions.all {
             ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
@@ -68,9 +73,23 @@ fun NativeCallScreen(
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { result ->
-        permissionsGranted = permissions.all {
-            result[it] == true || ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+        permissionsGranted = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        cameraPermissionGranted = result[Manifest.permission.CAMERA] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (mode == "video" && cameraEnabled && !cameraPermissionGranted) cameraEnabled = false
+        if (pendingCameraEnable && cameraPermissionGranted) {
+            cameraEnabled = true
+            scope.launch {
+                runCatching {
+                    room?.localParticipant?.setCameraEnabled(true)
+                    localVideoTrack = room?.localParticipant
+                        ?.getTrackPublication(Track.Source.CAMERA)?.track as? VideoTrack
+                }
+            }
         }
+        pendingCameraEnable = false
         if (!permissionsGranted) error = "Call အတွက် Microphone နှင့် လိုအပ်ပါက Camera Permission ပေးပါ။"
     }
 
@@ -134,7 +153,7 @@ fun NativeCallScreen(
             status = "Connecting to LiveKit…"
             liveRoom.connect(credentials.serverUrl, credentials.participantToken)
             liveRoom.localParticipant.setMicrophoneEnabled(true)
-            if (mode == "video") {
+            if (mode == "video" && cameraEnabled) {
                 liveRoom.localParticipant.setCameraEnabled(true)
                 localVideoTrack = liveRoom.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? VideoTrack
             }
@@ -236,14 +255,20 @@ fun NativeCallScreen(
                     Icon(if (micEnabled) Icons.Default.Mic else Icons.Default.MicOff, contentDescription = "Toggle microphone", tint = Color.White)
                 }
                 if (mode == "video") FilledIconButton(
+                    enabled = room != null,
                     onClick = {
-                        cameraEnabled = !cameraEnabled
-                        scope.launch {
-                            runCatching {
-                                room?.localParticipant?.setCameraEnabled(cameraEnabled)
-                                localVideoTrack = if (cameraEnabled) {
-                                    room?.localParticipant?.getTrackPublication(Track.Source.CAMERA)?.track as? VideoTrack
-                                } else null
+                        if (!cameraEnabled && !cameraPermissionGranted) {
+                            pendingCameraEnable = true
+                            permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA))
+                        } else {
+                            cameraEnabled = !cameraEnabled
+                            scope.launch {
+                                runCatching {
+                                    room?.localParticipant?.setCameraEnabled(cameraEnabled)
+                                    localVideoTrack = if (cameraEnabled) {
+                                        room?.localParticipant?.getTrackPublication(Track.Source.CAMERA)?.track as? VideoTrack
+                                    } else null
+                                }
                             }
                         }
                     },
