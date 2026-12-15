@@ -609,20 +609,6 @@ private fun ChatScreen(
     var reactionPickerMessageId by remember { mutableStateOf<String?>(null) }
     val toneGenerator = remember { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 65) }
     DisposableEffect(Unit) { onDispose { toneGenerator.release() } }
-    var initialMessageSnapshot by remember { mutableStateOf(false) }
-    var previousLatestMessageId by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(messages) {
-        val latest = messages.lastOrNull()
-        if (!initialMessageSnapshot) {
-            previousLatestMessageId = latest?.id
-            initialMessageSnapshot = true
-        } else if (latest != null && latest.id != previousLatestMessageId && latest.senderId != uid && prefs.getBoolean("message_sound", true)) {
-            toneGenerator.startTone(ToneGenerator.TONE_PROP_BEEP, 130)
-            previousLatestMessageId = latest.id
-        } else if (latest != null) previousLatestMessageId = latest.id
-    }
-
     LaunchedEffect(messages, chat.id) {
         val unread = messages.filter { it.senderId != uid && uid !in it.seenBy }.map { it.id }
         if (unread.isNotEmpty()) runCatching { repository.markSeen(chat.id, unread, uid) }
