@@ -32,7 +32,7 @@ object MessageNotificationRepository {
                     .put("messageId", messageId)
                     .toString()
                 connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
-                runCatching { connection.responseCode }
+                runCatching { connection?.responseCode }
             } finally {
                 connection?.disconnect()
             }
