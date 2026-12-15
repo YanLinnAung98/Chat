@@ -49,7 +49,23 @@ class FirebaseChatRepository(
         var chats: List<FamilyChatConversation> = emptyList()
         var hidden: Set<String> = emptySet()
         fun emit() {
-            trySend(chats.filterNot { it.id in hidden }.sortedByDescending { it.lastMessageAtMillis })
+            val visible = chats.filterNot { it.id in hidden }
+                .groupBy { conversation ->
+                    if (conversation.type == "direct") {
+                        "direct:" + conversation.memberIds.sorted().joinToString(":")
+                    } else {
+                        "group:" + conversation.id
+                    }
+                }
+                .values
+                .mapNotNull { duplicates ->
+                    duplicates.sortedWith(
+                        compareByDescending<FamilyChatConversation> { it.lastMessage.isNotBlank() }
+                            .thenByDescending { it.lastMessageAtMillis }
+                    ).firstOrNull()
+                }
+                .sortedByDescending { it.lastMessageAtMillis }
+            trySend(visible)
         }
         val chatsListener = db.collection("chats")
             .whereArrayContains("memberIds", uid)
