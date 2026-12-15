@@ -30,7 +30,7 @@ Last reviewed: 2026-12-15. This is a source and CI review. No direct Firebase pr
 ## Findings / remaining work
 
 ### P1 — Call lifecycle authorization
-The previous call rules allowed either participant to set a call to active. A dedicated change is in PR #3: only the callee may accept/reject a ringing call; either participant may end a ringing/active call; terminal calls cannot be reopened. The PR adds Firestore Emulator tests and CI integration. Do not publish the new rules until those tests pass and the rules have been reviewed.
+The previous call rules allowed either participant to set a call to active. PR #3 is merged: only the callee may accept/reject a ringing call; either participant may end a ringing/active call; terminal calls cannot be reopened. Firestore Emulator tests for call lifecycle and private message membership passed in PR CI. Publish the updated rules manually after review.
 
 ### P1 — Real-device call verification
 LiveKit token issuance, call invitation state and foreground service exist in source. Voice/video calls have not passed a documented two-device test. Verify microphone/camera permissions, background/locked-screen incoming calls, mobile data/Wi-Fi transitions, rejected/ended states and relay fallback. Do not enable paid TURN infrastructure without approval.
@@ -56,13 +56,13 @@ CI creates a debug APK only. Signed release builds, versioning, crash reporting,
 
 - Main Android Build #168: success; debug APK artifact uploaded.
 - Main GitHub Pages deployment #50: success; deployment source limited to `web/`.
-- PR #3 introduces Firestore Emulator tests for call state transitions and membership. Its CI result must be checked before merge.
+- PR #3 is merged. Its Firestore Emulator tests passed; the post-merge main APK build is being checked.
 
 A successful build proves compilation and packaging only, not runtime correctness or production readiness.
 
 ## Release gates
 
-- [ ] PR #3 Firestore Emulator suite passes.
+- [x] Firestore Emulator suite passes in PR CI.
 - [ ] Review and publish updated Firestore rules.
 - [ ] Verify Firebase Storage rules and profile-photo upload.
 - [ ] Two-device direct/group messaging acceptance test.
