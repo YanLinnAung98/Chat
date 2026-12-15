@@ -615,7 +615,11 @@ private fun ChatScreen(
     val messageListState = rememberLazyListState()
     var highlightedMessageId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) messageListState.animateScrollToItem(messages.lastIndex)
+        if (messages.isNotEmpty()) {
+            val lastVisibleIndex = messageListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+            val wasNearBottom = lastVisibleIndex == null || lastVisibleIndex >= messages.lastIndex - 1
+            if (wasNearBottom) messageListState.animateScrollToItem(messages.lastIndex)
+        }
     }
     LaunchedEffect(highlightedMessageId) {
         if (highlightedMessageId != null) {
