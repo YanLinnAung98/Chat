@@ -32,7 +32,9 @@ Native Android messaging app built with Kotlin, Jetpack Compose, Firebase Authen
 - Reply, animated long-press emoji reaction picker, quick reaction button, typing indicators and delivered/seen markers.
 - Profile name, bio, status and profile-photo upload.
 - Dark/light theme and chat bubble color preferences.
-- Call notification/token Worker integration and LiveKit voice/video call UI.\n- Incoming-call and new-message FCM notification channels with configurable sound/vibration; local sent-message sound controls.\n- Authenticated Cloudflare Worker message-push delivery after a message is written.
+- Call notification/token Worker integration and LiveKit voice/video call UI.
+- Incoming-call and new-message FCM notification channels with configurable sound/vibration; local sent-message sound controls.
+- Authenticated Cloudflare Worker message-push delivery after a message is written.
 - Firestore and Storage rules.
 
 ## Known limitations and release gates
