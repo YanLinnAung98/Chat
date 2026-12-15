@@ -65,6 +65,13 @@ object CallNotificationChannels {
     const val INCOMING = "family_chat_calls"
     const val ACTIVE = "family_chat_active_call"
 
+    fun refreshIncoming(context: android.content.Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.deleteNotificationChannel(INCOMING)
+        ensure(context)
+    }
+
     fun ensure(context: android.content.Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(NotificationManager::class.java)
