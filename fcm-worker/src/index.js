@@ -34,11 +34,15 @@ export default {
       return json({ error: "unsupported_action" }, 400);
     }
 
+    let stage = "validate_configuration";
     try {
       requireSecrets(env);
+      stage = "verify_firebase_identity";
       const identity = await verifyFirebaseIdToken(match[1], env.FIREBASE_WEB_API_KEY);
+      stage = "google_service_account_oauth";
       const googleToken = await getGoogleAccessToken(env);
       if (action === "livekit-token") {
+        stage = "livekit_firestore_and_jwt";
         return await issueLiveKitToken(callId, identity.localId, googleToken, env);
       }
       if (action === "message-notification") {
@@ -101,7 +105,17 @@ export default {
       return json({ ok: true, sent: delivered });
     } catch (error) {
       const status = error?.status || 500;
-      return json({ error: status === 401 ? "unauthorized" : "request_failed" }, status);
+      // Log only a fixed stage and error class. Never log tokens, request bodies,
+      // Firebase IDs, private keys, or upstream response bodies.
+      console.error("worker_request_failed", JSON.stringify({
+        action,
+        stage,
+        errorName: typeof error?.name === "string" ? error.name.slice(0, 40) : "Error"
+      }));
+      return json({
+        error: status === 401 ? "unauthorized" : "request_failed",
+        stage: status >= 500 ? stage : undefined
+      }, status);
     }
   }
 };
