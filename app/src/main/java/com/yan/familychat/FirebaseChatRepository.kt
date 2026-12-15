@@ -110,11 +110,12 @@ class FirebaseChatRepository(
             .collection("messages").orderBy("createdAt", Query.Direction.ASCENDING)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
+                    // Keep the last rendered messages during transient network/rules errors.
                     Log.e("FamilyChat", "Message listener failed", error)
-                    trySend(emptyList())
                     return@addSnapshotListener
                 }
-                val messages = snapshot?.documents.orEmpty().mapNotNull { doc ->
+                if (snapshot == null) return@addSnapshotListener
+                val messages = snapshot.documents.mapNotNull { doc ->
                     val senderId = doc.getString("senderId") ?: return@mapNotNull null
                     val text = doc.getString("text") ?: return@mapNotNull null
                     FamilyChatMessage(
@@ -141,10 +142,12 @@ class FirebaseChatRepository(
             .orderBy("createdAt", Query.Direction.DESCENDING).limit(40)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    trySend(emptyList())
+                    // Preserve the latest receipt window if Firestore briefly disconnects.
+                    Log.e("FamilyChat", "Recent message listener failed", error)
                     return@addSnapshotListener
                 }
-                val recent = snapshot?.documents.orEmpty().mapNotNull { doc ->
+                if (snapshot == null) return@addSnapshotListener
+                val recent = snapshot.documents.mapNotNull { doc ->
                     val senderId = doc.getString("senderId") ?: return@mapNotNull null
                     val text = doc.getString("text") ?: return@mapNotNull null
                     FamilyChatMessage(
@@ -180,10 +183,11 @@ class FirebaseChatRepository(
             .whereEqualTo("isTyping", true)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    trySend(emptyList())
+                    Log.e("FamilyChat", "Typing listener failed", error)
                     return@addSnapshotListener
                 }
-                latestTypingDocs = snapshot?.documents.orEmpty()
+                if (snapshot == null) return@addSnapshotListener
+                latestTypingDocs = snapshot.documents
                 emitActiveTyping()
             }
         // Firestore emits only when a document changes. Re-evaluate expiry locally
@@ -206,10 +210,10 @@ class FirebaseChatRepository(
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     Log.e("FamilyChat", "User listener failed", error)
-                    trySend(emptyList())
                     return@addSnapshotListener
                 }
-                trySend(snapshot?.documents.orEmpty().mapNotNull { doc ->
+                if (snapshot == null) return@addSnapshotListener
+                trySend(snapshot.documents.mapNotNull { doc ->
                     val username = doc.getString("username") ?: return@mapNotNull null
                     FamilyChatUser(
                         uid = doc.id,
