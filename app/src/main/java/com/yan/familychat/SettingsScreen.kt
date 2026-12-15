@@ -63,6 +63,7 @@ fun SettingsScreen(
             SettingsSwitch("Call vibration", "Vibrate for incoming call alerts", callVibration) {
                 callVibration = it
                 prefs.edit().putBoolean("call_vibration", it).apply()
+                CallNotificationChannels.refreshIncoming(context)
             }
         }
         SettingsGroup("Calls") {
