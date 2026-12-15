@@ -51,8 +51,7 @@ class FirebaseChatRepository(
         var chats: List<FamilyChatConversation> = emptyList()
         var hidden: Set<String> = emptySet()
         fun emit() {
-            val visible = chats.filterNot { it.id in hidden }
-                .groupBy { conversation ->
+            val visible = chats.groupBy { conversation ->
                     if (conversation.type == "direct") {
                         "direct:" + conversation.memberIds.sorted().joinToString(":")
                     } else {
@@ -61,7 +60,11 @@ class FirebaseChatRepository(
                 }
                 .values
                 .mapNotNull { duplicates ->
-                    duplicates.sortedWith(
+                    // A direct conversation can have legacy duplicate documents. Hiding
+                    // any one of them must hide the whole logical conversation, otherwise
+                    // the next duplicate is selected and the row appears to come back.
+                    if (duplicates.any { it.id in hidden }) null
+                    else duplicates.sortedWith(
                         compareByDescending<FamilyChatConversation> { it.lastMessage.isNotBlank() }
                             .thenByDescending { it.lastMessageAtMillis }
                     ).firstOrNull()
@@ -214,7 +217,7 @@ class FirebaseChatRepository(
     suspend fun createDirectConversation(currentUid: String, otherUid: String): String {
         require(currentUid != otherUid) { "Choose another account." }
         val members = setOf(currentUid, otherUid)
-        val existing = db.collection("chats").whereArrayContains("memberIds", currentUid)
+        val matchingChats = db.collection("chats").whereArrayContains("memberIds", currentUid)
             .get().await().documents
             .filter { doc ->
                 doc.getString("type") == "direct" &&
@@ -225,8 +228,8 @@ class FirebaseChatRepository(
             }.thenByDescending {
                 it.getTimestamp("lastMessageAt")?.toDate()?.time ?: 0L
             })
-            .firstOrNull()
 
+        val existing = matchingChats.firstOrNull()
         val chatId = existing?.id ?: "direct_" + listOf(currentUid, otherUid).sorted().joinToString("_")
         if (existing == null) {
             val ref = db.collection("chats").document(chatId)
@@ -245,15 +248,38 @@ class FirebaseChatRepository(
                 }
             }.await()
         }
-        // Opening a conversation again restores it in this user's chat list.
-        db.collection("users").document(currentUid).collection("hiddenChats").document(chatId)
-            .delete().await()
+        // Restore every legacy duplicate for this same pair. The list observer hides
+        // duplicates as one logical conversation, so clearing only the selected ID
+        // could otherwise leave the conversation permanently hidden.
+        val hiddenRefs = db.collection("users").document(currentUid).collection("hiddenChats")
+        val unhideBatch = db.batch()
+        (matchingChats.map { it.id } + chatId).distinct().forEach { id ->
+            unhideBatch.delete(hiddenRefs.document(id))
+        }
+        unhideBatch.commit().await()
         return chatId
     }
 
     suspend fun removeConversationForMe(uid: String, chatId: String) {
-        db.collection("users").document(uid).collection("hiddenChats").document(chatId)
-            .set(mapOf("hiddenAt" to FieldValue.serverTimestamp())).await()
+        val chatSnapshot = db.collection("chats").document(chatId).get().await()
+        val memberIds = (chatSnapshot.get("memberIds") as? List<*>)?.filterIsInstance<String>().orEmpty()
+        val isDirect = chatSnapshot.getString("type") == "direct" && uid in memberIds
+        val idsToHide = if (isDirect) {
+            db.collection("chats").whereArrayContains("memberIds", uid).get().await().documents
+                .filter { doc ->
+                    doc.getString("type") == "direct" &&
+                        (doc.get("memberIds") as? List<*>)?.filterIsInstance<String>()?.toSet() == memberIds.toSet()
+                }.map { it.id }
+        } else listOf(chatId)
+
+        val hiddenRefs = db.collection("users").document(uid).collection("hiddenChats")
+        idsToHide.distinct().chunked(450).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { id ->
+                batch.set(hiddenRefs.document(id), mapOf("hiddenAt" to FieldValue.serverTimestamp()))
+            }
+            batch.commit().await()
+        }
     }
 
     suspend fun createGroupConversation(currentUid: String, title: String, memberIds: List<String>): String {
