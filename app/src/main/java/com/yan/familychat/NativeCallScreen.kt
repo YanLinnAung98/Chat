@@ -255,6 +255,7 @@ fun NativeCallScreen(
                     Icon(if (micEnabled) Icons.Default.Mic else Icons.Default.MicOff, contentDescription = "Toggle microphone", tint = Color.White)
                 }
                 if (mode == "video") FilledIconButton(
+                    enabled = room != null,
                     onClick = {
                         if (!cameraEnabled && !cameraPermissionGranted) {
                             pendingCameraEnable = true
