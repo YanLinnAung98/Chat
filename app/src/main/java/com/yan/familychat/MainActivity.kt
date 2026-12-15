@@ -49,6 +49,7 @@ import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.withLock
 import kotlin.math.abs
 
 private val Navy = Color(0xFF17324D)
@@ -608,7 +609,7 @@ private fun ChatScreen(
     var draft by remember { mutableStateOf("") }
     var replyTarget by remember { mutableStateOf<FamilyChatMessage?>(null) }
     var typingJob by remember { mutableStateOf<Job?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    val sendMutex = remember(chat.id) { kotlinx.coroutines.sync.Mutex() }
     var error by remember { mutableStateOf("") }
     var activeCallMode by remember { mutableStateOf<String?>(null) }
     var reactionPickerMessageId by remember { mutableStateOf<String?>(null) }
@@ -703,35 +704,39 @@ private fun ChatScreen(
                         onClick = {
                             val textToSend = draft.trim()
                             val replyToSend = replyTarget
-                            if (textToSend.isNotEmpty() && !busy) {
-                                // Clear the composer immediately so the next message can be typed without tapping elsewhere.
+                            if (textToSend.isNotEmpty()) {
+                                // Clear immediately, but keep Send available for the next
+                                // draft even while this message is still being uploaded.
                                 draft = ""
                                 replyTarget = null
                                 typingJob?.cancel()
                                 typingJob = null
                                 scope.launch {
-                                    busy = true
-                                    error = ""
                                     try {
-                                        runCatching { repository.setTyping(chat.id, uid, false) }
-                                        repository.sendTextMessage(
-                                            chat.id, uid, textToSend,
-                                            replyToSend?.id.orEmpty(),
-                                            replyToSend?.text.orEmpty()
-                                        )
-                                        if (prefs.getBoolean("send_sound", true)) toneGenerator.startTone(ToneGenerator.TONE_PROP_ACK, 90)
+                                        sendMutex.withLock {
+                                            error = ""
+                                            runCatching { repository.setTyping(chat.id, uid, false) }
+                                            repository.sendTextMessage(
+                                                chat.id, uid, textToSend,
+                                                replyToSend?.id.orEmpty(),
+                                                replyToSend?.text.orEmpty()
+                                            )
+                                            if (prefs.getBoolean("send_sound", true)) toneGenerator.startTone(ToneGenerator.TONE_PROP_ACK, 90)
+                                        }
                                     } catch (e: Exception) {
+                                        // Do not overwrite a newer draft typed while this
+                                        // send was in flight.
                                         if (draft.isBlank()) {
                                             draft = textToSend
                                             replyTarget = replyToSend
                                         }
                                         error = e.localizedMessage ?: "Message could not be sent."
-                                    } finally { busy = false }
+                                    }
                                 }
                             }
                         },
-                        enabled = draft.isNotBlank() && !busy
-                    ) { Text(if (busy) "…" else "Send") }
+                        enabled = draft.isNotBlank()
+                    ) { Text("Send") }
                 }
                 if (error.isNotBlank()) Text(error, color = Color(0xFFB3261E), fontSize = 12.sp)
             }
