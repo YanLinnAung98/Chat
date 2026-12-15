@@ -603,6 +603,13 @@ private fun ChatScreen(
         if (unread.isNotEmpty()) runCatching { repository.markSeen(chat.id, unread, uid) }
     }
 
+    DisposableEffect(chat.id) {
+        onDispose {
+            typingJob?.cancel()
+            scope.launch { runCatching { repository.setTyping(chat.id, uid, false) } }
+        }
+    }
+
     if (activeCallMode != null) {
         val peerId = chat.memberIds.firstOrNull { it != uid }
         if (chat.type != "direct" || peerId == null) {
