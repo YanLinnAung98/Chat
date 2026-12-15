@@ -210,7 +210,7 @@ private fun AuthScreen() {
         Spacer(Modifier.height(6.dp))
         Text("မိသားစုနှင့် မိတ်ဆွေများအတွက် Messenger", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(24.dp))
-        Surface(shape = RoundedCornerShape(20.dp), color = Color.White, shadowElevation = 2.dp) {
+        Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(if (registerMode) "Create account" else "Sign in", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
                 OutlinedTextField(username, { username = it.trimStart() }, label = { Text("Username") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
@@ -358,7 +358,7 @@ private fun FamilyChatApp(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit
                                         } catch (e: Exception) { error = e.localizedMessage ?: "Could not create chat." }
                                     }
                                 },
-                                color = Color.White,
+                                color = MaterialTheme.colorScheme.surface,
                                 shape = RoundedCornerShape(14.dp)
                             ) {
                                 Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -585,12 +585,14 @@ private fun ChatScreen(
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("family_chat_settings", android.content.Context.MODE_PRIVATE) }
+    val darkMode = prefs.getBoolean("dark_mode", false)
     val chatColor = when (prefs.getString("chat_color", "teal")) {
-        "blue" -> Color(0xFFDCEBFF)
-        "purple" -> Color(0xFFEBDDFF)
-        "orange" -> Color(0xFFFFE7D2)
-        else -> Color(0xFFDDF4F0)
+        "blue" -> if (darkMode) Color(0xFF1D3D60) else Color(0xFFDCEBFF)
+        "purple" -> if (darkMode) Color(0xFF42305B) else Color(0xFFEBDDFF)
+        "orange" -> if (darkMode) Color(0xFF5B3A1D) else Color(0xFFFFE7D2)
+        else -> if (darkMode) Color(0xFF174E49) else Color(0xFFDDF4F0)
     }
+    val outgoingMessageTextColor = if (darkMode) Color(0xFFF4F7FA) else Color(0xFF17212B)
     var draft by remember { mutableStateOf("") }
     var replyTarget by remember { mutableStateOf<FamilyChatMessage?>(null) }
     var typingJob by remember { mutableStateOf<Job?>(null) }
@@ -720,7 +722,7 @@ private fun ChatScreen(
                                     Text("↪ ${message.replyToText.take(90)}", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
                                     Spacer(Modifier.height(4.dp))
                                 }
-                                Text(message.text, color = MaterialTheme.colorScheme.onSurface)
+                                Text(message.text, color = if (message.senderId == uid) outgoingMessageTextColor else MaterialTheme.colorScheme.onSurface)
                                 if (message.reactions.isNotEmpty()) {
                                     Text(message.reactions.values.joinToString(" "), style = MaterialTheme.typography.bodySmall)
                                 }
