@@ -1,11 +1,11 @@
 package com.yan.familychat
 
+import android.util.Log
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
-import android.util.Log
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -25,71 +25,98 @@ data class FamilyChatMessage(
     val id: String,
     val senderId: String,
     val text: String,
-    val createdAtMillis: Long
+    val createdAtMillis: Long,
+    val replyToMessageId: String = "",
+    val replyToText: String = "",
+    val reactions: Map<String, String> = emptyMap(),
+    val deliveredTo: List<String> = emptyList(),
+    val seenBy: List<String> = emptyList()
 )
 
 data class FamilyChatUser(
     val uid: String,
     val username: String,
-    val displayName: String
+    val displayName: String,
+    val photoUrl: String = "",
+    val bio: String = "",
+    val status: String = ""
 )
 
-/**
- * Firestore data access for text conversations.
- *
- * All reads are scoped to the signed-in user or a conversation membership.
- * Security is enforced again by firestore.rules; UI filtering is not a
- * security boundary.
- */
 class FirebaseChatRepository(
     private val db: FirebaseFirestore = FirebaseFirestore.getInstance()
 ) {
-    fun observeConversations(uid: String): Flow<List<FamilyChatConversation>> =
-        callbackFlow {
-            val registration: ListenerRegistration = db.collection("chats")
-                // Avoid a composite-index dependency: filter by membership on the server,
-                // then sort the small per-user result set locally.
-                .whereArrayContains("memberIds", uid)
-                .addSnapshotListener { snapshot, error ->
-                    if (error != null) {
-                        Log.e("FamilyChat", "Conversation listener failed", error)
-                        trySend(emptyList())
-                        return@addSnapshotListener
-                    }
-                    val conversations = snapshot?.documents.orEmpty()
-                        .mapNotNull { doc -> doc.toConversation() }
-                        .sortedByDescending { it.lastMessageAtMillis }
-                    trySend(conversations)
-                }
-            awaitClose { registration.remove() }
+    fun observeConversations(uid: String): Flow<List<FamilyChatConversation>> = callbackFlow {
+        var chats: List<FamilyChatConversation> = emptyList()
+        var hidden: Set<String> = emptySet()
+        fun emit() {
+            trySend(chats.filterNot { it.id in hidden }.sortedByDescending { it.lastMessageAtMillis })
         }
+        val chatsListener = db.collection("chats")
+            .whereArrayContains("memberIds", uid)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    Log.e("FamilyChat", "Conversation listener failed", error)
+                    trySend(emptyList())
+                    return@addSnapshotListener
+                }
+                chats = snapshot?.documents.orEmpty().mapNotNull { it.toConversation() }
+                emit()
+            }
+        val hiddenListener = db.collection("users").document(uid).collection("hiddenChats")
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    Log.e("FamilyChat", "Hidden chat listener failed", error)
+                    return@addSnapshotListener
+                }
+                hidden = snapshot?.documents.orEmpty().map { it.id }.toSet()
+                emit()
+            }
+        awaitClose { chatsListener.remove(); hiddenListener.remove() }
+    }
 
-    fun observeMessages(chatId: String): Flow<List<FamilyChatMessage>> =
-        callbackFlow {
-            val registration = db.collection("chats").document(chatId)
-                .collection("messages")
-                .orderBy("createdAt", Query.Direction.ASCENDING)
-                .addSnapshotListener { snapshot, error ->
-                    if (error != null) {
-                        Log.e("FamilyChat", "Message listener failed", error)
-                        trySend(emptyList())
-                        return@addSnapshotListener
-                    }
-                    val messages = snapshot?.documents.orEmpty().mapNotNull { doc ->
-                        val senderId = doc.getString("senderId") ?: return@mapNotNull null
-                        val text = doc.getString("text") ?: return@mapNotNull null
-                        val timestamp = doc.getTimestamp("createdAt")
-                        FamilyChatMessage(
-                            id = doc.id,
-                            senderId = senderId,
-                            text = text,
-                            createdAtMillis = timestamp?.toDate()?.time ?: 0L
-                        )
-                    }
-                    trySend(messages)
+    fun observeMessages(chatId: String): Flow<List<FamilyChatMessage>> = callbackFlow {
+        val registration = db.collection("chats").document(chatId)
+            .collection("messages").orderBy("createdAt", Query.Direction.ASCENDING)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    Log.e("FamilyChat", "Message listener failed", error)
+                    trySend(emptyList())
+                    return@addSnapshotListener
                 }
-            awaitClose { registration.remove() }
-        }
+                val messages = snapshot?.documents.orEmpty().mapNotNull { doc ->
+                    val senderId = doc.getString("senderId") ?: return@mapNotNull null
+                    val text = doc.getString("text") ?: return@mapNotNull null
+                    FamilyChatMessage(
+                        id = doc.id,
+                        senderId = senderId,
+                        text = text,
+                        createdAtMillis = doc.getTimestamp("createdAt")?.toDate()?.time ?: 0L,
+                        replyToMessageId = doc.getString("replyToMessageId") ?: "",
+                        replyToText = doc.getString("replyToText") ?: "",
+                        reactions = (doc.get("reactions") as? Map<*, *>)?.mapNotNull { (k, v) ->
+                            if (k is String && v is String) k to v else null
+                        }?.toMap() ?: emptyMap(),
+                        deliveredTo = (doc.get("deliveredTo") as? List<*>)?.filterIsInstance<String>() ?: emptyList(),
+                        seenBy = (doc.get("seenBy") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
+                    )
+                }
+                trySend(messages)
+            }
+        awaitClose { registration.remove() }
+    }
+
+    fun observeTyping(chatId: String): Flow<List<String>> = callbackFlow {
+        val registration = db.collection("chats").document(chatId).collection("typing")
+            .whereEqualTo("isTyping", true)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    trySend(emptyList())
+                    return@addSnapshotListener
+                }
+                trySend(snapshot?.documents.orEmpty().map { it.id })
+            }
+        awaitClose { registration.remove() }
+    }
 
     fun observeUsers(): Flow<List<FamilyChatUser>> = callbackFlow {
         val registration = db.collection("users")
@@ -100,102 +127,152 @@ class FirebaseChatRepository(
                     trySend(emptyList())
                     return@addSnapshotListener
                 }
-                val users = snapshot?.documents.orEmpty().mapNotNull { doc ->
+                trySend(snapshot?.documents.orEmpty().mapNotNull { doc ->
                     val username = doc.getString("username") ?: return@mapNotNull null
                     FamilyChatUser(
                         uid = doc.id,
                         username = username,
-                        displayName = doc.getString("displayName") ?: username
+                        displayName = doc.getString("displayName") ?: username,
+                        photoUrl = doc.getString("photoUrl") ?: "",
+                        bio = doc.getString("bio") ?: "",
+                        status = doc.getString("status") ?: ""
                     )
-                }
-                trySend(users)
+                })
             }
         awaitClose { registration.remove() }
     }
 
     suspend fun createDirectConversation(currentUid: String, otherUid: String): String {
         require(currentUid != otherUid) { "Choose another account." }
-        val existing = db.collection("chats")
-            .whereArrayContains("memberIds", currentUid)
-            .get().await().documents.firstOrNull { doc ->
-                val members = doc.get("memberIds") as? List<*>
-                members?.filterIsInstance<String>()?.toSet() == setOf(currentUid, otherUid)
+        val members = setOf(currentUid, otherUid)
+        val existing = db.collection("chats").whereArrayContains("memberIds", currentUid)
+            .get().await().documents
+            .filter { doc ->
+                doc.getString("type") == "direct" &&
+                    (doc.get("memberIds") as? List<*>)?.filterIsInstance<String>()?.toSet() == members
             }
-        if (existing != null) return existing.id
+            .sortedWith(compareByDescending<DocumentSnapshot> {
+                (it.getString("lastMessage") ?: "").isNotBlank()
+            }.thenByDescending {
+                it.getTimestamp("lastMessageAt")?.toDate()?.time ?: 0L
+            })
+            .firstOrNull()
 
-        val ref = db.collection("chats").document()
-        ref.set(
-            mapOf(
-                "memberIds" to listOf(currentUid, otherUid),
-                "createdBy" to currentUid,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "type" to "direct",
-                "lastMessage" to "",
-                "lastMessageAt" to FieldValue.serverTimestamp(),
-                "lastMessageSenderId" to ""
-            )
-        ).await()
-        return ref.id
-    }
-
-    suspend fun createGroupConversation(
-        currentUid: String,
-        title: String,
-        memberIds: List<String>
-    ): String {
-        val members = (memberIds + currentUid).distinct()
-        require(title.isNotBlank() && title.trim().length <= 60) {
-            "Group name must be 1–60 characters."
+        val chatId = existing?.id ?: "direct_" + listOf(currentUid, otherUid).sorted().joinToString("_")
+        if (existing == null) {
+            val ref = db.collection("chats").document(chatId)
+            db.runTransaction { tx ->
+                val snapshot = tx.get(ref)
+                if (!snapshot.exists()) {
+                    tx.set(ref, mapOf(
+                        "memberIds" to listOf(currentUid, otherUid).sorted(),
+                        "createdBy" to currentUid,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "type" to "direct",
+                        "lastMessage" to "",
+                        "lastMessageAt" to FieldValue.serverTimestamp(),
+                        "lastMessageSenderId" to ""
+                    ))
+                }
+            }.await()
         }
-        require(members.size in 2..10) { "A group must have 2–10 members." }
+        // Opening a conversation again restores it in this user's chat list.
+        db.collection("users").document(currentUid).collection("hiddenChats").document(chatId)
+            .delete().await()
+        return chatId
+    }
 
+    suspend fun removeConversationForMe(uid: String, chatId: String) {
+        db.collection("users").document(uid).collection("hiddenChats").document(chatId)
+            .set(mapOf("hiddenAt" to FieldValue.serverTimestamp())).await()
+    }
+
+    suspend fun createGroupConversation(currentUid: String, title: String, memberIds: List<String>): String {
+        val members = (memberIds + currentUid).distinct()
+        require(title.isNotBlank() && title.trim().length <= 60) { "Group name must be 1–60 characters." }
+        require(members.size in 2..10) { "A group must have 2–10 members." }
         val ref = db.collection("chats").document()
-        ref.set(
-            mapOf(
-                "memberIds" to members,
-                "createdBy" to currentUid,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "type" to "group",
-                "title" to title.trim(),
-                "lastMessage" to "",
-                "lastMessageAt" to FieldValue.serverTimestamp(),
-                "lastMessageSenderId" to ""
-            )
-        ).await()
+        ref.set(mapOf(
+            "memberIds" to members,
+            "createdBy" to currentUid,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "type" to "group",
+            "title" to title.trim(),
+            "lastMessage" to "",
+            "lastMessageAt" to FieldValue.serverTimestamp(),
+            "lastMessageSenderId" to ""
+        )).await()
         return ref.id
     }
 
-    suspend fun sendTextMessage(chatId: String, senderId: String, rawText: String) {
+    suspend fun sendTextMessage(
+        chatId: String,
+        senderId: String,
+        rawText: String,
+        replyToMessageId: String = "",
+        replyToText: String = ""
+    ) {
         val text = rawText.trim()
         require(text.isNotEmpty()) { "Message cannot be empty." }
         require(text.length <= 4000) { "Message is too long (maximum 4,000 characters)." }
-
         val chatRef = db.collection("chats").document(chatId)
         val messageRef = chatRef.collection("messages").document()
+        val data = mutableMapOf<String, Any>(
+            "senderId" to senderId,
+            "text" to text,
+            "type" to "text",
+            "createdAt" to FieldValue.serverTimestamp(),
+            "deliveredTo" to listOf(senderId),
+            "seenBy" to listOf(senderId)
+        )
+        if (replyToMessageId.isNotBlank()) {
+            data["replyToMessageId"] = replyToMessageId
+            data["replyToText"] = replyToText.take(500)
+        }
         db.runBatch { batch ->
-            batch.set(
-                messageRef,
-                mapOf(
-                    "senderId" to senderId,
-                    "text" to text,
-                    "type" to "text",
-                    "createdAt" to FieldValue.serverTimestamp()
-                )
-            )
-            batch.update(
-                chatRef,
-                mapOf(
-                    "lastMessage" to text,
-                    "lastMessageAt" to FieldValue.serverTimestamp(),
-                    "lastMessageSenderId" to senderId
-                )
-            )
+            batch.set(messageRef, data)
+            batch.update(chatRef, mapOf(
+                "lastMessage" to text,
+                "lastMessageAt" to FieldValue.serverTimestamp(),
+                "lastMessageSenderId" to senderId
+            ))
         }.await()
     }
 
+    suspend fun setTyping(chatId: String, uid: String, typing: Boolean) {
+        db.collection("chats").document(chatId).collection("typing").document(uid)
+            .set(mapOf("uid" to uid, "isTyping" to typing, "updatedAt" to FieldValue.serverTimestamp()))
+            .await()
+    }
+
+    suspend fun markDelivered(chatId: String, messageIds: List<String>, uid: String) {
+        if (messageIds.isEmpty()) return
+        val batch = db.batch()
+        messageIds.forEach { id ->
+            batch.update(db.collection("chats").document(chatId).collection("messages").document(id),
+                "deliveredTo", FieldValue.arrayUnion(uid))
+        }
+        batch.commit().await()
+    }
+
+    suspend fun markSeen(chatId: String, messageIds: List<String>, uid: String) {
+        if (messageIds.isEmpty()) return
+        val batch = db.batch()
+        messageIds.forEach { id ->
+            batch.update(db.collection("chats").document(chatId).collection("messages").document(id),
+                mapOf("seenBy" to FieldValue.arrayUnion(uid), "deliveredTo" to FieldValue.arrayUnion(uid)))
+        }
+        batch.commit().await()
+    }
+
+    suspend fun setReaction(chatId: String, messageId: String, uid: String, emoji: String?) {
+        val ref = db.collection("chats").document(chatId).collection("messages").document(messageId)
+        ref.update(if (emoji == null) "reactions.$uid" to FieldValue.delete()
+            else "reactions.$uid" to emoji).await()
+    }
+
     private fun DocumentSnapshot.toConversation(): FamilyChatConversation? {
-        val members = (get("memberIds") as? List<*>)?.filterIsInstance<String>()
-            ?: return null
+        val members = (get("memberIds") as? List<*>)?.filterIsInstance<String>() ?: return null
         return FamilyChatConversation(
             id = id,
             memberIds = members,
