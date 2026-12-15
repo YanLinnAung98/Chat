@@ -40,8 +40,12 @@ service cloud.firestore {
         && request.resource.data.displayName is string
         && request.resource.data.displayName.size() >= 1
         && request.resource.data.displayName.size() <= 60
-        && (!request.resource.data.keys().hasAny(['bio']) || request.resource.data.bio is string)
-        && (!request.resource.data.keys().hasAny(['status']) || request.resource.data.status is string);
+        && (!request.resource.data.keys().hasAny(['photoUrl'])
+          || (request.resource.data.photoUrl is string && request.resource.data.photoUrl.size() <= 2048))
+        && (!request.resource.data.keys().hasAny(['bio'])
+          || (request.resource.data.bio is string && request.resource.data.bio.size() <= 160))
+        && (!request.resource.data.keys().hasAny(['status'])
+          || (request.resource.data.status is string && request.resource.data.status.size() <= 80));
       allow delete: if false;
 
       match /fcmTokens/{tokenId} {
