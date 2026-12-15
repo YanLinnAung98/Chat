@@ -72,6 +72,19 @@ class FamilyChatMessagingService : FirebaseMessagingService() {
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
+            .apply {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                    val prefs = getSharedPreferences("family_chat_settings", MODE_PRIVATE)
+                    val soundEnabled = if (isCall) prefs.getBoolean("call_sound", true)
+                        else prefs.getBoolean("message_sound", true)
+                    val vibrationEnabled = if (isCall) prefs.getBoolean("call_vibration", true)
+                        else prefs.getBoolean("message_vibration", true)
+                    setSound(if (soundEnabled) RingtoneManager.getDefaultUri(
+                        if (isCall) RingtoneManager.TYPE_RINGTONE else RingtoneManager.TYPE_NOTIFICATION
+                    ) else null)
+                    setVibrate(if (vibrationEnabled) longArrayOf(0, 250, 150, 250) else longArrayOf(0))
+                }
+            }
             .build()
         val manager = NotificationManagerCompat.from(this)
         if (manager.areNotificationsEnabled()) runCatching { manager.notify(notificationId, notification) }
