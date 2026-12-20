@@ -110,3 +110,15 @@ The Worker verifies the Firebase identity and Firestore call/chat membership, th
 node --check fcm-worker/src/index.js
 node --test fcm-worker/test/worker.test.js
 ```
+
+## Secrets and redeploys
+
+Production secrets (`GOOGLE_SERVICE_ACCOUNT_EMAIL`,
+`GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY`, `LIVEKIT_API_KEY`,
+`LIVEKIT_API_SECRET`, `LIVEKIT_URL`) live in the Cloudflare dashboard as
+**Secret** entries on the `family-chat-fcm` Worker — never in this repo.
+`wrangler.toml` sets `keep_vars = true` so Git auto-deploys do not wipe
+dashboard variables/secrets. After adding or changing a secret in the
+dashboard, trigger a fresh deployment (any commit touching `fcm-worker/`,
+or Deployments → Redeploy in Cloudflare) so the new deployment binds the
+updated secrets; an older active deployment keeps reporting them missing.
