@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isSafeDocumentId, isValidFcmToken, isValidLiveKitUrl, selectRecipientIds, selectFcmTokens } from "../src/index.js";
+import worker, { isSafeDocumentId, isValidFcmToken, isValidLiveKitUrl, missingSecrets, selectRecipientIds, selectFcmTokens } from "../src/index.js";
 
 test("accepts Firestore auto IDs and rejects path traversal", () => {
   assert.equal(isSafeDocumentId("Abc123_-"), true);
@@ -46,4 +46,25 @@ test("dedupes FCM tokens and drops invalid entries", () => {
     null
   ]), [token, other]);
   assert.deepEqual(selectFcmTokens(undefined), []);
+});
+
+
+test("reports missing configuration by name only", () => {
+  assert.deepEqual(missingSecrets({}, ["A", "B"]), ["A", "B"]);
+  assert.deepEqual(missingSecrets({ A: "x", B: "  " }, ["A", "B"]), ["B"]);
+  assert.deepEqual(missingSecrets({ A: "x", B: "y" }, ["A", "B"]), []);
+  assert.deepEqual(missingSecrets(undefined, ["A"]), ["A"]);
+});
+
+test("livekit-token with no Worker config returns 503 naming the missing variable", async () => {
+  const response = await worker.fetch(new Request("https://worker.example/", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer a.b.c" },
+    body: JSON.stringify({ action: "livekit-token", callId: "call123" })
+  }), {});
+  assert.equal(response.status, 503);
+  const body = await response.json();
+  assert.equal(body.error, "worker_not_configured");
+  assert.equal(body.stage, "validate_configuration");
+  assert.deepEqual(body.missing, ["FIREBASE_WEB_API_KEY"]);
 });

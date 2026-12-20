@@ -36,9 +36,23 @@ export default {
 
     let stage = "validate_configuration";
     try {
-      requireSecrets(env);
+      // Report missing configuration by NAME only (names are documented in
+      // fcm-worker/README.md; values are never exposed) so a misconfigured
+      // deployment is diagnosable from the app instead of a bare 500.
+      const missingWebKey = missingSecrets(env, ["FIREBASE_WEB_API_KEY"]);
+      if (missingWebKey.length) {
+        return json({ error: "worker_not_configured", stage, missing: missingWebKey }, 503);
+      }
       stage = "verify_firebase_identity";
       const identity = await verifyFirebaseIdToken(match[1], env.FIREBASE_WEB_API_KEY);
+      stage = "validate_configuration";
+      const missingServiceAccount = missingSecrets(env, [
+        "GOOGLE_SERVICE_ACCOUNT_EMAIL",
+        "GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY"
+      ]);
+      if (missingServiceAccount.length) {
+        return json({ error: "worker_not_configured", stage, missing: missingServiceAccount }, 503);
+      }
       stage = "google_service_account_oauth";
       const googleToken = await getGoogleAccessToken(env);
       if (action === "livekit-token") {
@@ -111,7 +125,7 @@ export default {
       }));
       return json({
         error: status === 401 ? "unauthorized" : "request_failed",
-        stage: status >= 500 ? stage : undefined
+        stage: status >= 500 ? (error?.stage || stage) : undefined
       }, status);
     }
   }
@@ -176,10 +190,9 @@ async function claimMessageOnce(accessToken, chatId, messageId) {
 
 async function issueLiveKitToken(callId, uid, googleToken, env) {
   if (!isSafeDocumentId(uid)) return json({ error: "invalid_user" }, 403);
-  for (const name of ["LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "LIVEKIT_URL"]) {
-    if (typeof env[name] !== "string" || !env[name].trim()) {
-      return json({ error: "livekit_not_configured" }, 503);
-    }
+  const missingLiveKit = missingSecrets(env, ["LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "LIVEKIT_URL"]);
+  if (missingLiveKit.length) {
+    return json({ error: "livekit_not_configured", stage: "validate_configuration", missing: missingLiveKit }, 503);
   }
   if (!isValidLiveKitUrl(env.LIVEKIT_URL)) return json({ error: "livekit_url_invalid" }, 503);
   const call = await getDocument(googleToken, `calls/${callId}`);
@@ -225,7 +238,13 @@ async function issueLiveKitToken(callId, uid, googleToken, env) {
       canPublishSources: allowedSources
     }
   };
-  const token = await signLiveKitJwt(claims, env.LIVEKIT_API_SECRET);
+  let token;
+  try {
+    token = await signLiveKitJwt(claims, env.LIVEKIT_API_SECRET);
+  } catch (error) {
+    error.stage = "livekit_jwt_signing";
+    throw error;
+  }
   return json({
     ok: true,
     serverUrl: env.LIVEKIT_URL.trim(),
@@ -318,10 +337,10 @@ function json(value, status = 200) {
   });
 }
 
-function requireSecrets(env) {
-  for (const name of ["FIREBASE_WEB_API_KEY", "GOOGLE_SERVICE_ACCOUNT_EMAIL", "GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY"]) {
-    if (typeof env[name] !== "string" || !env[name].trim()) throw new Error("missing_secret");
-  }
+// Names only, never values: which required Worker variables/secrets are
+// absent or blank, so deployment mistakes are visible without leaking config.
+export function missingSecrets(env, names) {
+  return names.filter(name => typeof env?.[name] !== "string" || !env[name].trim());
 }
 
 async function verifyFirebaseIdToken(idToken, apiKey) {

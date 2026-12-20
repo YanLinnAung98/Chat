@@ -42,8 +42,25 @@ object LiveKitTokenRepository {
                 val stream = if (status in 200..299) connection.inputStream else connection.errorStream
                 val responseText = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
                 if (status !in 200..299) {
-                    val message = runCatching { JSONObject(responseText).optString("error") }.getOrNull()
-                    throw IllegalStateException("LiveKit token request failed ($status): ${message ?: "unknown"}")
+                    // Surface the Worker's safe diagnostics (error code, stage,
+                    // missing config NAMES only) so deployment problems are
+                    // identifiable from the phone instead of a bare 500.
+                    val detail = runCatching {
+                        val json = JSONObject(responseText)
+                        buildString {
+                            append(json.optString("error").ifBlank { "unknown" })
+                            json.optString("stage").takeIf { it.isNotBlank() }
+                                ?.let { append(" [stage: ").append(it).append("]") }
+                            json.optJSONArray("missing")?.let { missing ->
+                                val names = (0 until missing.length())
+                                    .mapNotNull { missing.optString(it).takeIf(String::isNotBlank) }
+                                if (names.isNotEmpty()) {
+                                    append(" [missing: ").append(names.joinToString(", ")).append("]")
+                                }
+                            }
+                        }
+                    }.getOrNull()
+                    throw IllegalStateException("LiveKit token request failed ($status): ${detail ?: "unknown"}")
                 }
                 val response = JSONObject(responseText)
                 val serverUrl = response.optString("serverUrl")
