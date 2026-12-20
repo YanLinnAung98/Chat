@@ -1,10 +1,16 @@
 package com.yan.familychat
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings as AndroidSettings
+import androidx.activity.ComponentActivity
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -15,11 +21,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun SettingsScreen(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit) {
+fun SettingsScreen(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("family_chat_settings", Context.MODE_PRIVATE) }
     var chatColor by remember { mutableStateOf(prefs.getString("chat_color", "teal") ?: "teal") }
-    var language by remember { mutableStateOf(prefs.getString("language", "my") ?: "my") }
     var notifications by remember { mutableStateOf(prefs.getBoolean("notifications", true)) }
     var callSound by remember { mutableStateOf(prefs.getBoolean("call_sound", true)) }
     var messageSound by remember { mutableStateOf(prefs.getBoolean("message_sound", true)) }
@@ -28,11 +33,50 @@ fun SettingsScreen(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit) {
     var messageVibration by remember { mutableStateOf(prefs.getBoolean("message_vibration", true)) }
     var callCameraDefault by remember { mutableStateOf(prefs.getBoolean("camera_default", false)) }
 
+    // Re-check the system notification permission whenever the user returns
+    // from Android settings so the recovery banner clears itself.
+    var resumeTick by remember { mutableIntStateOf(0) }
+    DisposableEffect(context) {
+        val activity = context as? ComponentActivity
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) resumeTick++
+        }
+        activity?.lifecycle?.addObserver(observer)
+        onDispose { activity?.lifecycle?.removeObserver(observer) }
+    }
+    val notificationsDenied = remember(resumeTick) {
+        Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+    }
+
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("Settings", style = MaterialTheme.typography.headlineSmall)
+        if (notificationsDenied) {
+            ElevatedCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Notification များ ပိတ်ထားပါသည်",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    Text(
+                        "Android Settings တွင် Family Chat အတွက် Notification ခွင့်ပြုမှ ဖုန်းခေါ်ဆိုမှုနှင့် message အကြောင်းကြားချက်များ ရရှိပါမည်။",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(onClick = {
+                        val intent = Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                            putExtra(AndroidSettings.EXTRA_APP_PACKAGE, context.packageName)
+                        }
+                        runCatching { context.startActivity(intent) }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Notification Settings ဖွင့်ရန်") }
+                }
+            }
+        }
         SettingsGroup("Appearance") {
             SettingsSwitch("Dark mode", "Use a darker app appearance", darkMode, onDarkModeChange)
             HorizontalDivider()
@@ -82,18 +126,6 @@ fun SettingsScreen(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit) {
                 }
                 context.startActivity(intent)
             }, modifier = Modifier.fillMaxWidth()) { Text("Open Android sound settings") }
-        }
-        SettingsGroup("Language") {
-            listOf("my" to "မြန်မာ", "en" to "English").forEach { (key, label) ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    RadioButton(selected = language == key, onClick = {
-                        language = key; prefs.edit().putString("language", key).apply()
-                    })
-                    Text(label)
-                }
-            }
-            Text("Language preference is saved. Some screens may remain in English until translation is completed.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         SettingsGroup("Calls") {
             SettingsSwitch("Open video calls with camera", "Start video calls with camera enabled", callCameraDefault) {

@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker, { isSafeDocumentId, isValidFcmToken, isValidLiveKitUrl, missingSecrets, selectRecipientIds, selectFcmTokens } from "../src/index.js";
+import worker, {
+  buildAndroidConfig, claimFields, clearGoogleAccessTokenCache,
+  isCallExpiredForToken, isSafeDocumentId, isStaleTokenError, isValidFcmToken,
+  isValidLiveKitUrl, missingSecrets, normalizeLiveKitUrl, normalizePrivateKey,
+  parseFcmErrorStatus, selectFcmTokenDocs, selectFcmTokens, selectRecipientIds
+} from "../src/index.js";
 
 test("accepts Firestore auto IDs and rejects path traversal", () => {
   assert.equal(isSafeDocumentId("Abc123_-"), true);
@@ -67,4 +72,324 @@ test("livekit-token with no Worker config returns 503 naming the missing variabl
   assert.equal(body.error, "worker_not_configured");
   assert.equal(body.stage, "validate_configuration");
   assert.deepEqual(body.missing, ["FIREBASE_WEB_API_KEY"]);
+});
+
+// ---- Extended coverage: config normalization, token selection, expiry ----
+
+test("normalizes LiveKit URL whitespace and one trailing slash", () => {
+  assert.equal(normalizeLiveKitUrl("  wss://family-chat.livekit.cloud/ "), "wss://family-chat.livekit.cloud");
+  assert.equal(normalizeLiveKitUrl("wss://family-chat.livekit.cloud"), "wss://family-chat.livekit.cloud");
+  assert.equal(normalizeLiveKitUrl("wss://family-chat.livekit.cloud//"), "wss://family-chat.livekit.cloud/");
+  assert.equal(isValidLiveKitUrl(" wss://family-chat.livekit.cloud/ "), true);
+  assert.equal(isValidLiveKitUrl("wss://family-chat.livekit.cloud//"), false);
+  assert.equal(normalizeLiveKitUrl(null), "");
+});
+
+test("normalizes service-account private key quotes and escaped newlines", () => {
+  assert.equal(normalizePrivateKey('"-----BEGIN PRIVATE KEY-----\\nabc\\n-----END PRIVATE KEY-----"'),
+    "-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----");
+  assert.equal(normalizePrivateKey("  'key\\nline'  "), "key\nline");
+  assert.equal(normalizePrivateKey("plain"), "plain");
+});
+
+test("selects newest token docs first, capped at 5, retaining doc IDs", () => {
+  const docs = Array.from({ length: 7 }, (_, i) => ({
+    __docId: `doc${i}`,
+    platform: "android",
+    token: String(i).repeat(30),
+    updatedAt: new Date(1_700_000_000_000 + i * 1000).toISOString()
+  }));
+  const selected = selectFcmTokenDocs(docs);
+  assert.equal(selected.length, 5);
+  assert.deepEqual(selected.map(d => d.id), ["doc6", "doc5", "doc4", "doc3", "doc2"]);
+  // Duplicate token keeps the newest document.
+  const dup = selectFcmTokenDocs([
+    { __docId: "old", platform: "android", token: "a".repeat(30), updatedAt: "2026-01-01T00:00:00Z" },
+    { __docId: "new", platform: "android", token: "a".repeat(30), updatedAt: "2026-01-02T00:00:00Z" }
+  ]);
+  assert.deepEqual(dup.map(d => d.id), ["new"]);
+});
+
+test("LiveKit token age caps: ringing 120s, active 4h", () => {
+  const now = Date.parse("2026-12-20T12:00:00Z");
+  const at = (msAgo, status) => ({ status, createdAt: new Date(now - msAgo).toISOString() });
+  assert.equal(isCallExpiredForToken(at(119_000, "ringing"), now), false);
+  assert.equal(isCallExpiredForToken(at(121_000, "ringing"), now), true);
+  assert.equal(isCallExpiredForToken(at(3 * 3600_000, "active"), now), false);
+  assert.equal(isCallExpiredForToken(at(4 * 3600_000 + 1000, "active"), now), true);
+  assert.equal(isCallExpiredForToken({ status: "active", createdAt: "junk" }, now), true);
+});
+
+test("stale-token error classification and FCM error parsing", () => {
+  assert.equal(isStaleTokenError("UNREGISTERED"), true);
+  assert.equal(isStaleTokenError("INVALID_ARGUMENT"), true);
+  assert.equal(isStaleTokenError("UNAVAILABLE"), false);
+  assert.equal(parseFcmErrorStatus({ error: { status: "UNREGISTERED" } }), "UNREGISTERED");
+  assert.equal(parseFcmErrorStatus({}), null);
+  assert.equal(parseFcmErrorStatus(null), null);
+});
+
+test("android config TTL/collapse and claim expireAt", () => {
+  assert.deepEqual(buildAndroidConfig({ ttl: "86400s", collapseKey: "chat_abc" }),
+    { priority: "high", ttl: "86400s", collapse_key: "chat_abc" });
+  assert.deepEqual(buildAndroidConfig({ ttl: "45s" }), { priority: "high", ttl: "45s" });
+  const fields = claimFields("chat_message", 1_700_000_000_000);
+  assert.equal(fields.kind.stringValue, "chat_message");
+  assert.ok(Date.parse(fields.expireAt.timestampValue) > Date.parse(fields.createdAt.timestampValue));
+});
+
+test("message-notification validates IDs before any upstream call", async () => {
+  let fetchCalls = 0;
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => { fetchCalls++; throw new Error("must not be called"); };
+  try {
+    const response = await worker.fetch(new Request("https://worker.example/", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer a.b.c" },
+      body: JSON.stringify({ action: "message-notification", chatId: "../x", messageId: "m1" })
+    }), { FIREBASE_WEB_API_KEY: "k" });
+    assert.equal(response.status, 400);
+    assert.equal(fetchCalls, 0);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+// ---- Mocked-fetch integration scenarios ----
+let testPrivateKeyPem = null;
+async function makeEnv() {
+  if (!testPrivateKeyPem) {
+    const pair = await crypto.subtle.generateKey(
+      { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+      true, ["sign", "verify"]);
+    const der = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
+    let binary = "";
+    for (const byte of der) binary += String.fromCharCode(byte);
+    const b64 = btoa(binary).replace(/(.{64})/g, "$1\n");
+    testPrivateKeyPem = `-----BEGIN PRIVATE KEY-----\n${b64}\n-----END PRIVATE KEY-----`;
+  }
+  return {
+    FIREBASE_WEB_API_KEY: " web-key ",
+    GOOGLE_SERVICE_ACCOUNT_EMAIL: "sa@example.com",
+    // Quoted + escaped-newline form, as pasted from service-account JSON.
+    GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY: `"${testPrivateKeyPem.replace(/\n/g, "\\n")}"`,
+    LIVEKIT_API_KEY: " lk-key ",
+    LIVEKIT_API_SECRET: " lk-secret ",
+    LIVEKIT_URL: " wss://family-chat.livekit.cloud/ "
+  };
+}
+
+function fsDoc(fields) {
+  const encoded = {};
+  for (const [key, value] of Object.entries(fields)) {
+    if (Array.isArray(value)) {
+      encoded[key] = { arrayValue: { values: value.map(v => ({ stringValue: v })) } };
+    } else if (key.endsWith("At")) {
+      encoded[key] = { timestampValue: value };
+    } else {
+      encoded[key] = { stringValue: value };
+    }
+  }
+  return { fields: encoded, updateTime: new Date().toISOString() };
+}
+
+function jsonResponse(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status, headers: { "content-type": "application/json" }
+  });
+}
+
+// routes: handler(url, options) -> Response | null (null = default 404)
+async function runWorker(body, routes) {
+  clearGoogleAccessTokenCache();
+  const calls = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url, options = {}) => {
+    const href = String(url);
+    calls.push({ url: href, options });
+    if (href.includes("identitytoolkit.googleapis.com")) {
+      return jsonResponse({ users: [{ localId: routes.uid || "caller" }] });
+    }
+    if (href.includes("oauth2.googleapis.com")) {
+      return jsonResponse({ access_token: `tok-${calls.length}`, expires_in: 3600 });
+    }
+    const routed = await routes.handler(href, options, calls);
+    return routed ?? jsonResponse({ error: { status: "NOT_FOUND" } }, 404);
+  };
+  try {
+    const response = await worker.fetch(new Request("https://worker.example/", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer a.b.c" },
+      body: JSON.stringify(body)
+    }), await makeEnv());
+    return { response, body: await response.json(), calls };
+  } finally {
+    globalThis.fetch = original;
+    clearGoogleAccessTokenCache();
+  }
+}
+
+const isoAgo = (ms) => new Date(Date.now() - ms).toISOString();
+const tokenDoc = (id, token, updatedAt) => ({
+  name: `projects/chat-a447e/databases/(default)/documents/users/x/fcmTokens/${id}`,
+  ...fsDoc({ token, platform: "android", updatedAt })
+});
+
+test("livekit-token rejects ringing call older than 120s with 410", async () => {
+  const { response, body } = await runWorker(
+    { action: "livekit-token", callId: "call1" },
+    { handler: (url) => url.includes("/documents/calls/call1")
+      ? jsonResponse(fsDoc({ chatId: "chat1", callerId: "caller", calleeId: "callee", mode: "audio", status: "ringing", createdAt: isoAgo(121_000) }))
+      : null });
+  assert.equal(response.status, 410);
+  assert.equal(body.error, "call_expired");
+});
+
+test("livekit-token rejects active call older than 4h, allows fresh active call", async () => {
+  const make = (ageMs) => runWorker(
+    { action: "livekit-token", callId: "call1" },
+    { handler: (url) => {
+      if (url.includes("/documents/calls/call1")) {
+        return jsonResponse(fsDoc({ chatId: "chat1", callerId: "caller", calleeId: "callee", mode: "video", status: "active", createdAt: isoAgo(ageMs) }));
+      }
+      if (url.includes("/documents/chats/chat1")) {
+        return jsonResponse(fsDoc({ type: "direct", memberIds: ["caller", "callee"] }));
+      }
+      if (url.includes("serverRateLimits")) return jsonResponse({}, 404);
+      if (url.includes(":commit")) return jsonResponse({});
+      if (url.includes("/documents/users/caller")) {
+        return jsonResponse(fsDoc({ displayName: "Caller" }));
+      }
+      return null;
+    } });
+  const expired = await make(4 * 3600_000 + 60_000);
+  assert.equal(expired.response.status, 410);
+  const fresh = await make(60_000);
+  assert.equal(fresh.response.status, 200);
+  assert.equal(fresh.body.serverUrl, "wss://family-chat.livekit.cloud");
+  // Grant carries canUpdateOwnMetadata:false and trimmed issuer.
+  const claims = JSON.parse(atob(fresh.body.participantToken.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+  assert.equal(claims.iss, "lk-key");
+  assert.equal(claims.video.canUpdateOwnMetadata, false);
+});
+
+test("message total FCM failure releases claim, deletes stale token, returns 502 counts", async () => {
+  const deleted = [];
+  const { response, body, calls } = await runWorker(
+    { action: "message-notification", chatId: "chat1", messageId: "msg1" },
+    { handler: (url, options) => {
+      if (options.method === "DELETE") { deleted.push(url); return jsonResponse({}); }
+      if (url.includes("/documents/chats/chat1/messages/msg1")) {
+        return jsonResponse(fsDoc({ senderId: "caller", type: "text", text: "hi", createdAt: isoAgo(1000) }));
+      }
+      if (url.includes("/documents/chats/chat1")) {
+        return jsonResponse(fsDoc({ type: "group", memberIds: ["caller", "callee", "third"] }));
+      }
+      if (url.includes("/documents/users/caller")) return jsonResponse(fsDoc({ displayName: "Caller" }));
+      if (url.includes("/fcmTokens")) {
+        return jsonResponse({ documents: [tokenDoc("tokdoc1", "a".repeat(30), isoAgo(1000))] });
+      }
+      if (url.includes(":commit")) return jsonResponse({});
+      if (url.includes("fcm.googleapis.com")) {
+        return jsonResponse({ error: { status: "UNREGISTERED" } }, 404);
+      }
+      return null;
+    } });
+  assert.equal(response.status, 502);
+  assert.equal(body.ok, false);
+  assert.equal(body.sent, 0);
+  assert.equal(body.failed, 2);
+  assert.equal(body.claimReleased, true);
+  assert.equal(body.recipients.length, 2);
+  // Stale token docs deleted for both recipients + claim doc deleted.
+  assert.equal(deleted.filter(u => u.includes("/fcmTokens/tokdoc1")).length, 2);
+  assert.equal(deleted.filter(u => u.includes("serverNotifications/fcm")).length, 1);
+  // Message FCM payload: 24h TTL + per-chat collapse key.
+  const fcmCall = calls.find(c => c.url.includes("fcm.googleapis.com"));
+  const payload = JSON.parse(fcmCall.options.body);
+  assert.equal(payload.message.android.ttl, "86400s");
+  assert.equal(payload.message.android.collapse_key, "chat_chat1");
+  // Claim commit carries expireAt.
+  const commit = calls.find(c => c.url.includes(":commit"));
+  const writes = JSON.parse(commit.options.body).writes;
+  assert.ok(writes[0].update.fields.expireAt.timestampValue);
+});
+
+test("message partial success keeps claim and reports degraded counts", async () => {
+  let fcmCount = 0;
+  const { response, body } = await runWorker(
+    { action: "message-notification", chatId: "chat1", messageId: "msg1" },
+    { handler: (url, options) => {
+      if (url.includes("/documents/chats/chat1/messages/msg1")) {
+        return jsonResponse(fsDoc({ senderId: "caller", type: "text", text: "hi", createdAt: isoAgo(1000) }));
+      }
+      if (url.includes("/documents/chats/chat1")) {
+        return jsonResponse(fsDoc({ type: "group", memberIds: ["caller", "callee", "third"] }));
+      }
+      if (url.includes("/documents/users/caller")) return jsonResponse(fsDoc({ displayName: "Caller" }));
+      if (url.includes("/fcmTokens")) {
+        return jsonResponse({ documents: [tokenDoc("tokdoc1", "a".repeat(30), isoAgo(1000))] });
+      }
+      if (url.includes(":commit")) return jsonResponse({});
+      if (url.includes("fcm.googleapis.com")) {
+        fcmCount++;
+        return fcmCount === 1
+          ? jsonResponse({ name: "projects/x/messages/1" })
+          : jsonResponse({ error: { status: "UNAVAILABLE" } }, 503);
+      }
+      if (options.method === "DELETE") return jsonResponse({});
+      return null;
+    } });
+  assert.equal(response.status, 200);
+  assert.equal(body.ok, true);
+  assert.equal(body.sent, 1);
+  assert.equal(body.failed, 1);
+  assert.equal(body.degraded, true);
+});
+
+test("call total FCM failure releases claim and returns per-recipient counts", async () => {
+  const deleted = [];
+  const { response, body } = await runWorker(
+    { action: "incoming-call", callId: "call1" },
+    { handler: (url, options) => {
+      if (url.includes("/documents/calls/call1") && !url.includes("serverNotifications")) {
+        return jsonResponse(fsDoc({ chatId: "chat1", callerId: "caller", calleeId: "callee", mode: "audio", status: "ringing", createdAt: isoAgo(1000) }));
+      }
+      if (url.includes("/documents/chats/chat1")) {
+        return jsonResponse(fsDoc({ type: "direct", memberIds: ["caller", "callee"] }));
+      }
+      if (url.includes("/documents/users/caller")) return jsonResponse(fsDoc({ displayName: "Caller" }));
+      if (url.includes("/fcmTokens")) {
+        return jsonResponse({ documents: [tokenDoc("tokdoc1", "a".repeat(30), isoAgo(1000))] });
+      }
+      if (url.includes("serverRateLimits")) return jsonResponse({}, 404);
+      if (url.includes(":commit")) return jsonResponse({});
+      if (url.includes("fcm.googleapis.com")) {
+        return jsonResponse({ error: { status: "UNAVAILABLE" } }, 503);
+      }
+      if (options.method === "DELETE") { deleted.push(url); return jsonResponse({}); }
+      return null;
+    } });
+  assert.equal(response.status, 502);
+  assert.equal(body.sent, 0);
+  assert.deepEqual(body.recipients, [{ recipientId: "callee", sent: 0, failed: 1 }]);
+  assert.equal(body.claimReleased, true);
+  assert.equal(deleted.filter(u => u.includes("calls/call1/serverNotifications/fcm")).length, 1);
+});
+
+test("401 from Firestore triggers one OAuth cache-bust retry", async () => {
+  let callReads = 0;
+  const { response } = await runWorker(
+    { action: "livekit-token", callId: "call1" },
+    { handler: (url) => {
+      if (url.includes("/documents/calls/call1")) {
+        callReads++;
+        if (callReads === 1) return jsonResponse({ error: { status: "UNAUTHENTICATED" } }, 401);
+        return jsonResponse(fsDoc({ chatId: "chat1", callerId: "caller", calleeId: "callee", mode: "audio", status: "ringing", createdAt: isoAgo(121_000) }));
+      }
+      return null;
+    } });
+  // Retry succeeded (second read), then age cap rejected with 410.
+  assert.equal(callReads, 2);
+  assert.equal(response.status, 410);
 });

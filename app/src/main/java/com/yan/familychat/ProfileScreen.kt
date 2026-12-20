@@ -13,17 +13,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
+import android.net.Uri
 import coil.compose.AsyncImage
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.storage.FirebaseStorage
+import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.tasks.await
 
 @Composable
 fun ProfileScreen(
     uid: String,
     user: FamilyChatUser?,
+    modifier: Modifier = Modifier,
     onSignOut: () -> Unit
 ) {
     val context = LocalContext.current
@@ -39,7 +49,7 @@ fun ProfileScreen(
     }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -71,7 +81,10 @@ fun ProfileScreen(
                         var photoUrl = user?.photoUrl.orEmpty()
                         photoUri?.let { uri ->
                             val ref = FirebaseStorage.getInstance().reference.child("users/$uid/profile.jpg")
-                            ref.putFile(uri).await()
+                            // Downscale/re-encode before upload so a full-size
+                            // camera photo cannot exceed the storage limit.
+                            val jpeg = compressProfilePhoto(context, uri)
+                            ref.putBytes(jpeg).await()
                             photoUrl = ref.downloadUrl.await().toString()
                         }
                         FirebaseFirestore.getInstance().collection("users").document(uid).update(
@@ -99,3 +112,58 @@ fun ProfileScreen(
         OutlinedButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth()) { Text("Sign out") }
     }
 }
+
+/**
+ * Decode [uri] downscaled to at most 512px on the longest side and re-encode
+ * as JPEG (~80 quality), keeping the upload well under the 5 MB storage cap.
+ */
+private suspend fun compressProfilePhoto(context: Context, uri: Uri): ByteArray =
+    withContext(Dispatchers.IO) {
+        val resolver = context.contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "ဓာတ်ပုံကို ဖတ်၍မရပါ။" }
+        var sampleSize = 1
+        while (bounds.outWidth / (sampleSize * 2) >= 512 &&
+            bounds.outHeight / (sampleSize * 2) >= 512
+        ) {
+            sampleSize *= 2
+        }
+        val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        val rawDecoded = resolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, options)
+        } ?: error("ဓာတ်ပုံကို ဖတ်၍မရပါ။")
+        // Re-encoding drops EXIF, so bake the camera rotation into the pixels.
+        val rotation = runCatching {
+            resolver.openInputStream(uri)?.use { stream ->
+                when (ExifInterface(stream).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL
+                )) {
+                    ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                    ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                    ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                    else -> 0f
+                }
+            } ?: 0f
+        }.getOrDefault(0f)
+        val decoded = if (rotation != 0f) {
+            val matrix = Matrix().apply { postRotate(rotation) }
+            Bitmap.createBitmap(rawDecoded, 0, 0, rawDecoded.width, rawDecoded.height, matrix, true)
+                .also { if (it !== rawDecoded) rawDecoded.recycle() }
+        } else rawDecoded
+        val longest = maxOf(decoded.width, decoded.height)
+        val scaled = if (longest > 512) {
+            val ratio = 512f / longest
+            Bitmap.createScaledBitmap(
+                decoded,
+                (decoded.width * ratio).toInt().coerceAtLeast(1),
+                (decoded.height * ratio).toInt().coerceAtLeast(1),
+                true
+            )
+        } else decoded
+        val output = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, 80, output)
+        if (scaled !== decoded) scaled.recycle()
+        decoded.recycle()
+        output.toByteArray()
+    }

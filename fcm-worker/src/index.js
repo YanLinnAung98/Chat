@@ -4,9 +4,14 @@ const OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
 const FIRESTORE_SCOPE = "https://www.googleapis.com/auth/datastore";
 const MAX_CALL_AGE_MS = 120_000;
-const MAX_FCM_TOKENS = 10;
+const MAX_ACTIVE_CALL_AGE_MS = 4 * 60 * 60 * 1000;
+const MAX_FCM_TOKENS = 5;
+const UPSTREAM_TIMEOUT_MS = 8_000;
+const FANOUT_BUDGET_MS = 20_000;
+const CLAIM_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 let cachedAccessToken = null;
 let cachedAccessTokenExpiry = 0;
+let cachedEnv = null;
 
 export default {
   async fetch(request, env) {
@@ -27,11 +32,18 @@ export default {
     }
     const callId = body?.callId;
     const action = body?.action || "incoming-call";
+    if (action !== "incoming-call" && action !== "livekit-token" && action !== "message-notification") {
+      return json({ error: "unsupported_action" }, 400);
+    }
+    // Cheap input validation before any upstream call (identity lookup/OAuth).
     if (action !== "message-notification" && !isSafeDocumentId(callId)) {
       return json({ error: "invalid_call_id" }, 400);
     }
-    if (action !== "incoming-call" && action !== "livekit-token" && action !== "message-notification") {
-      return json({ error: "unsupported_action" }, 400);
+    const chatId = body?.chatId;
+    const messageId = body?.messageId;
+    if (action === "message-notification" &&
+        (!isSafeDocumentId(chatId) || !isSafeDocumentId(messageId))) {
+      return json({ error: "invalid_message_reference" }, 400);
     }
 
     let stage = "validate_configuration";
@@ -44,14 +56,24 @@ export default {
         return json({ error: "worker_not_configured", stage, missing: missingWebKey }, 503);
       }
       stage = "verify_firebase_identity";
-      const identity = await verifyFirebaseIdToken(match[1], env.FIREBASE_WEB_API_KEY);
+      const identity = await verifyFirebaseIdToken(match[1], env.FIREBASE_WEB_API_KEY.trim());
       stage = "validate_configuration";
-      const missingServiceAccount = missingSecrets(env, [
+      const requiredConfig = [
         "GOOGLE_SERVICE_ACCOUNT_EMAIL",
-        "GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY"
-      ]);
-      if (missingServiceAccount.length) {
-        return json({ error: "worker_not_configured", stage, missing: missingServiceAccount }, 503);
+        "GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY",
+        ...(action === "livekit-token"
+          ? ["LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "LIVEKIT_URL"]
+          : [])
+      ];
+      const missingConfig = missingSecrets(env, requiredConfig);
+      if (missingConfig.length) {
+        return json({
+          error: action === "livekit-token" ? "livekit_not_configured" : "worker_not_configured",
+          stage, missing: missingConfig
+        }, 503);
+      }
+      if (action === "livekit-token" && !isValidLiveKitUrl(env.LIVEKIT_URL)) {
+        return json({ error: "livekit_url_invalid", stage }, 503);
       }
       stage = "google_service_account_oauth";
       const googleToken = await getGoogleAccessToken(env);
@@ -60,11 +82,6 @@ export default {
         return await issueLiveKitToken(callId, identity.localId, googleToken, env);
       }
       if (action === "message-notification") {
-        const chatId = body?.chatId;
-        const messageId = body?.messageId;
-        if (!isSafeDocumentId(chatId) || !isSafeDocumentId(messageId)) {
-          return json({ error: "invalid_message_reference" }, 400);
-        }
         return await sendMessageNotifications(chatId, messageId, identity.localId, googleToken);
       }
       const call = await getDocument(googleToken, `calls/${callId}`);
@@ -93,8 +110,8 @@ export default {
       }
       if (!caller) return json({ error: "caller_profile_missing" }, 403);
 
-      const tokens = selectFcmTokens(tokenDocs);
-      if (tokens.length === 0) return json({ error: "no_valid_recipient_tokens" }, 404);
+      const tokenDocsSelected = selectFcmTokenDocs(tokenDocs);
+      if (tokenDocsSelected.length === 0) return json({ error: "no_valid_recipient_tokens" }, 404);
 
       // Atomically claim both this call and a 30-second per-caller rate-limit slot.
       // Firestore create-only preconditions make duplicate/replayed requests fail closed.
@@ -102,18 +119,28 @@ export default {
       if (!claimResult) return json({ error: "duplicate_or_rate_limited" }, 429);
 
       const callerName = String(caller.displayName || "Family Chat member").slice(0, 60);
-      const results = await Promise.all(tokens.map(token =>
-        sendFcm(googleToken, token, {
-          type: "incoming_call",
-          callId,
-          calleeId: call.calleeId,
-          mode: call.mode,
-          callerName
-        })
-      ));
-      const delivered = results.filter(Boolean).length;
-      if (delivered === 0) return json({ error: "fcm_delivery_failed" }, 502);
-      return json({ ok: true, sent: delivered });
+      const result = await sendToRecipient(googleToken, call.calleeId, tokenDocsSelected, {
+        type: "incoming_call",
+        callId,
+        calleeId: call.calleeId,
+        mode: call.mode,
+        callerName
+      }, { ttl: "45s" });
+      const recipients = [{ recipientId: call.calleeId, sent: result.sent, failed: result.failed }];
+      if (result.sent === 0) {
+        // Total delivery failure: release the claim so a retry can succeed
+        // (the 30s per-caller rate limit still applies to that retry).
+        const claimReleased = await deleteDocument(
+          googleToken, `calls/${callId}/serverNotifications/fcm`);
+        return json({
+          ok: false, error: "fcm_delivery_failed",
+          sent: 0, failed: result.failed, recipients, claimReleased
+        }, 502);
+      }
+      return json({
+        ok: true, sent: result.sent, failed: result.failed, recipients,
+        ...(result.failed > 0 ? { degraded: true } : {})
+      });
     } catch (error) {
       const status = error?.status || 500;
       // Log only a fixed stage and error class. Never log tokens, request bodies,
@@ -152,49 +179,87 @@ async function sendMessageNotifications(chatId, messageId, senderId, accessToken
   if (!(await claimMessageOnce(accessToken, chatId, messageId))) {
     return json({ ok: true, sent: 0, duplicate: true });
   }
-  const recipients = selectRecipientIds(chat.memberIds, senderId);
+  const recipientIds = selectRecipientIds(chat.memberIds, senderId);
   const senderName = String(sender?.displayName || "Family Chat member").slice(0, 60);
   const preview = String(message.text || "New message").replace(/\s+/g, " ").slice(0, 120);
-  let sent = 0;
-  for (const recipientId of recipients) {
-    const docs = await listDocuments(accessToken, `users/${recipientId}/fcmTokens`);
-    const tokens = selectFcmTokens(docs);
-    if (!tokens.length) continue;
-    const results = await Promise.all(tokens.map(token => sendFcm(accessToken, token, {
-      type: "chat_message", chatId, messageId, senderId, recipientId,
-      senderName, messagePreview: preview
-    })));
-    sent += results.filter(Boolean).length;
+  // Fan out to all recipients in parallel under one total send budget.
+  const deadline = Date.now() + FANOUT_BUDGET_MS;
+  const recipients = await Promise.all(recipientIds.map(async (recipientId) => {
+    if (Date.now() >= deadline) {
+      return { recipientId, sent: 0, failed: 0, skipped: true };
+    }
+    try {
+      const docs = await listDocuments(accessToken, `users/${recipientId}/fcmTokens`);
+      const tokenDocs = selectFcmTokenDocs(docs);
+      if (!tokenDocs.length) return { recipientId, sent: 0, failed: 0, noTokens: true };
+      if (Date.now() >= deadline) {
+        return { recipientId, sent: 0, failed: 0, skipped: true };
+      }
+      const result = await sendToRecipient(accessToken, recipientId, tokenDocs, {
+        type: "chat_message", chatId, messageId, senderId, recipientId,
+        senderName, messagePreview: preview
+      }, { ttl: "86400s", collapseKey: `chat_${chatId}` }, deadline);
+      return { recipientId, sent: result.sent, failed: result.failed };
+    } catch {
+      // One recipient's lookup failure must not sink the others; surface it
+      // as an explicit per-recipient failure instead.
+      return { recipientId, sent: 0, failed: 0, error: true };
+    }
+  }));
+  const sent = recipients.reduce((sum, r) => sum + r.sent, 0);
+  const failed = recipients.reduce((sum, r) => sum + r.failed, 0);
+  const degraded = recipients.some(r => r.failed > 0 || r.skipped || r.error || r.noTokens);
+  if (recipientIds.length > 0 && sent === 0) {
+    // Nothing was delivered: release the claim so a retry can succeed and
+    // report failure explicitly instead of a silent ok:true with sent:0.
+    const claimReleased = await deleteDocument(
+      accessToken, `chats/${chatId}/messages/${messageId}/serverNotifications/fcm`);
+    return json({
+      ok: false, error: "fcm_delivery_failed",
+      sent: 0, failed, recipients, degraded: true, claimReleased
+    }, 502);
   }
-  return json({ ok: true, sent });
+  return json({ ok: true, sent, failed, recipients, ...(degraded ? { degraded: true } : {}) });
+}
+
+// Claim/rate-limit docs carry expireAt so a Firestore TTL policy (to be
+// enabled on these collections in the Firebase console) can garbage-collect
+// them; until then the field is inert.
+export function claimFields(kind, now = Date.now()) {
+  return {
+    createdAt: { timestampValue: new Date(now).toISOString() },
+    expireAt: { timestampValue: new Date(now + CLAIM_TTL_MS).toISOString() },
+    kind: { stringValue: kind }
+  };
 }
 
 async function claimMessageOnce(accessToken, chatId, messageId) {
   const base = `projects/${PROJECT_ID}/databases/(default)/documents`;
   const path = `chats/${chatId}/messages/${messageId}/serverNotifications/fcm`;
-  const response = await fetch(`https://firestore.googleapis.com/v1/${base}:commit`, {
+  const response = await googleFetch(accessToken, `https://firestore.googleapis.com/v1/${base}:commit`, {
     method: "POST",
-    headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
+    headers: { "content-type": "application/json" },
     body: JSON.stringify({ writes: [{
-      update: {
-        name: `${base}/${path}`,
-        fields: { createdAt: { timestampValue: new Date().toISOString() }, kind: { stringValue: "chat_message" } }
-      },
+      update: { name: `${base}/${path}`, fields: claimFields("chat_message") },
       currentDocument: { exists: false }
     }] })
-  });
+  }, "firestore");
   if (response.status === 409 || response.status === 400) return false;
   if (!response.ok) throw new Error("message_notification_claim_failed");
   return true;
 }
 
+// Age caps for token issuance: a ringing call may only be joined within
+// 120s of creation, an active call within 4h. Returns true when expired.
+export function isCallExpiredForToken(call, now = Date.now()) {
+  const createdAt = Date.parse(call?.createdAt || "");
+  if (!Number.isFinite(createdAt) || createdAt > now + 30_000) return true;
+  const cap = call.status === "active" ? MAX_ACTIVE_CALL_AGE_MS : MAX_CALL_AGE_MS;
+  return now - createdAt > cap;
+}
+
 async function issueLiveKitToken(callId, uid, googleToken, env) {
   if (!isSafeDocumentId(uid)) return json({ error: "invalid_user" }, 403);
-  const missingLiveKit = missingSecrets(env, ["LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "LIVEKIT_URL"]);
-  if (missingLiveKit.length) {
-    return json({ error: "livekit_not_configured", stage: "validate_configuration", missing: missingLiveKit }, 503);
-  }
-  if (!isValidLiveKitUrl(env.LIVEKIT_URL)) return json({ error: "livekit_url_invalid" }, 503);
   const call = await getDocument(googleToken, `calls/${callId}`);
   if (!call) return json({ error: "call_not_found" }, 404);
   if (!["ringing", "active"].includes(call.status) || !["audio", "video"].includes(call.mode) ||
@@ -207,6 +272,9 @@ async function issueLiveKitToken(callId, uid, googleToken, env) {
   }
   if (call.status === "ringing" && uid !== call.callerId) {
     return json({ error: "callee_must_accept_first" }, 409);
+  }
+  if (isCallExpiredForToken(call)) {
+    return json({ error: "call_expired" }, 410);
   }
   const chat = await getDocument(googleToken, `chats/${call.chatId}`);
   if (!chat || chat.type !== "direct" || !Array.isArray(chat.memberIds) ||
@@ -235,33 +303,42 @@ async function issueLiveKitToken(callId, uid, googleToken, env) {
       canPublish: true,
       canSubscribe: true,
       canPublishData: false,
+      canUpdateOwnMetadata: false,
       canPublishSources: allowedSources
     }
   };
   let token;
   try {
-    token = await signLiveKitJwt(claims, env.LIVEKIT_API_SECRET);
+    token = await signLiveKitJwt(claims, env.LIVEKIT_API_SECRET.trim());
   } catch (error) {
     error.stage = "livekit_jwt_signing";
     throw error;
   }
   return json({
     ok: true,
-    serverUrl: env.LIVEKIT_URL.trim(),
+    serverUrl: normalizeLiveKitUrl(env.LIVEKIT_URL),
     participantToken: token,
     expiresAt: new Date((now + 900) * 1000).toISOString()
   });
 }
 
+// Tolerate copy/paste whitespace and one trailing slash in the configured
+// LiveKit URL (a common dashboard paste artifact).
+export function normalizeLiveKitUrl(value) {
+  if (typeof value !== "string") return "";
+  const trimmed = value.trim();
+  return trimmed.endsWith("/") ? trimmed.slice(0, -1) : trimmed;
+}
+
 export function isValidLiveKitUrl(value) {
-  return typeof value === "string" && /^wss:\/\/[a-z0-9.-]+(?::[0-9]{1,5})?$/i.test(value.trim());
+  return /^wss:\/\/[a-z0-9.-]+(?::[0-9]{1,5})?$/i.test(normalizeLiveKitUrl(value));
 }
 
 async function claimLiveKitTokenRateLimit(accessToken, uid, callId) {
   const base = `projects/${PROJECT_ID}/databases/(default)/documents`;
   const path = `users/${uid}/serverRateLimits/livekit_${callId}`;
   const url = `https://firestore.googleapis.com/v1/${base}/${path}`;
-  const current = await fetch(url, { headers: { authorization: `Bearer ${accessToken}` } });
+  const current = await googleFetch(accessToken, url, {}, "firestore");
   let precondition;
   if (current.status === 404) {
     precondition = { exists: false };
@@ -274,19 +351,19 @@ async function claimLiveKitTokenRateLimit(accessToken, uid, callId) {
   } else {
     throw new Error("livekit_rate_limit_read_failed");
   }
-  const response = await fetch(`https://firestore.googleapis.com/v1/${base}:commit`, {
+  const response = await googleFetch(accessToken, `https://firestore.googleapis.com/v1/${base}:commit`, {
     method: "POST",
-    headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
+    headers: { "content-type": "application/json" },
     body: JSON.stringify({
       writes: [{
         update: {
           name: `${base}/${path}`,
-          fields: { createdAt: { timestampValue: new Date().toISOString() }, kind: { stringValue: "livekit_token" } }
+          fields: claimFields("livekit_token")
         },
         currentDocument: precondition
       }]
     })
-  });
+  }, "firestore");
   if (response.status === 409 || response.status === 400) return false;
   if (!response.ok) throw new Error("livekit_rate_limit_claim_failed");
   return true;
@@ -313,12 +390,43 @@ export function selectRecipientIds(memberIds, senderId) {
 }
 
 // The same device token can be stored more than once (reinstalls, account
-// switches); send to each unique token once.
+// switches); send to each unique token once, newest registrations first,
+// capped per recipient. Document IDs are retained so stale tokens reported
+// by FCM can be deleted from Firestore.
+export function selectFcmTokenDocs(tokenDocs) {
+  const byToken = new Map();
+  for (const doc of tokenDocs || []) {
+    if (!doc || doc.platform !== "android" || !isValidFcmToken(doc.token)) continue;
+    const updatedAt = Date.parse(doc.updatedAt || "");
+    const entry = {
+      id: typeof doc.__docId === "string" ? doc.__docId
+        : (typeof doc.id === "string" ? doc.id : null),
+      token: doc.token,
+      updatedAt: Number.isFinite(updatedAt) ? updatedAt : 0
+    };
+    const existing = byToken.get(doc.token);
+    if (!existing || entry.updatedAt > existing.updatedAt) byToken.set(doc.token, entry);
+  }
+  return [...byToken.values()]
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .slice(0, MAX_FCM_TOKENS);
+}
+
 export function selectFcmTokens(tokenDocs) {
-  const tokens = (tokenDocs || [])
-    .filter(doc => doc && doc.platform === "android" && isValidFcmToken(doc.token))
-    .map(doc => doc.token);
-  return [...new Set(tokens)].slice(0, MAX_FCM_TOKENS);
+  return selectFcmTokenDocs(tokenDocs).map(entry => entry.token);
+}
+
+// FCM HTTP v1 error statuses meaning the registration token is dead and its
+// Firestore document should be removed (ported from the legacy Cloud
+// Function's registration-token-not-registered / invalid-registration-token
+// handling).
+export function isStaleTokenError(errorStatus) {
+  return errorStatus === "UNREGISTERED" || errorStatus === "INVALID_ARGUMENT";
+}
+
+export function parseFcmErrorStatus(body) {
+  const status = body?.error?.status;
+  return typeof status === "string" ? status : null;
 }
 
 export function isSafeDocumentId(value) {
@@ -345,22 +453,48 @@ export function missingSecrets(env, names) {
 
 async function verifyFirebaseIdToken(idToken, apiKey) {
   if (idToken.length > 8192) throw Object.assign(new Error("bad_token"), { status: 401 });
-  const response = await fetch(`${FIREBASE_AUTH_LOOKUP}?key=${encodeURIComponent(apiKey)}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ idToken })
-  });
-  if (!response.ok) throw Object.assign(new Error("invalid_firebase_token"), { status: 401 });
+  const response = await fetchWithTimeout(
+    `${FIREBASE_AUTH_LOOKUP}?key=${encodeURIComponent(apiKey)}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ idToken })
+    });
+  if (!response.ok) {
+    logUpstreamStatus("identity", response.status);
+    throw Object.assign(new Error("invalid_firebase_token"), { status: 401 });
+  }
   const data = await response.json();
   const user = data.users?.[0];
   if (!user?.localId || user.disabled === true) throw Object.assign(new Error("invalid_firebase_user"), { status: 401 });
   return { localId: user.localId };
 }
 
-async function getGoogleAccessToken(env) {
-  if (cachedAccessToken && cachedAccessTokenExpiry > Date.now() + 60_000) return cachedAccessToken;
+// Tolerate a private key pasted with surrounding quotes (JSON-style) and/or
+// escaped newlines, both common when copying from the service-account JSON.
+export function normalizePrivateKey(value) {
+  let key = String(value || "").trim();
+  if (key.length >= 2 &&
+      ((key.startsWith('"') && key.endsWith('"')) ||
+       (key.startsWith("'") && key.endsWith("'")))) {
+    key = key.slice(1, -1).trim();
+  }
+  return key.replace(/\\n/g, "\n");
+}
+
+// Test hook: drop the cached OAuth token between mocked-fetch scenarios.
+export function clearGoogleAccessTokenCache() {
+  cachedAccessToken = null;
+  cachedAccessTokenExpiry = 0;
+  cachedEnv = null;
+}
+
+async function getGoogleAccessToken(env, { force = false } = {}) {
+  cachedEnv = env;
+  if (!force && cachedAccessToken && cachedAccessTokenExpiry > Date.now() + 60_000) {
+    return cachedAccessToken;
+  }
   const email = env.GOOGLE_SERVICE_ACCOUNT_EMAIL.trim();
-  const privateKeyPem = env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY.replace(/\\n/g, "\n");
+  const privateKeyPem = normalizePrivateKey(env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY);
   const keyBytes = pemToBytes(privateKeyPem);
   const key = await crypto.subtle.importKey(
     "pkcs8", keyBytes, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]
@@ -376,7 +510,7 @@ async function getGoogleAccessToken(env) {
   const unsigned = `${base64url(JSON.stringify({ alg: "RS256", typ: "JWT" }))}.${base64url(JSON.stringify(assertion))}`;
   const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(unsigned));
   const jwt = `${unsigned}.${base64urlBytes(new Uint8Array(signature))}`;
-  const response = await fetch(OAUTH_TOKEN_URL, {
+  const response = await fetchWithTimeout(OAUTH_TOKEN_URL, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
@@ -384,7 +518,10 @@ async function getGoogleAccessToken(env) {
       assertion: jwt
     })
   });
-  if (!response.ok) throw new Error("google_oauth_failed");
+  if (!response.ok) {
+    logUpstreamStatus("oauth", response.status);
+    throw new Error("google_oauth_failed");
+  }
   const data = await response.json();
   if (!data.access_token || !Number.isFinite(data.expires_in)) throw new Error("google_oauth_invalid_response");
   cachedAccessToken = data.access_token;
@@ -409,10 +546,45 @@ function base64urlBytes(bytes) {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
+// Every upstream fetch is time-bounded so a hung Google endpoint cannot
+// hold the Worker request open indefinitely.
+export function fetchWithTimeout(url, options = {}, timeoutMs = UPSTREAM_TIMEOUT_MS) {
+  return fetch(url, { ...options, signal: AbortSignal.timeout(timeoutMs) });
+}
+
+// Log upstream status codes only: never bodies, IDs, tokens, or secrets.
+function logUpstreamStatus(service, status) {
+  console.warn("upstream_status", JSON.stringify({ service, status }));
+}
+
+// Google-authenticated fetch with one cache-bust retry on 401: a cached
+// access token can be revoked/expire early, so drop it, mint a fresh one,
+// and replay the request exactly once. A 401 means the request was rejected
+// before being applied, so replaying writes/sends is safe.
+async function googleFetch(accessToken, url, options = {}, service = "google", timeoutMs) {
+  const attempt = (token) => fetchWithTimeout(url, {
+    ...options,
+    headers: { ...(options.headers || {}), authorization: `Bearer ${token}` }
+  }, timeoutMs);
+  const current = (cachedAccessToken && cachedAccessTokenExpiry > Date.now() + 60_000)
+    ? cachedAccessToken
+    : accessToken;
+  let response = await attempt(current);
+  if (response.status === 401 && cachedEnv) {
+    logUpstreamStatus(service, 401);
+    cachedAccessToken = null;
+    cachedAccessTokenExpiry = 0;
+    const fresh = await getGoogleAccessToken(cachedEnv, { force: true });
+    response = await attempt(fresh);
+  }
+  if (!response.ok && response.status !== 404) logUpstreamStatus(service, response.status);
+  return response;
+}
+
 async function getDocument(accessToken, path) {
-  const response = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/${path}`, {
-    headers: { authorization: `Bearer ${accessToken}` }
-  });
+  const response = await googleFetch(accessToken,
+    `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/${path}`,
+    {}, "firestore");
   if (response.status === 404) return null;
   if (!response.ok) throw new Error("firestore_read_failed");
   const doc = await response.json();
@@ -420,12 +592,29 @@ async function getDocument(accessToken, path) {
 }
 
 async function listDocuments(accessToken, path) {
-  const response = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/${path}?pageSize=100`, {
-    headers: { authorization: `Bearer ${accessToken}` }
-  });
+  const response = await googleFetch(accessToken,
+    `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/${path}?pageSize=100`,
+    {}, "firestore");
   if (!response.ok) throw new Error("firestore_list_failed");
   const data = await response.json();
-  return (data.documents || []).map(doc => decodeFields(doc.fields || {}));
+  return (data.documents || []).map(doc => ({
+    ...decodeFields(doc.fields || {}),
+    // Retain the document ID (last path segment) for stale-token cleanup.
+    __docId: typeof doc.name === "string" ? doc.name.split("/").pop() : null
+  }));
+}
+
+// Best-effort delete used to release claims after total delivery failure and
+// to remove stale FCM token documents. Returns whether it succeeded.
+async function deleteDocument(accessToken, path) {
+  try {
+    const response = await googleFetch(accessToken,
+      `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/${path}`,
+      { method: "DELETE" }, "firestore");
+    return response.ok || response.status === 404;
+  } catch {
+    return false;
+  }
 }
 
 function decodeFields(fields) {
@@ -453,9 +642,7 @@ async function claimOnce(accessToken, callId, callerId) {
   const base = `projects/${PROJECT_ID}/databases/(default)/documents`;
   const ratePath = `users/${callerId}/serverRateLimits/incomingCall`;
   const rateUrl = `https://firestore.googleapis.com/v1/${base}/${ratePath}`;
-  const rateResponse = await fetch(rateUrl, {
-    headers: { authorization: `Bearer ${accessToken}` }
-  });
+  const rateResponse = await googleFetch(accessToken, rateUrl, {}, "firestore");
   let ratePrecondition;
   if (rateResponse.status === 404) {
     ratePrecondition = { exists: false };
@@ -474,38 +661,77 @@ async function claimOnce(accessToken, callId, callerId) {
     {
       update: {
         name: `${base}/calls/${callId}/serverNotifications/fcm`,
-        fields: { createdAt: { timestampValue: timestamp }, kind: { stringValue: "incoming_call" } }
+        fields: claimFields("incoming_call", Date.parse(timestamp))
       },
       currentDocument: { exists: false }
     },
     {
       update: {
         name: `${base}/${ratePath}`,
-        fields: { createdAt: { timestampValue: timestamp }, kind: { stringValue: "incoming_call" } }
+        fields: claimFields("incoming_call", Date.parse(timestamp))
       },
       currentDocument: ratePrecondition
     }
   ];
-  const response = await fetch(`https://firestore.googleapis.com/v1/${base}:commit`, {
+  const response = await googleFetch(accessToken, `https://firestore.googleapis.com/v1/${base}:commit`, {
     method: "POST",
-    headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
+    headers: { "content-type": "application/json" },
     body: JSON.stringify({ writes })
-  });
+  }, "firestore");
   if (response.status === 409 || response.status === 400) return false;
   if (!response.ok) throw new Error("firestore_claim_failed");
   return true;
 }
-async function sendFcm(accessToken, token, data) {
-  const response = await fetch(`https://fcm.googleapis.com/v1/projects/${PROJECT_ID}/messages:send`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
-    body: JSON.stringify({
-      message: {
-        token,
-        data,
-        android: { priority: "high", ttl: "45s" }
-      }
-    })
-  });
-  return response.ok;
+export function buildAndroidConfig({ ttl = "45s", collapseKey = null } = {}) {
+  const android = { priority: "high", ttl };
+  if (collapseKey) android.collapse_key = collapseKey;
+  return android;
+}
+
+// Returns { ok, status, errorStatus }; errorStatus is the FCM v1 error
+// status string (e.g. UNREGISTERED) when the send failed.
+export async function sendFcm(accessToken, token, data, androidOptions = {}, timeoutMs) {
+  const response = await googleFetch(accessToken,
+    `https://fcm.googleapis.com/v1/projects/${PROJECT_ID}/messages:send`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        message: { token, data, android: buildAndroidConfig(androidOptions) }
+      })
+    }, "fcm", timeoutMs);
+  if (response.ok) return { ok: true, status: response.status, errorStatus: null };
+  let errorStatus = null;
+  try {
+    errorStatus = parseFcmErrorStatus(await response.json());
+  } catch {
+    errorStatus = null;
+  }
+  return { ok: false, status: response.status, errorStatus };
+}
+
+// Send to one recipient's token documents in parallel. Stale tokens
+// (UNREGISTERED / INVALID_ARGUMENT) have their Firestore documents deleted
+// so future sends skip them. Returns per-recipient { sent, failed }.
+async function sendToRecipient(accessToken, recipientId, tokenDocs, data, androidOptions, deadline) {
+  const results = await Promise.all(tokenDocs.map(async (entry) => {
+    let timeoutMs = UPSTREAM_TIMEOUT_MS;
+    if (deadline) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) return false;
+      timeoutMs = Math.min(UPSTREAM_TIMEOUT_MS, remaining);
+    }
+    let result;
+    try {
+      result = await sendFcm(accessToken, entry.token, data, androidOptions, timeoutMs);
+    } catch {
+      return false;
+    }
+    if (!result.ok && isStaleTokenError(result.errorStatus) &&
+        entry.id && isSafeDocumentId(entry.id) && isSafeDocumentId(recipientId)) {
+      await deleteDocument(accessToken, `users/${recipientId}/fcmTokens/${entry.id}`);
+    }
+    return result.ok;
+  }));
+  const sent = results.filter(Boolean).length;
+  return { sent, failed: results.length - sent };
 }

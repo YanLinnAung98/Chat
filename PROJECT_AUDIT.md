@@ -1,6 +1,6 @@
 # Family Chat — Engineering Audit
 
-Last reviewed: 2026-12-20 (v0.2.0 upgrade batch in source; deployment and device verification still outstanding). This is a source/CI audit only. Production Firebase state, deployed Cloudflare Worker state, and physical Android device behavior cannot be inspected from repository source alone.
+Last reviewed: 2026-12-20 (**v0.3.0 professional audit round in progress** — Android, Firestore/Storage rules, Cloudflare Worker, web companion, and docs/build-config audited in parallel batches; deployment and device verification still outstanding). This is a source/CI audit only. Production Firebase state, deployed Cloudflare Worker state, and physical Android device behavior cannot be inspected from repository source alone.
 
 ## Executive assessment
 
@@ -26,6 +26,8 @@ Excluded:
 - PR #8 merged: preserve last rendered messages, delivery-receipt state, typing and user-directory state during transient listener errors.
 - PR #9 merged: do not end a shared call when a local LiveKit connection exception occurs; surface a local error and preserve the other participant's call state; propagate coroutine cancellation correctly.
 - PR #10 merged: show LiveKit Connected only after room.connect() succeeds, not merely after creating a Room object.
+- v0.3.0 batch (2026-12-20, in progress): versionName 0.3.0 / versionCode 4. Web companion: voice/video call buttons disabled with a Burmese+English "use the phone app" note, dead WebRTC offer/answer/ICE code and Accept/Decline overlay removed — a fresh ringing call (status `ringing`, age <120s, limit 5) now only shows an "Incoming call — answer on your phone" banner, so web can never kill an Android LiveKit call; chat/user IDs escaped in `innerHTML` renderers; message history limited to latest 100; group bubbles show sender name; composer draft cleared on chat switch; unused `updatePassword` import removed; users-listener errors shown visibly; registration checks username availability before creating the Auth account (where rules allow) and best-effort deletes the Auth account if the profile claim then fails, avoiding orphans. Build: release buildType minifies + shrinks resources with `app/proguard-rules.pro` conservative keeps (LiveKit/WebRTC, Firebase, Compose, Coil); optional release signing from `FAMILY_CHAT_KEYSTORE_*` env vars / `familyChat.*` Gradle properties, unsigned otherwise, debug/CI unaffected; Gradle wrapper added (8.9, matching CI — properties plus a genuine wrapper jar copied from a local Gradle 8.9 project; `gradlew` scripts not added in this batch). Docs: `FAMILY_SETUP.md` rewritten as the single production checklist (Cloudflare Secrets vs Variables, rules/indexes/storage publish, GitHub secret/variable, legacy functions must not deploy, two-phone verification matrix); `fcm-worker/README.md` corrected to three actions incl. `message-notification` and `FIREBASE_WEB_API_KEY` in `wrangler.toml`; `functions/README.md` carries a DO NOT DEPLOY warning. Android/rules/Worker changes in this round are tracked in their own batches and are not claimed here.
+- v0.2.1 (2026-12-20): Worker missing-configuration name reported on-screen; `FIREBASE_WEB_API_KEY` moved into `fcm-worker/wrangler.toml` `[vars]` after dashboard Variables were wiped by Git auto-deploy.
 - v0.2.0 batch (2026-12-20): notification deep-link, sign-out FCM token clearing + recipient check in the messaging service, scrollable Settings/Profile, chat/sender names, timestamps, unread badges, BackHandler, saveable draft, message pagination (latest 100 + load older), chunked markDelivered, ringing-only incoming-call listener, firestore.rules hardening (unique string memberIds, lastMessage/replyToText limits) with emulator tests, Worker recipient safe-ID validation + token dedupe, dead WebRTC ICE code and unused dependencies removed, adaptive app icon. Not yet production-deployed or device-verified.
 - Main commit b8809989ca1a6300853144919c9c2452ff8651a0 built successfully in Android CI run #195.
 - CI run #195 passed Worker source validation and unit tests, Firebase Functions source validation, Firestore Emulator rules tests, Android debug APK assembly and artifact upload.
@@ -48,7 +50,7 @@ Test on two physical Android devices:
 A passing build is not proof of runtime behavior.
 
 ### P1 — Voice/video call connectivity
-Android call source uses LiveKit media rooms. The web companion contains a separate WebRTC/Firestore signaling implementation; these are not a shared media protocol and cross-platform Android↔web calls are not established. Android↔Android calls still need physical-device verification. TURN/relay fallback and network handoff are unverified. PR #9 and #10 address local call-screen state handling, not end-to-end connectivity.
+Android call source uses LiveKit media rooms. As of v0.3.0 web calls are **disabled** (buttons disabled, WebRTC code removed, incoming-call banner only), so Android↔web calls are intentionally not supported and web can no longer accept/decline — and thereby kill — an Android call. Android↔Android calls still need physical-device verification. TURN/relay fallback and network handoff are unverified. PR #9 and #10 address local call-screen state handling, not end-to-end connectivity.
 
 ### P1 — Notification delivery and duplication
 The updated Cloudflare Worker message-notification action must be deployed before message push works. Confirm Android FCM tokens are present for both devices. Check deployed Firebase Functions for a legacy incoming-call trigger so Cloudflare Worker and Functions do not send duplicate call notifications. Notification-channel settings can also be overridden by Android OS settings.
@@ -67,7 +69,19 @@ Firestore Emulator tests pass in CI, but production rules must be published sepa
 - Group creation UX and larger-history pagination need further validation.
 
 ### P1 — Release engineering
-CI produces a debug APK only. The latest debug APK is not a signed production release. Signed release APK/AAB, versioning, crash reporting, Android UI/device tests, recovery documentation and final privacy review remain open.
+CI produces a debug APK only; it is not a signed production release. As of v0.3.0 the release buildType minifies/shrinks resources with conservative ProGuard keeps and signs only when `FAMILY_CHAT_KEYSTORE_*` env vars / `familyChat.*` Gradle properties point at a real keystore (unsigned otherwise; debug/CI unaffected). Still open: Yan creating/safeguarding the release keystore, device-testing a minified release APK (calls, sign-in, chat, upload) before distribution, crash reporting, Android UI/device tests, recovery documentation and final privacy review. The Gradle wrapper (8.9) is now in the repo; CI still installs Gradle 8.9 itself and runs `assembleDebug`.
+
+### P2 — Dependency versions (not upgraded in v0.3.0 batch)
+Deliberately unchanged in this batch to limit risk; upgrade as a separate tested change: AGP 8.7.3, Kotlin 2.0.21, google-services plugin 4.4.2, Compose BOM 2024.12.01, activity-compose 1.10.0, lifecycle 2.8.7, Firebase BOM 33.7.0, Coil 2.7.0, LiveKit Android 2.32.0, coroutines 1.9.0, compile/target SDK 35, min SDK 24. The `jitpack.io` repository in `settings.gradle.kts` is required (LiveKit transitive dependencies) and must be kept.
+
+### P1 — Legacy admin-panel risk
+`admin-panel/index.html` remains in this public repository. It is out of scope and not part of the GitHub Pages deployment (which publishes only `web/`), but its mere presence invites accidental deployment or use, and any credentials/endpoints it references must be treated as public. Do not deploy, link, or expand it. Deleting `admin-panel/` (and legacy `functions/`) awaits Yan's decision; `functions/README.md` now warns DO NOT DEPLOY (duplicate notifications + paid Blaze plan).
+
+### Known remaining decisions
+- **Invite gate**: registration is still open to anyone with the app; whether to require an invitation/family gate is Yan's decision.
+- **Release keystore**: Yan to create and safeguard it; signing config is ready but no keystore exists in the repo (and none must be committed).
+- **Web calls**: disabled in v0.3.0 (banner only). Re-enabling would require a real LiveKit web client, not the removed WebRTC path.
+- **Legacy deletion**: `functions/` and `admin-panel/` deletion awaits Yan's decision.
 
 ## Release gates
 
@@ -83,7 +97,9 @@ CI produces a debug APK only. The latest debug APK is not a signed production re
 - [ ] Two-device voice/video call acceptance, including background and network changes.
 - [ ] Confirm only one incoming-call notification trigger is deployed.
 - [ ] Implement presence, attachments and full localization.
-- [ ] Configure signed release APK/AAB, crash reporting and recovery.
+- [ ] Yan creates/safeguards release keystore; build + device-test signed minified release APK/AAB; crash reporting and recovery.
+- [ ] Decide invite gate for registration.
+- [ ] Decide deletion of legacy `functions/` and `admin-panel/` (do not deploy either meanwhile).
 - [ ] Complete privacy/security review.
 
 ## Important exclusions

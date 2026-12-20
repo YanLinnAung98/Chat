@@ -2,6 +2,8 @@
 
 Native Android messaging app built with Kotlin, Jetpack Compose, Firebase Authentication, Cloud Firestore, Firebase Storage and LiveKit.
 
+Current version: **0.3.0** (versionCode 4). Production setup checklist: see `FAMILY_SETUP.md`.
+
 ## Product decisions
 
 - Open username/password registration; users can create accounts and use the app immediately.
@@ -36,13 +38,14 @@ Native Android messaging app built with Kotlin, Jetpack Compose, Firebase Authen
 - Incoming-call and new-message FCM notification channels with configurable sound/vibration; local sent-message sound controls.
 - Authenticated Cloudflare Worker message-push delivery after a message is written.
 - Firestore and Storage rules.
+- v0.3.0: professional audit round in progress (Android, rules, Worker, web, docs/build). Web voice/video calls disabled — web shows an "answer on your phone" banner for incoming Android LiveKit calls and never an Accept button; release build minifies/shrinks with optional env-configured signing (unsigned by default). See `PROJECT_AUDIT.md`.
 - v0.2.0: notification tap opens the chat (deep link), sign-out clears the device FCM token, scrollable Settings/Profile, chat/sender names, message timestamps, unread badges, Back returns to the chat list, draft survives rotation, message history pages in (latest 100, load older), app icon. Source only — production rules/Worker deployment and two-device verification are still required.
 
 ## Known limitations and release gates
 
 - Source implementation is not proof of live behavior. Registration, chat, profile upload, rules and calls still require physical-device/Firebase verification.
 - This project is not production-ready.
-- The current Android workflow creates a **debug APK**, not a signed release APK.
+- The current Android workflow creates a **debug APK**, not a signed release APK. Release builds minify/shrink resources and sign only when `FAMILY_CHAT_KEYSTORE_*` environment variables (or `familyChat.*` Gradle properties) are provided; otherwise the release build is unsigned. The release keystore is Yan's to create and safeguard — never commit it.
 - CI build success proves compilation and packaging only.
 - Firestore Emulator tests run in CI for call participant access/state transitions and private message membership; the latest PR test run passed. Production rules still need to be published manually.
 - Chat photo/file attachments are not implemented. Profile-photo upload is separate.
@@ -55,7 +58,8 @@ Native Android messaging app built with Kotlin, Jetpack Compose, Firebase Authen
 - Username aliases are not real mailboxes, so standard email verification/password-reset emails cannot reach users. Account recovery needs a separate trusted design.
 - LiveKit call connectivity has not yet passed two-physical-device acceptance tests. TURN relay fallback and network changes must be tested.
 - Firebase Functions source still contains an incoming-call notification trigger. If that legacy function is deployed alongside the Cloudflare Worker, duplicate incoming-call notifications may occur; verify deployed Functions before enabling both paths.
-- Legacy admin-panel files remain in the repository but are not part of the current product scope or GitHub Pages deployment.
+- Legacy admin-panel files remain in the repository but are not part of the current product scope or GitHub Pages deployment. Do not deploy or use them; deletion awaits a decision (see `PROJECT_AUDIT.md`).
+- Web companion calls are disabled by design (Android calls use LiveKit; the old web WebRTC path was removed). Web text chat loads the latest 100 messages per chat.
 
 ## Validation
 

@@ -10,6 +10,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 
@@ -44,10 +45,22 @@ data class FamilyChatUser(
     val status: String = ""
 )
 
+/** Loading / ready / failed wrapper so screens can tell "still loading"
+ *  apart from "genuinely empty" and from a listener failure. */
+sealed interface LoadResult<out T> {
+    object Loading : LoadResult<Nothing>
+    data class Ready<T>(val value: T) : LoadResult<T>
+    data class Failed(val message: String) : LoadResult<Nothing>
+}
+
 class FirebaseChatRepository(
     private val db: FirebaseFirestore = FirebaseFirestore.getInstance()
 ) {
-    fun observeConversations(uid: String): Flow<List<FamilyChatConversation>> = callbackFlow {
+    fun observeConversations(uid: String): Flow<List<FamilyChatConversation>> =
+        observeConversationsResult(uid).mapNotNull { (it as? LoadResult.Ready)?.value }
+
+    fun observeConversationsResult(uid: String): Flow<LoadResult<List<FamilyChatConversation>>> = callbackFlow {
+        trySend(LoadResult.Loading)
         var chats: List<FamilyChatConversation> = emptyList()
         var hidden: Set<String> = emptySet()
         var chatsLoaded = false
@@ -75,14 +88,18 @@ class FirebaseChatRepository(
                     ).firstOrNull()
                 }
                 .sortedByDescending { it.lastMessageAtMillis }
-            trySend(visible)
+            trySend(LoadResult.Ready(visible))
         }
         val chatsListener = db.collection("chats")
             .whereArrayContains("memberIds", uid)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    // Keep the last known list during transient listener failures.
+                    // Keep the last known list during transient listener failures;
+                    // only surface an error when nothing has loaded yet.
                     Log.e("FamilyChat", "Conversation listener failed", error)
+                    if (!chatsLoaded || !hiddenLoaded) {
+                        trySend(LoadResult.Failed("Chat စာရင်းကို ဖွင့်၍မရပါ။ အင်တာနက်ချိတ်ဆက်မှုကို စစ်ဆေးပါ။"))
+                    }
                     return@addSnapshotListener
                 }
                 if (snapshot == null) return@addSnapshotListener
@@ -95,6 +112,9 @@ class FirebaseChatRepository(
                 if (error != null) {
                     // Do not replace the last known hidden set on a transient error.
                     Log.e("FamilyChat", "Hidden chat listener failed", error)
+                    if (!chatsLoaded || !hiddenLoaded) {
+                        trySend(LoadResult.Failed("Chat စာရင်းကို ဖွင့်၍မရပါ။ အင်တာနက်ချိတ်ဆက်မှုကို စစ်ဆေးပါ။"))
+                    }
                     return@addSnapshotListener
                 }
                 if (snapshot == null) return@addSnapshotListener
@@ -109,18 +129,28 @@ class FirebaseChatRepository(
      * Latest [limit] messages, oldest first. The chat screen raises the limit
      * to page in older history instead of loading the whole conversation.
      */
-    fun observeMessages(chatId: String, limit: Long = 100): Flow<List<FamilyChatMessage>> = callbackFlow {
+    fun observeMessages(chatId: String, limit: Long = 100): Flow<List<FamilyChatMessage>> =
+        observeMessagesResult(chatId, limit).mapNotNull { (it as? LoadResult.Ready)?.value }
+
+    fun observeMessagesResult(chatId: String, limit: Long = 100): Flow<LoadResult<List<FamilyChatMessage>>> = callbackFlow {
+        trySend(LoadResult.Loading)
+        var emitted = false
         val registration = db.collection("chats").document(chatId)
             .collection("messages").orderBy("createdAt", Query.Direction.DESCENDING)
             .limit(limit)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    // Keep the last rendered messages during transient network/rules errors.
+                    // Keep the last rendered messages during transient network/rules errors;
+                    // only surface an error when nothing has loaded yet.
                     Log.e("FamilyChat", "Message listener failed", error)
+                    if (!emitted) {
+                        trySend(LoadResult.Failed("Message များကို ဖွင့်၍မရပါ။ အင်တာနက်ချိတ်ဆက်မှုကို စစ်ဆေးပါ။"))
+                    }
                     return@addSnapshotListener
                 }
                 if (snapshot == null) return@addSnapshotListener
-                trySend(snapshot.documents.mapNotNull { it.toMessage() }.reversed())
+                emitted = true
+                trySend(LoadResult.Ready(snapshot.documents.mapNotNull { it.toMessage() }.reversed()))
             }
         awaitClose { registration.remove() }
     }
@@ -175,16 +205,25 @@ class FirebaseChatRepository(
         }
     }
 
-    fun observeUsers(): Flow<List<FamilyChatUser>> = callbackFlow {
+    fun observeUsers(): Flow<List<FamilyChatUser>> =
+        observeUsersResult().mapNotNull { (it as? LoadResult.Ready)?.value }
+
+    fun observeUsersResult(): Flow<LoadResult<List<FamilyChatUser>>> = callbackFlow {
+        trySend(LoadResult.Loading)
+        var emitted = false
         val registration = db.collection("users")
             .orderBy("displayName", Query.Direction.ASCENDING)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     Log.e("FamilyChat", "User listener failed", error)
+                    if (!emitted) {
+                        trySend(LoadResult.Failed("မိသားစုဝင်စာရင်းကို ဖွင့်၍မရပါ။ အင်တာနက်ချိတ်ဆက်မှုကို စစ်ဆေးပါ။"))
+                    }
                     return@addSnapshotListener
                 }
                 if (snapshot == null) return@addSnapshotListener
-                trySend(snapshot.documents.mapNotNull { doc ->
+                emitted = true
+                trySend(LoadResult.Ready(snapshot.documents.mapNotNull { doc ->
                     val username = doc.getString("username") ?: return@mapNotNull null
                     FamilyChatUser(
                         uid = doc.id,
@@ -194,7 +233,7 @@ class FirebaseChatRepository(
                         bio = doc.getString("bio") ?: "",
                         status = doc.getString("status") ?: ""
                     )
-                })
+                }))
             }
         awaitClose { registration.remove() }
     }

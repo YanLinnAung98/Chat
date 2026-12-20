@@ -12,6 +12,7 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  writeBatch,
   Timestamp
 } from "firebase/firestore";
 
@@ -243,6 +244,12 @@ test("chat creation rejects malformed lastMessage fields", async () => {
 
 test("message creation limits reply preview size", async () => {
   await seedBase();
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "chats/direct-1/messages/message-1"), {
+      senderId: "caller", text: "Original", type: "text",
+      createdAt: Timestamp.now(), deliveredTo: ["caller"], seenBy: ["caller"]
+    });
+  });
   const db = dbFor("callee");
   const base = {
     senderId: "callee",
@@ -259,4 +266,169 @@ test("message creation limits reply preview size", async () => {
   await assertFails(setDoc(doc(db, "chats/direct-1/messages/reply-too-long"), {
     ...base, replyToText: "x".repeat(501)
   }));
+});
+
+test("chat creation rejects chat IDs outside the safe charset", async () => {
+  await seedBase();
+  const db = dbFor("caller");
+  await assertFails(setDoc(doc(db, "chats/bad.id"), chatPayload()));
+  await assertFails(setDoc(doc(db, "chats/bad id"), chatPayload()));
+  await assertFails(setDoc(doc(db, `chats/${"a".repeat(129)}`), chatPayload()));
+  await assertSucceeds(setDoc(doc(db, "chats/direct_caller_callee-1"), chatPayload()));
+});
+
+test("chat creation rejects a spoofed lastMessage preview", async () => {
+  await seedBase();
+  const db = dbFor("caller");
+  await assertFails(setDoc(doc(db, "chats/spoofed-preview"), chatPayload({
+    lastMessage: "You owe me money", lastMessageSenderId: "caller"
+  })));
+  await assertFails(setDoc(doc(db, "chats/spoofed-sender"), chatPayload({
+    lastMessageSenderId: "callee"
+  })));
+});
+
+test("chat update requires lastMessageAt to be the server time", async () => {
+  await seedBase();
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "chats/preview-1"), {
+      memberIds: ["caller", "callee"], createdBy: "caller",
+      createdAt: Timestamp.now(), type: "direct",
+      lastMessage: "", lastMessageAt: Timestamp.now(), lastMessageSenderId: ""
+    });
+  });
+  const db = dbFor("caller");
+  await assertFails(updateDoc(doc(db, "chats/preview-1"), {
+    lastMessage: "from the future",
+    lastMessageAt: Timestamp.fromMillis(Date.now() + 60_000),
+    lastMessageSenderId: "caller"
+  }));
+  await assertFails(updateDoc(doc(db, "chats/preview-1"), {
+    lastMessage: "from the past",
+    lastMessageAt: Timestamp.fromMillis(Date.now() - 60_000),
+    lastMessageSenderId: "caller"
+  }));
+  await assertSucceeds(updateDoc(doc(db, "chats/preview-1"), {
+    lastMessage: "now",
+    lastMessageAt: serverTimestamp(),
+    lastMessageSenderId: "caller"
+  }));
+});
+
+test("reply must reference an existing message in the same chat", async () => {
+  await seedBase();
+  const db = dbFor("callee");
+  const base = {
+    senderId: "callee", text: "Reply", type: "text",
+    createdAt: serverTimestamp(), deliveredTo: ["callee"], seenBy: ["callee"]
+  };
+  await assertFails(setDoc(doc(db, "chats/direct-1/messages/reply-ghost"), {
+    ...base, replyToMessageId: "no-such-message", replyToText: "ghost"
+  }));
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "chats/direct-1/messages/real-1"), {
+      senderId: "caller", text: "Original", type: "text",
+      createdAt: Timestamp.now(), deliveredTo: ["caller"], seenBy: ["caller"]
+    });
+  });
+  await assertSucceeds(setDoc(doc(db, "chats/direct-1/messages/reply-real"), {
+    ...base, replyToMessageId: "real-1", replyToText: "Original"
+  }));
+});
+
+test("profile photoUrl must be empty or this project's Storage URL", async () => {
+  await seedBase();
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "users/caller"), {
+      uid: "caller", username: "caller", displayName: "Caller",
+      createdAt: Timestamp.now(), updatedAt: Timestamp.now()
+    });
+  });
+  const db = dbFor("caller");
+  const update = (photoUrl) => updateDoc(doc(db, "users/caller"), {
+    displayName: "Caller", photoUrl, updatedAt: serverTimestamp()
+  });
+  await assertFails(update("https://evil.example.com/tracker.jpg"));
+  await assertFails(update(
+    "https://firebasestorage.googleapis.com/v0/b/other-project.firebasestorage.app/o/users%2Fcaller%2Fprofile.jpg?alt=media&token=x"));
+  await assertFails(update(
+    "https://firebasestorage.googleapis.com/v0/b/chat-a447e.firebasestorage.app/o/users%2Fcallee%2Fprofile.jpg?alt=media&token=x"));
+  await assertSucceeds(update(""));
+  await assertSucceeds(update(
+    "https://firebasestorage.googleapis.com/v0/b/chat-a447e.firebasestorage.app/o/users%2Fcaller%2Fprofile.jpg?alt=media&token=abc"));
+});
+
+test("profile update requires updatedAt to be the server time", async () => {
+  await seedBase();
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "users/caller"), {
+      uid: "caller", username: "caller", displayName: "Caller",
+      createdAt: Timestamp.now(), updatedAt: Timestamp.now()
+    });
+  });
+  const db = dbFor("caller");
+  await assertFails(updateDoc(doc(db, "users/caller"), {
+    displayName: "Caller",
+    updatedAt: Timestamp.fromMillis(Date.now() - 60_000)
+  }));
+});
+
+test("callee cannot accept a call more than 120s after creation", async () => {
+  await seedBase();
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "calls/stale-call"), {
+      chatId: "direct-1", callerId: "caller", calleeId: "callee",
+      mode: "audio", status: "ringing",
+      createdAt: Timestamp.fromMillis(Date.now() - 121_000),
+      updatedAt: Timestamp.fromMillis(Date.now() - 121_000)
+    });
+  });
+  await assertFails(updateDoc(doc(dbFor("callee"), "calls/stale-call"), {
+    status: "active", updatedAt: serverTimestamp()
+  }));
+  // Rejecting / ending a stale ringing call is still allowed.
+  await assertSucceeds(updateDoc(doc(dbFor("callee"), "calls/stale-call"), {
+    status: "rejected", endedBy: "callee", updatedAt: serverTimestamp()
+  }));
+});
+
+test("deliveredTo and seenBy are capped at 10 entries", async () => {
+  await seedBase();
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "chats/direct-1/messages/cap-1"), {
+      senderId: "caller", text: "Hi", type: "text",
+      createdAt: Timestamp.now(),
+      deliveredTo: ["caller", ...Array.from({ length: 9 }, (_, i) => `u${i}`)],
+      seenBy: ["caller"]
+    });
+  });
+  const db = dbFor("callee");
+  await assertFails(updateDoc(doc(db, "chats/direct-1/messages/cap-1"), {
+    deliveredTo: ["caller", ...Array.from({ length: 9 }, (_, i) => `u${i}`), "callee"]
+  }));
+  await assertSucceeds(updateDoc(doc(db, "chats/direct-1/messages/cap-1"), {
+    seenBy: ["caller", "callee"]
+  }));
+});
+
+test("registration requires server timestamps on users and usernames", async () => {
+  const db = dbFor("newuser");
+  const stale = Timestamp.fromMillis(Date.now() - 60_000);
+  const badBatch = writeBatch(db);
+  badBatch.set(doc(db, "users/newuser"), {
+    uid: "newuser", username: "newuser", displayName: "New",
+    createdAt: stale, updatedAt: stale
+  });
+  badBatch.set(doc(db, "usernames/newuser"), { uid: "newuser", createdAt: stale });
+  await assertFails(badBatch.commit());
+
+  const goodBatch = writeBatch(db);
+  goodBatch.set(doc(db, "users/newuser"), {
+    uid: "newuser", username: "newuser", displayName: "New",
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp()
+  });
+  goodBatch.set(doc(db, "usernames/newuser"), {
+    uid: "newuser", createdAt: serverTimestamp()
+  });
+  await assertSucceeds(goodBatch.commit());
 });

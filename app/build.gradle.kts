@@ -16,9 +16,54 @@ android {
         applicationId = "com.yan.familychat"
         minSdk = 24
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.1"
+        versionCode = 4
+        versionName = "0.3.0"
         buildConfigField("String", "FCM_WORKER_URL", "\"$escapedFcmWorkerUrl\"")
+    }
+
+    // Optional release signing. Set ALL of these (environment variables or
+    // Gradle properties) to sign release builds; if any is missing the
+    // release build stays unsigned and debug/CI builds are unaffected.
+    // Never commit a keystore or passwords to this public repository.
+    //   FAMILY_CHAT_KEYSTORE_PATH      / familyChat.keystorePath
+    //   FAMILY_CHAT_KEYSTORE_PASSWORD  / familyChat.keystorePassword
+    //   FAMILY_CHAT_KEY_ALIAS          / familyChat.keyAlias
+    //   FAMILY_CHAT_KEY_PASSWORD       / familyChat.keyPassword
+    val releaseSigningValue = { envName: String, propertyName: String ->
+        System.getenv(envName)?.takeIf { it.isNotBlank() }
+            ?: (project.findProperty(propertyName) as String?)?.takeIf { it.isNotBlank() }
+    }
+
+    val releaseKeystorePath = releaseSigningValue("FAMILY_CHAT_KEYSTORE_PATH", "familyChat.keystorePath")
+    val releaseKeystorePassword = releaseSigningValue("FAMILY_CHAT_KEYSTORE_PASSWORD", "familyChat.keystorePassword")
+    val releaseKeyAlias = releaseSigningValue("FAMILY_CHAT_KEY_ALIAS", "familyChat.keyAlias")
+    val releaseKeyPassword = releaseSigningValue("FAMILY_CHAT_KEY_PASSWORD", "familyChat.keyPassword")
+    val hasReleaseSigning = releaseKeystorePath != null && releaseKeystorePassword != null &&
+        releaseKeyAlias != null && releaseKeyPassword != null && file(releaseKeystorePath).exists()
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
     }
 
     compileOptions {

@@ -1,8 +1,10 @@
 # Family Chat Cloudflare Worker
 
-One Cloudflare Worker provides two authenticated endpoints for Family Chat:
+One Cloudflare Worker provides three authenticated actions for Family Chat
+(all `POST /` with a Firebase ID token):
 
-- Default action: sends data-only FCM incoming-call notifications.
+- Default action (`incoming-call`): sends data-only FCM incoming-call notifications.
+- `action: "message-notification"`: sends data-only FCM new-message notifications.
 - `action: "livekit-token"`: issues short-lived LiveKit Cloud participant tokens.
 
 Firebase Cloud Functions are not used. Firestore Rules still need to be published separately.
@@ -22,13 +24,19 @@ Firebase Cloud Functions are not used. Firestore Rules still need to be publishe
 
 1. Open Cloudflare Dashboard → Workers & Pages → Create Worker.
 2. Name it `family-chat-fcm` and deploy `src/index.js` from this folder (or connect the GitHub repository with root directory `fcm-worker`).
-3. Worker → Settings → Variables and Secrets: add the following encrypted Secrets:
+3. Worker → Settings → Variables and Secrets: add the following as encrypted
+   **Secrets** (not Variables — plain dashboard Variables are wiped by the Git
+   auto-deploy; Secrets survive it):
    - `GOOGLE_SERVICE_ACCOUNT_EMAIL`: dedicated service-account email.
    - `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY`: private key PEM.
    - `LIVEKIT_API_KEY`: LiveKit Cloud project API key.
    - `LIVEKIT_API_SECRET`: LiveKit Cloud project API secret.
    - `LIVEKIT_URL`: LiveKit Cloud WebSocket URL, for example `wss://your-project.livekit.cloud`.
-4. Add `FIREBASE_WEB_API_KEY` as a Worker variable. This is the Firebase Web API key, not a service-account key.
+4. Do **not** add `FIREBASE_WEB_API_KEY` in the dashboard: it already lives in
+   `wrangler.toml` under `[vars]` so Git deploys keep it (a dashboard Variable
+   would be wiped). It is the Firebase Web API key, not a service-account key.
+   Conversely, never put the service-account or LiveKit secrets above into
+   `wrangler.toml` — they belong only in Cloudflare Secrets.
 5. Grant the dedicated Google service account only the permissions needed for FCM HTTP v1 and Firestore document reads/writes. Enable Firebase Cloud Messaging API (V1).
 6. Create a LiveKit Cloud project on the Build plan. Copy its API key, API secret and WebSocket URL into the Worker settings above.
 7. Deploy the Worker and copy its HTTPS URL.
@@ -49,6 +57,21 @@ Content-Type: application/json
 ```
 
 Worker reads the call and derives recipient, mode, caller name and FCM tokens from Firestore. SDP and ICE are never sent through FCM.
+
+## Message-notification endpoint
+
+`POST /` with the same Firebase ID token:
+
+```http
+Authorization: Bearer <Firebase ID token>
+Content-Type: application/json
+
+{"action":"message-notification","chatId":"<Firestore chat ID>","messageId":"<Firestore message ID>"}
+```
+
+The Worker verifies the sender's chat membership and derives recipients,
+sender name and FCM tokens from Firestore; message text is not trusted from
+the client. This action must be deployed before new-message push works.
 
 ## LiveKit token endpoint
 

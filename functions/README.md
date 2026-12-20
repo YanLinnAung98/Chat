@@ -1,4 +1,12 @@
-# Family Chat incoming-call notifications
+# Family Chat incoming-call notifications (LEGACY)
+
+> ⛔ **DO NOT DEPLOY.** This legacy Cloud Function is superseded by the
+> Cloudflare Worker in `fcm-worker/`. Deploying it alongside the Worker sends
+> **duplicate incoming-call notifications**, and Cloud Functions deploys
+> require the paid Firebase **Blaze** plan. It is kept in the repository only
+> as reference until a deletion decision is made. If it is already deployed,
+> delete/disable it in Firebase Console → Functions. The deploy instructions
+> below are historical — do not follow them.
 
 This Cloud Function sends a high-priority, data-only FCM message when a valid
 one-to-one call document is created. It verifies both user profiles and direct

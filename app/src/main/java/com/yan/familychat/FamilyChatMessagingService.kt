@@ -41,19 +41,23 @@ class FamilyChatMessagingService : FirebaseMessagingService() {
                 if (calleeId.isBlank() || calleeId != currentUid) return
                 val mode = if (data["mode"] == "video") "video" else "audio"
                 val callerName = data["callerName"]?.take(60)?.ifBlank { "Family Chat member" } ?: "Family Chat member"
-                CallNotificationChannels.ensure(this)
-                channelId = CallNotificationChannels.INCOMING
-                notificationId = callId.hashCode()
-                title = if (mode == "video") "Incoming video call" else "Incoming voice call"
-                body = "$callerName is calling you"
-                openApp.putExtra("incoming_call_id", callId)
-                openApp.putExtra("incoming_call_mode", mode)
+                // In the foreground the in-app ringing dialog (with ringtone)
+                // handles the call, and a second call while already in one is
+                // auto-rejected as busy by the app; a system notification on
+                // top of either would only duplicate/confuse.
+                if (AppForegroundState.isForeground) return
+                CallNotifications.showIncoming(this, callId, mode, callerName)
+                return
             }
             "chat_message" -> {
                 val chatId = data["chatId"] ?: return
                 val recipientId = data["recipientId"] ?: return
                 if (recipientId.isBlank() || recipientId != currentUid) return
                 val senderId = data["senderId"] ?: return
+                // Already looking at this chat: no notification needed.
+                if (AppForegroundState.isForeground &&
+                    AppForegroundState.activeChatId == chatId
+                ) return
                 CallNotificationChannels.ensure(this)
                 channelId = CallNotificationChannels.MESSAGES
                 notificationId = (chatId + senderId).hashCode()
@@ -71,6 +75,7 @@ class FamilyChatMessagingService : FirebaseMessagingService() {
             .setSmallIcon(if (isCall) android.R.drawable.sym_call_incoming else android.R.drawable.ic_dialog_email)
             .setContentTitle(title)
             .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setCategory(if (isCall) NotificationCompat.CATEGORY_CALL else NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(if (isCall) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -99,6 +104,7 @@ object CallNotificationChannels {
     const val INCOMING = "family_chat_calls_v2"
     const val ACTIVE = "family_chat_active_call"
     const val MESSAGES = "family_chat_messages_v1"
+    const val MISSED = "family_chat_missed_calls"
 
     fun refreshIncoming(context: android.content.Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -141,6 +147,16 @@ object CallNotificationChannels {
                 } else setSound(null, null)
             }
             manager.createNotificationChannel(channel)
+        }
+        if (manager.getNotificationChannel(MISSED) == null) {
+            manager.createNotificationChannel(
+                NotificationChannel(MISSED, "Missed calls", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = "Alerts for Family Chat calls you did not answer"
+                    lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+                    setSound(null, null)
+                    enableVibration(false)
+                }
+            )
         }
         if (manager.getNotificationChannel(ACTIVE) == null) {
             manager.createNotificationChannel(

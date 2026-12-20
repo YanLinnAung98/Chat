@@ -11,7 +11,8 @@ import java.net.URL
 object IncomingCallNotifier {
     suspend fun notify(callId: String): Boolean {
         val endpoint = BuildConfig.FCM_WORKER_URL.trim()
-        if (endpoint.isBlank()) return false
+        // Never send the ID token to a non-HTTPS endpoint.
+        if (!endpoint.startsWith("https://")) return false
         val idToken = try {
             FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token
         } catch (_: Exception) {

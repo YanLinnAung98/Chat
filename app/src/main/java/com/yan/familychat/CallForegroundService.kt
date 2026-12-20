@@ -5,7 +5,9 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
@@ -42,10 +44,30 @@ class CallForegroundService : Service() {
             .setContentIntent(openApp)
             .build()
 
+        // Android 14+ throws SecurityException when a foreground-service type
+        // is requested without its runtime permission (e.g. a video call on a
+        // fresh install where CAMERA has not been granted yet). Only claim
+        // the types whose permissions are actually granted right now.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-            if (mode == "video") types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
-            startForeground(NOTIFICATION_ID, notification, types)
+            var types = 0
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            }
+            if (mode == "video" &&
+                checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+            ) {
+                types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+            }
+            val started = runCatching {
+                if (types != 0) startForeground(NOTIFICATION_ID, notification, types)
+                else startForeground(NOTIFICATION_ID, notification)
+            }.isSuccess
+            if (!started) {
+                // Never crash the call because the FGS could not start; the
+                // call itself continues while the app is in the foreground.
+                stopSelf()
+                return START_NOT_STICKY
+            }
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }

@@ -1,13 +1,20 @@
 package com.yan.familychat
 
 import android.content.Intent
+import android.media.Ringtone
+import android.media.RingtoneManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.view.WindowManager
 import android.media.AudioManager
 import android.media.ToneGenerator
 import androidx.core.content.ContextCompat
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
-import android.os.Build
 import android.content.pm.PackageManager
 import android.Manifest
 import androidx.activity.ComponentActivity
@@ -43,11 +50,14 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
@@ -60,13 +70,18 @@ private val Teal = Color(0xFF19A7A0)
 private val Page = Color(0xFFF5F7FA)
 
 /** Notification tap target: open this chat, or surface this incoming call. */
-data class FamilyChatDeepLink(val chatId: String? = null, val callId: String? = null)
+data class FamilyChatDeepLink(
+    val chatId: String? = null,
+    val callId: String? = null,
+    val autoAnswer: Boolean = false
+)
 
 class MainActivity : ComponentActivity() {
     private val pendingDeepLink = mutableStateOf<FamilyChatDeepLink?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applyCallWindowFlags(intent)
         pendingDeepLink.value = deepLinkFrom(intent)
         setContent {
             val prefs = getSharedPreferences("family_chat_settings", MODE_PRIVATE)
@@ -87,14 +102,46 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        applyCallWindowFlags(intent)
         deepLinkFrom(intent)?.let { pendingDeepLink.value = it }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        AppForegroundState.isForeground = true
+    }
+
+    override fun onPause() {
+        AppForegroundState.isForeground = false
+        super.onPause()
+    }
+
+    /**
+     * Incoming-call intents (full-screen intent / Answer action) may show
+     * over the lock screen and turn the screen on. The flags are only set
+     * for call intents, not for normal launches.
+     */
+    private fun applyCallWindowFlags(intent: Intent?) {
+        if (intent?.getStringExtra("incoming_call_id").isNullOrBlank()) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        } else {
+            @Suppress("DEPRECATION")
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                    WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
+            )
+        }
     }
 
     private fun deepLinkFrom(intent: Intent?): FamilyChatDeepLink? {
         val chatId = intent?.getStringExtra("open_chat_id")?.takeIf { it.isNotBlank() }
         val callId = intent?.getStringExtra("incoming_call_id")?.takeIf { it.isNotBlank() }
+        val autoAnswer = intent?.getBooleanExtra("incoming_call_auto_answer", false) == true
         return if (chatId == null && callId == null) null
-        else FamilyChatDeepLink(chatId = chatId, callId = callId)
+        else FamilyChatDeepLink(chatId = chatId, callId = callId, autoAnswer = autoAnswer)
     }
 }
 
@@ -124,10 +171,10 @@ private fun AuthGate(
     val repository = remember { FirebaseAccountRepository() }
     val scope = rememberCoroutineScope()
     val signOut: () -> Unit = {
-        scope.launch {
-            FcmTokenRepository.clearCurrentDeviceToken()
-            auth.signOut()
-        }
+        // Sign out immediately; token cleanup runs in the background and
+        // must never hang the UI offline.
+        FcmTokenRepository.clearCurrentDeviceTokenInBackground()
+        auth.signOut()
     }
     var currentUser by remember { mutableStateOf(auth.currentUser) }
     var profileState by remember { mutableStateOf("checking") }
@@ -189,7 +236,7 @@ private fun ProfileRecoveryScreen(
     var busy by remember { mutableStateOf(false) }
 
     Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(24.dp),
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().padding(24.dp),
         verticalArrangement = Arrangement.Center
     ) {
         Text("Finish account setup", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
@@ -229,7 +276,7 @@ private fun ProfileRecoveryScreen(
 @Composable
 private fun ProfileCheckErrorScreen(message: String, onRetry: () -> Unit, onSignOut: () -> Unit) {
     Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(24.dp),
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().padding(24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -254,7 +301,7 @@ private fun AuthScreen() {
     var busy by remember { mutableStateOf(false) }
 
     Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(24.dp),
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().padding(24.dp),
         verticalArrangement = Arrangement.Center
     ) {
         Text("Family Chat", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
@@ -304,20 +351,51 @@ private fun FamilyChatApp(
     val auth = remember { FirebaseAuth.getInstance() }
     val uid = auth.currentUser?.uid ?: return
     val appContext = androidx.compose.ui.platform.LocalContext.current
+    val appPrefs = remember {
+        appContext.getSharedPreferences("family_chat_settings", android.content.Context.MODE_PRIVATE)
+    }
+    var showNotificationRationale by rememberSaveable { mutableStateOf(false) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { }
+    ) { showNotificationRationale = false }
+    // Re-check system settings (full-screen intent) after returning from them.
+    var resumeTick by remember { mutableIntStateOf(0) }
+    DisposableEffect(appContext) {
+        val activity = appContext as? ComponentActivity
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) resumeTick++
+        }
+        activity?.lifecycle?.addObserver(observer)
+        onDispose { activity?.lifecycle?.removeObserver(observer) }
+    }
     LaunchedEffect(uid) {
         runCatching { FcmTokenRepository.syncCurrentDevice() }
+        // Explain first, then ask: only prompt once, and only if not granted.
         if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(appContext, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ContextCompat.checkSelfPermission(appContext, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            !appPrefs.getBoolean("notification_permission_asked", false)
         ) {
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            showNotificationRationale = true
         }
     }
+    var fsiPromptDismissed by rememberSaveable {
+        mutableStateOf(appPrefs.getBoolean("fsi_prompt_dismissed", false))
+    }
+    val showFullScreenIntentPrompt = remember(resumeTick, fsiPromptDismissed, showNotificationRationale) {
+        !fsiPromptDismissed && !showNotificationRationale &&
+            !CallNotifications.canUseFullScreenIntent(appContext)
+    }
     val repository = remember { FirebaseChatRepository() }
-    val chats by repository.observeConversations(uid).collectAsState(initial = emptyList())
-    val users by repository.observeUsers().collectAsState(initial = emptyList())
+    var chatsRetry by remember { mutableIntStateOf(0) }
+    val chatsResult by remember(uid, chatsRetry) {
+        repository.observeConversationsResult(uid)
+    }.collectAsState(initial = LoadResult.Loading)
+    val chats = (chatsResult as? LoadResult.Ready)?.value ?: emptyList()
+    var usersRetry by remember { mutableIntStateOf(0) }
+    val usersResult by remember(usersRetry) {
+        repository.observeUsersResult()
+    }.collectAsState(initial = LoadResult.Loading)
+    val users = (usersResult as? LoadResult.Ready)?.value ?: emptyList()
     val chatIds = chats.map { it.id }
     // Unread counts from the same recent-message window used for delivery
     // receipts; no schema change needed (capped at the 40-message window).
@@ -336,8 +414,16 @@ private fun FamilyChatApp(
         }
     }
     val scope = rememberCoroutineScope()
-    var selectedChat by remember { mutableStateOf<FamilyChatConversation?>(null) }
-    var selectedTab by remember { mutableIntStateOf(0) }
+    // Saveable tab + chat id so rotation/process recreation restores place.
+    var selectedChatId by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedChatOverride by remember { mutableStateOf<FamilyChatConversation?>(null) }
+    val selectedChat = chats.firstOrNull { it.id == selectedChatId }
+        ?: selectedChatOverride?.takeIf { it.id == selectedChatId }
+    fun selectChat(chat: FamilyChatConversation?) {
+        selectedChatId = chat?.id
+        selectedChatOverride = chat
+    }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var showNewChat by remember { mutableStateOf(false) }
     var peopleSearch by remember { mutableStateOf("") }
     var showNewGroup by remember { mutableStateOf(false) }
@@ -349,46 +435,240 @@ private fun FamilyChatApp(
     fun titleFor(chat: FamilyChatConversation): String =
         if (chat.type == "group") chat.title.ifBlank { "Group chat" }
         else usersById[chat.memberIds.firstOrNull { it != uid }]?.displayName ?: "Private chat"
+    fun photoFor(chat: FamilyChatConversation): String =
+        if (chat.type == "group") ""
+        else usersById[chat.memberIds.firstOrNull { it != uid }]?.photoUrl.orEmpty()
+
+    val callRepository = remember { FirebaseCallRepository() }
+    // Startup sweep: end own stale ringing calls left by a killed app.
+    LaunchedEffect(uid) {
+        runCatching { callRepository.endStaleOutgoingCalls(uid) }
+    }
+    val incomingCalls by callRepository.observeIncomingCalls(uid).collectAsState(initial = emptyList())
+    var acceptedIncomingCall by remember { mutableStateOf<FamilyCall?>(null) }
+    // Calls already accepted/declined/busy-rejected on this device; guards
+    // against re-accepting the same call after recreation.
+    // Stored as CSV so rememberSaveable can persist it in a Bundle safely.
+    var handledCallIdsCsv by rememberSaveable { mutableStateOf("") }
+    val handledCallIds = handledCallIdsCsv.split(",").filter { it.isNotBlank() }.toSet()
+    fun markHandled(callId: String) {
+        // Read the CSV directly so back-to-back calls in one ticker pass
+        // cannot overwrite each other via a stale captured set.
+        val current = handledCallIdsCsv.split(",").filter { it.isNotBlank() }
+        if (callId !in current) {
+            handledCallIdsCsv = (current + callId).joinToString(",")
+        }
+    }
+    var nowTick by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    // 1-second ticker: expire ringing dialogs older than 120 seconds even
+    // when Firestore sends no further updates.
+    LaunchedEffect(incomingCalls) {
+        while (true) {
+            delay(1_000)
+            nowTick = System.currentTimeMillis()
+            incomingCalls
+                .filter { it.createdAtMillis > 0L && nowTick - it.createdAtMillis > 120_000 }
+                .forEach { stale ->
+                    markHandled(stale.id)
+                    callRepository.updateStatusFireAndForget(stale.id, "rejected", uid)
+                    CallNotifications.cancelIncoming(appContext, stale.id)
+                }
+        }
+    }
+    val pendingIncomingCall = incomingCalls.firstOrNull { call ->
+        call.id !in handledCallIds &&
+            call.createdAtMillis > 0L &&
+            nowTick - call.createdAtMillis in 0..120_000
+    }
+    val busyInCall = acceptedIncomingCall != null || AppForegroundState.inCall
+    // Busy: auto-reject a new incoming call instead of overlaying a dialog
+    // on the active call.
+    LaunchedEffect(pendingIncomingCall?.id, busyInCall) {
+        val pending = pendingIncomingCall ?: return@LaunchedEffect
+        if (busyInCall && pending.id != acceptedIncomingCall?.id) {
+            markHandled(pending.id)
+            callRepository.updateStatusFireAndForget(pending.id, "rejected", uid)
+            CallNotifications.cancelIncoming(appContext, pending.id)
+        }
+    }
 
     // Notification tap: open the chat once the conversation list has loaded.
-    // An incoming-call tap needs no navigation — the ringing-call dialog below
-    // is driven by the call listener — so it is simply consumed.
-    LaunchedEffect(deepLink, chats) {
+    // A call tap surfaces the ringing dialog; the Answer action auto-accepts.
+    LaunchedEffect(deepLink, chats, incomingCalls, handledCallIds) {
         val link = deepLink ?: return@LaunchedEffect
         when {
             link.chatId != null -> {
                 val target = chats.firstOrNull { it.id == link.chatId }
                 if (target != null) {
-                    selectedChat = target
+                    selectChat(target)
                     onDeepLinkConsumed()
-                } else if (chats.isNotEmpty()) {
+                } else if (chatsResult is LoadResult.Ready) {
                     // Loaded list has no such chat (hidden or removed); drop the
                     // link instead of opening it unexpectedly much later.
                     onDeepLinkConsumed()
                 }
             }
-            link.callId != null -> onDeepLinkConsumed()
+            link.callId != null -> {
+                CallNotifications.cancelIncoming(appContext, link.callId)
+                if (link.autoAnswer) {
+                    val call = incomingCalls.firstOrNull { it.id == link.callId }
+                    when {
+                        call != null && busyInCall && call.id != acceptedIncomingCall?.id -> {
+                            // Answer tapped while already in a call: busy-reject.
+                            markHandled(call.id)
+                            callRepository.updateStatusFireAndForget(call.id, "rejected", uid)
+                            onDeepLinkConsumed()
+                        }
+                        call != null && call.id !in handledCallIds && acceptedIncomingCall == null -> {
+                            markHandled(call.id)
+                            acceptedIncomingCall = call
+                            onDeepLinkConsumed()
+                        }
+                        link.callId in handledCallIds -> onDeepLinkConsumed()
+                        // else: call document not loaded yet; keep waiting.
+                    }
+                } else {
+                    onDeepLinkConsumed()
+                }
+            }
         }
     }
 
-    val callRepository = remember { FirebaseCallRepository() }
-    val incomingCalls by callRepository.observeIncomingCalls(uid).collectAsState(initial = emptyList())
-    var acceptedIncomingCall by remember { mutableStateOf<FamilyCall?>(null) }
-    val pendingIncomingCall = incomingCalls.firstOrNull()
-
-    if (pendingIncomingCall != null && acceptedIncomingCall == null) {
+    if (showNotificationRationale) {
         AlertDialog(
-            onDismissRequest = { },
-            title = { Text(if (pendingIncomingCall.mode == "video") "Incoming video call" else "Incoming voice call") },
-            text = { Text("မိသားစုဝင်တစ်ဦးက သင့်ကို ဖုန်းခေါ်နေပါတယ်။") },
+            onDismissRequest = {
+                appPrefs.edit().putBoolean("notification_permission_asked", true).apply()
+                showNotificationRationale = false
+            },
+            title = { Text("Notification ခွင့်ပြုချက်") },
+            text = {
+                Text("ဖုန်းခေါ်ဆိုမှုနှင့် message အသစ်များ ရောက်လာလျှင် အကြောင်းကြားနိုင်ရန် Notification ခွင့်ပြုပေးပါ။")
+            },
             confirmButton = {
-                TextButton(onClick = { acceptedIncomingCall = pendingIncomingCall }) { Text("လက်ခံမည်") }
+                TextButton(onClick = {
+                    appPrefs.edit().putBoolean("notification_permission_asked", true).apply()
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        showNotificationRationale = false
+                    }
+                }) { Text("ခွင့်ပြုမည်") }
             },
             dismissButton = {
                 TextButton(onClick = {
-                    scope.launch {
-                        runCatching { callRepository.updateStatus(pendingIncomingCall.id, "rejected", uid) }
+                    appPrefs.edit().putBoolean("notification_permission_asked", true).apply()
+                    showNotificationRationale = false
+                }) { Text("နောက်မှ") }
+            }
+        )
+    }
+
+    if (showFullScreenIntentPrompt) {
+        AlertDialog(
+            onDismissRequest = {
+                fsiPromptDismissed = true
+                appPrefs.edit().putBoolean("fsi_prompt_dismissed", true).apply()
+            },
+            title = { Text("ဖုန်းခေါ်ဆိုမှု မျက်နှာပြင်အပြည့် ပြသရန်") },
+            text = {
+                Text("Screen ပိတ်ထားချိန် ဖုန်းခေါ်ဆိုမှု ရောက်လာလျှင် မျက်နှာပြင်အပြည့် ပြသနိုင်ရန် Android Settings တွင် Family Chat အတွက် \"Full-screen notifications\" ကို ခွင့်ပြုပေးပါ။ မခွင့်ပြုလျှင် အပေါ်မှ အကြောင်းကြားချက်အဖြစ်သာ ပြပါမည်။")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    fsiPromptDismissed = true
+                    appPrefs.edit().putBoolean("fsi_prompt_dismissed", true).apply()
+                    val intent = Intent(
+                        "android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT",
+                        Uri.parse("package:${appContext.packageName}")
+                    )
+                    runCatching { appContext.startActivity(intent) }
+                }) { Text("Settings ဖွင့်ရန်") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    fsiPromptDismissed = true
+                    appPrefs.edit().putBoolean("fsi_prompt_dismissed", true).apply()
+                }) { Text("နောက်မှ") }
+            }
+        )
+    }
+
+    if (pendingIncomingCall != null && acceptedIncomingCall == null && !busyInCall) {
+        val caller = usersById[pendingIncomingCall.callerId]
+        val callerName = caller?.displayName?.takeIf { it.isNotBlank() } ?: "မိသားစုဝင်"
+        // Ringtone + vibration while the dialog shows, per sound settings.
+        DisposableEffect(pendingIncomingCall.id) {
+            var ringtone: Ringtone? = null
+            var vibrator: Vibrator? = null
+            if (appPrefs.getBoolean("notifications", true)) {
+                if (appPrefs.getBoolean("call_sound", true)) {
+                    ringtone = runCatching {
+                        RingtoneManager.getRingtone(
+                            appContext,
+                            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                        )?.apply {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) isLooping = true
+                            play()
+                        }
+                    }.getOrNull()
+                }
+                if (appPrefs.getBoolean("call_vibration", true)) {
+                    vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        appContext.getSystemService(VibratorManager::class.java)?.defaultVibrator
+                    } else {
+                        @Suppress("DEPRECATION")
+                        appContext.getSystemService(Vibrator::class.java)
                     }
+                    runCatching {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            vibrator?.vibrate(
+                                VibrationEffect.createWaveform(longArrayOf(0, 400, 600), 0)
+                            )
+                        } else {
+                            @Suppress("DEPRECATION")
+                            vibrator?.vibrate(longArrayOf(0, 400, 600), 0)
+                        }
+                    }
+                }
+            }
+            onDispose {
+                runCatching { ringtone?.stop() }
+                runCatching { vibrator?.cancel() }
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { },
+            title = {
+                Text(
+                    if (pendingIncomingCall.mode == "video") "Video call ခေါ်ဆိုနေသည်"
+                    else "ဖုန်းခေါ်ဆိုနေသည်"
+                )
+            },
+            text = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AvatarImage(
+                        photoUrl = caller?.photoUrl.orEmpty(),
+                        name = callerName,
+                        size = 48.dp
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text("$callerName က သင့်ကို ခေါ်ဆိုနေပါတယ်။")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    markHandled(pendingIncomingCall.id)
+                    CallNotifications.cancelIncoming(appContext, pendingIncomingCall.id)
+                    acceptedIncomingCall = pendingIncomingCall
+                }) { Text("လက်ခံမည်") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    // Non-blocking decline: dialog closes now, Firestore
+                    // queues the write even offline.
+                    markHandled(pendingIncomingCall.id)
+                    CallNotifications.cancelIncoming(appContext, pendingIncomingCall.id)
+                    callRepository.updateStatusFireAndForget(pendingIncomingCall.id, "rejected", uid)
                 }) { Text("ငြင်းပယ်မည်") }
             }
         )
@@ -396,12 +676,16 @@ private fun FamilyChatApp(
 
     if (acceptedIncomingCall != null) {
         val call = acceptedIncomingCall!!
+        val caller = usersById[call.callerId]
         NativeCallScreen(
             chatId = call.chatId,
             callerId = uid,
-            calleeId = call.callerId,
+            calleeId = call.calleeId,
             mode = call.mode,
             incomingCall = call,
+            peerName = caller?.displayName.orEmpty(),
+            peerPhotoUrl = caller?.photoUrl.orEmpty(),
+            callSessionKey = call.id,
             onClose = { acceptedIncomingCall = null }
         )
         return
@@ -409,12 +693,13 @@ private fun FamilyChatApp(
 
     if (selectedChat != null) {
         ChatScreen(
-            chat = selectedChat!!,
+            chat = selectedChat,
             uid = uid,
             repository = repository,
-            title = titleFor(selectedChat!!),
+            title = titleFor(selectedChat),
+            peerPhotoUrl = photoFor(selectedChat),
             usersById = usersById,
-            onBack = { selectedChat = null }
+            onBack = { selectChat(null) }
         )
         return
     }
@@ -444,8 +729,10 @@ private fun FamilyChatApp(
                                     scope.launch {
                                         try {
                                             val id = repository.createDirectConversation(uid, user.uid)
-                                            selectedChat = chats.firstOrNull { it.id == id }
-                                                ?: FamilyChatConversation(id, listOf(uid, user.uid), "direct", "", "", "")
+                                            selectChat(
+                                                chats.firstOrNull { it.id == id }
+                                                    ?: FamilyChatConversation(id, listOf(uid, user.uid), "direct", "", "", "")
+                                            )
                                             showNewChat = false
                                             peopleSearch = ""
                                         } catch (e: Exception) { error = e.localizedMessage ?: "Could not create chat." }
@@ -455,9 +742,7 @@ private fun FamilyChatApp(
                                 shape = RoundedCornerShape(14.dp)
                             ) {
                                 Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Box(Modifier.size(44.dp).background(Teal, CircleShape), contentAlignment = Alignment.Center) {
-                                        Text(user.displayName.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold)
-                                    }
+                                    AvatarImage(photoUrl = user.photoUrl, name = user.displayName, size = 44.dp)
                                     Spacer(Modifier.width(12.dp))
                                     Column {
                                         Text(user.displayName, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
@@ -520,7 +805,7 @@ private fun FamilyChatApp(
                             try {
                                 val members = selectedGroupMembers.toList() + uid
                                 val id = repository.createGroupConversation(uid, groupTitle, selectedGroupMembers.toList())
-                                selectedChat = FamilyChatConversation(id, members, "group", groupTitle.trim(), "", "")
+                                selectChat(FamilyChatConversation(id, members, "group", groupTitle.trim(), "", ""))
                                 showNewGroup = false
                                 groupTitle = ""
                                 selectedGroupMembers = emptySet()
@@ -572,13 +857,26 @@ private fun FamilyChatApp(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 item { Text("CHATS", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
-                if (chats.isEmpty()) item { EmptyFeature("No conversations yet. Tap + to start a chat.") }
+                when (val result = chatsResult) {
+                    is LoadResult.Loading -> item {
+                        Box(Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = Teal)
+                        }
+                    }
+                    is LoadResult.Failed -> item {
+                        LoadErrorFeature(result.message) { chatsRetry++ }
+                    }
+                    is LoadResult.Ready -> if (chats.isEmpty()) item {
+                        EmptyFeature("No conversations yet. Tap + to start a chat.")
+                    }
+                }
                 items(chats, key = { it.id }) { chat ->
                     ConversationRow(
                         title = titleFor(chat),
+                        photoUrl = photoFor(chat),
                         preview = chat.lastMessage.ifBlank { "Start a conversation" },
                         unreadCount = unreadCounts[chat.id] ?: 0,
-                        onClick = { selectedChat = chat },
+                        onClick = { selectChat(chat) },
                         onRemove = {
                             scope.launch {
                                 runCatching { repository.removeConversationForMe(uid, chat.id) }
@@ -605,8 +903,10 @@ private fun FamilyChatApp(
                             scope.launch {
                                 try {
                                     val id = repository.createDirectConversation(uid, user.uid)
-                                    selectedChat = chats.firstOrNull { it.id == id }
-                                        ?: FamilyChatConversation(id, listOf(uid, user.uid), "direct", "", "", "")
+                                    selectChat(
+                                        chats.firstOrNull { it.id == id }
+                                            ?: FamilyChatConversation(id, listOf(uid, user.uid), "direct", "", "", "")
+                                    )
                                 } catch (e: Exception) { error = e.localizedMessage ?: "Could not open chat." }
                             }
                         },
@@ -614,9 +914,7 @@ private fun FamilyChatApp(
                         color = MaterialTheme.colorScheme.surface, shadowElevation = 1.dp
                     ) {
                         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(48.dp).background(Teal, CircleShape), contentAlignment = Alignment.Center) {
-                                Text(user.displayName.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold)
-                            }
+                            AvatarImage(photoUrl = user.photoUrl, name = user.displayName, size = 48.dp)
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(user.displayName, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
@@ -626,29 +924,39 @@ private fun FamilyChatApp(
                         }
                     }
                 }
-                if (users.none { it.uid != uid }) item { EmptyFeature("No other accounts yet.") }
-            }
-            2 -> ProfileScreen(uid, users.firstOrNull { it.uid == uid }) {
-                scope.launch {
-                    FcmTokenRepository.clearCurrentDeviceToken()
-                    auth.signOut()
+                when (val result = usersResult) {
+                    is LoadResult.Loading -> item {
+                        Box(Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = Teal)
+                        }
+                    }
+                    is LoadResult.Failed -> item { LoadErrorFeature(result.message) { usersRetry++ } }
+                    is LoadResult.Ready -> if (users.none { it.uid != uid }) item {
+                        EmptyFeature("No other accounts yet.")
+                    }
                 }
             }
-            else -> SettingsScreen(darkMode, onDarkModeChange)
+            2 -> ProfileScreen(
+                uid,
+                users.firstOrNull { it.uid == uid },
+                modifier = Modifier.padding(padding)
+            ) {
+                FcmTokenRepository.clearCurrentDeviceTokenInBackground()
+                auth.signOut()
+            }
+            else -> SettingsScreen(darkMode, onDarkModeChange, modifier = Modifier.padding(padding))
         }
     }
 }
 
 @Composable
-private fun ConversationRow(title: String, preview: String, unreadCount: Int, onClick: () -> Unit, onRemove: () -> Unit) {
+private fun ConversationRow(title: String, photoUrl: String, preview: String, unreadCount: Int, onClick: () -> Unit, onRemove: () -> Unit) {
     var menuExpanded by remember { mutableStateOf(false) }
     Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 1.dp) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(onClick = onClick, color = Color.Transparent, modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(48.dp).background(Teal, CircleShape), contentAlignment = Alignment.Center) {
-                        Text(title.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold)
-                    }
+                    AvatarImage(photoUrl = photoUrl, name = title, size = 48.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
@@ -696,6 +1004,7 @@ private fun ChatScreen(
     uid: String,
     repository: FirebaseChatRepository,
     title: String,
+    peerPhotoUrl: String = "",
     usersById: Map<String, FamilyChatUser>,
     onBack: () -> Unit
 ) {
@@ -703,9 +1012,11 @@ private fun ChatScreen(
     BackHandler { onBack() }
     // Load the latest 100 messages; "load older" raises the window.
     var messageLimit by rememberSaveable(chat.id) { mutableLongStateOf(100L) }
-    val messages by remember(chat.id, messageLimit) {
-        repository.observeMessages(chat.id, messageLimit)
-    }.collectAsState(initial = emptyList())
+    var messagesRetry by remember(chat.id) { mutableIntStateOf(0) }
+    val messagesResult by remember(chat.id, messageLimit, messagesRetry) {
+        repository.observeMessagesResult(chat.id, messageLimit)
+    }.collectAsState(initial = LoadResult.Loading)
+    val messages = (messagesResult as? LoadResult.Ready)?.value ?: emptyList()
     val typingUsers by repository.observeTyping(chat.id).collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -723,7 +1034,8 @@ private fun ChatScreen(
     var typingJob by remember { mutableStateOf<Job?>(null) }
     val sendMutex = remember(chat.id) { kotlinx.coroutines.sync.Mutex() }
     var error by remember { mutableStateOf("") }
-    var activeCallMode by remember { mutableStateOf<String?>(null) }
+    // mode + unique session key per call attempt (see NativeCallScreen).
+    var activeCall by remember { mutableStateOf<Pair<String, String>?>(null) }
     var reactionPickerMessageId by remember { mutableStateOf<String?>(null) }
     val messageListState = rememberLazyListState()
     var highlightedMessageId by remember { mutableStateOf<String?>(null) }
@@ -752,7 +1064,31 @@ private fun ChatScreen(
     }
     val toneGenerator = remember { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 65) }
     DisposableEffect(Unit) { onDispose { toneGenerator.release() } }
-    LaunchedEffect(messages, chat.id) {
+    // Track the open chat so the FCM service can suppress its notification.
+    DisposableEffect(chat.id) {
+        AppForegroundState.activeChatId = chat.id
+        onDispose {
+            if (AppForegroundState.activeChatId == chat.id) {
+                AppForegroundState.activeChatId = null
+            }
+        }
+    }
+    // Seen receipts only while the app is actually in the foreground.
+    var isForeground by remember { mutableStateOf(AppForegroundState.isForeground) }
+    DisposableEffect(context) {
+        val activity = context as? ComponentActivity
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> isForeground = true
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> isForeground = false
+                else -> Unit
+            }
+        }
+        activity?.lifecycle?.addObserver(observer)
+        onDispose { activity?.lifecycle?.removeObserver(observer) }
+    }
+    LaunchedEffect(messages, chat.id, isForeground) {
+        if (!isForeground) return@LaunchedEffect
         val unread = messages.filter { it.senderId != uid && uid !in it.seenBy }.map { it.id }
         if (unread.isNotEmpty()) runCatching { repository.markSeen(chat.id, unread, uid) }
     }
@@ -764,18 +1100,21 @@ private fun ChatScreen(
         }
     }
 
-    if (activeCallMode != null) {
+    if (activeCall != null) {
         val peerId = chat.memberIds.firstOrNull { it != uid }
         if (chat.type != "direct" || peerId == null) {
-            activeCallMode = null
+            activeCall = null
             error = "Voice/Video Call သည် တစ်ဦးချင်း Chat တွင်သာ အသုံးပြုနိုင်ပါတယ်။"
         } else {
             NativeCallScreen(
                 chatId = chat.id,
                 callerId = uid,
                 calleeId = peerId,
-                mode = activeCallMode!!,
-                onClose = { activeCallMode = null }
+                mode = activeCall!!.first,
+                peerName = usersById[peerId]?.displayName ?: title,
+                peerPhotoUrl = peerPhotoUrl,
+                callSessionKey = activeCall!!.second,
+                onClose = { activeCall = null }
             )
             return
         }
@@ -784,11 +1123,25 @@ private fun ChatScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, maxLines = 1) },
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        AvatarImage(photoUrl = peerPhotoUrl, name = title, size = 36.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                },
                 navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
                 actions = {
-                    IconButton(onClick = { if (chat.type == "direct") activeCallMode = "audio" else error = "Voice Call သည် တစ်ဦးချင်း Chat တွင်သာ ရပါတယ်။" }) { Icon(Icons.Default.Call, contentDescription = "Voice call") }
-                    IconButton(onClick = { if (chat.type == "direct") activeCallMode = "video" else error = "Video Call သည် တစ်ဦးချင်း Chat တွင်သာ ရပါတယ်။" }) { Icon(Icons.Default.VideoCall, contentDescription = "Video call") }
+                    // Calls are 1-to-1 only; hide the buttons in group chats
+                    // instead of erroring after a tap.
+                    if (chat.type == "direct") {
+                        IconButton(onClick = {
+                            activeCall = "audio" to java.util.UUID.randomUUID().toString()
+                        }) { Icon(Icons.Default.Call, contentDescription = "Voice call") }
+                        IconButton(onClick = {
+                            activeCall = "video" to java.util.UUID.randomUUID().toString()
+                        }) { Icon(Icons.Default.VideoCall, contentDescription = "Video call") }
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
             )
@@ -867,7 +1220,14 @@ private fun ChatScreen(
     ) { padding ->
         if (messages.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(padding).padding(24.dp), contentAlignment = Alignment.Center) {
-                Text("No messages yet. Say hello!", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                when (val result = messagesResult) {
+                    is LoadResult.Loading -> CircularProgressIndicator(color = Teal)
+                    is LoadResult.Failed -> LoadErrorFeature(result.message) { messagesRetry++ }
+                    is LoadResult.Ready -> Text(
+                        "No messages yet. Say hello!",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         } else {
             LazyColumn(
@@ -974,11 +1334,7 @@ private fun ChatScreen(
                                 }
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(
-                                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp),
-                                onClick = { reactionPickerMessageId = if (reactionPickerMessageId == message.id) null else message.id }
-                            ) { Text("＋", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                             val timeLabel = formatMessageTime(message.createdAtMillis)
                             if (timeLabel.isNotEmpty()) {
                                 Text(
@@ -1001,6 +1357,34 @@ private fun ChatScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AvatarImage(photoUrl: String, name: String, size: androidx.compose.ui.unit.Dp) {
+    if (photoUrl.isNotBlank()) {
+        AsyncImage(
+            model = photoUrl,
+            contentDescription = name,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(size).clip(CircleShape)
+        )
+    } else {
+        Box(Modifier.size(size).background(Teal, CircleShape), contentAlignment = Alignment.Center) {
+            Text(name.trim().take(1).uppercase().ifBlank { "?" }, color = Color.White, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun LoadErrorFeature(message: String, onRetry: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(message, color = MaterialTheme.colorScheme.error)
+        Button(onClick = onRetry) { Text("ထပ်မံကြိုးစားရန်") }
     }
 }
 

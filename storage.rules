@@ -3,7 +3,11 @@ rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
     match /users/{uid}/profile.jpg {
-      allow read: if request.auth != null;
+      // Profile photos are family-only: the reader must have a profile
+      // document in Firestore (same family-membership test as the
+      // Firestore rules), not merely any authenticated account.
+      allow read: if request.auth != null
+        && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid));
       allow create, update: if request.auth != null
         && request.auth.uid == uid
         && request.resource.size < 5 * 1024 * 1024

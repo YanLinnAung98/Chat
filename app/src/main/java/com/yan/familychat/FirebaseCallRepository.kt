@@ -4,6 +4,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.Query
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -29,11 +30,19 @@ class FirebaseCallRepository(
         chatId: String,
         callerId: String,
         calleeId: String,
-        mode: String
+        mode: String,
+        callId: String? = null
     ): String {
         require(mode == "audio" || mode == "video")
         require(callerId != calleeId)
-        val ref = db.collection("calls").document()
+        // A caller-supplied id (kept in rememberSaveable by the call screen)
+        // makes creation idempotent across rotation/process recreation: the
+        // same document is reused instead of ringing the peer twice.
+        val ref = if (callId.isNullOrBlank()) db.collection("calls").document()
+        else db.collection("calls").document(callId)
+        if (!callId.isNullOrBlank() && runCatching { ref.get().await().exists() }.getOrDefault(false)) {
+            return ref.id
+        }
         ref.set(
             mapOf(
                 "chatId" to chatId,
@@ -49,26 +58,81 @@ class FirebaseCallRepository(
     }
 
     fun observeIncomingCalls(uid: String): Flow<List<FamilyCall>> = callbackFlow {
-        // Only ringing calls matter here; limiting the query stops the listener
-        // from re-reading the user's whole call history on every change.
-        val registration: ListenerRegistration = db.collection("calls")
-            .whereEqualTo("calleeId", uid)
-            .whereEqualTo("status", "ringing")
-            .limit(20)
-            .addSnapshotListener { snapshot, error ->
+        // Newest ringing call first, capped, so stale ringing documents can
+        // never crowd out a fresh call. The ordered query needs a composite
+        // index (calleeId + status + createdAt); until that index exists in
+        // Firestore the listener errors, so fall back once to the unordered
+        // query and sort client-side instead of showing no calls at all.
+        var registration: ListenerRegistration? = null
+        var fellBack = false
+        fun emit(snapshot: com.google.firebase.firestore.QuerySnapshot?) {
+            val now = System.currentTimeMillis()
+            trySend(snapshot?.documents.orEmpty().mapNotNull { it.toFamilyCall() }
+                .filter { call ->
+                    call.status == "ringing" &&
+                        call.createdAtMillis > 0L &&
+                        now - call.createdAtMillis in 0..120_000
+                }
+                .sortedByDescending { it.createdAtMillis })
+        }
+        fun listen(ordered: Boolean) {
+            var query = db.collection("calls")
+                .whereEqualTo("calleeId", uid)
+                .whereEqualTo("status", "ringing")
+            if (ordered) query = query.orderBy("createdAt", Query.Direction.DESCENDING)
+            registration = query.limit(20).addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    trySend(emptyList())
+                    if (ordered && !fellBack) {
+                        fellBack = true
+                        registration?.remove()
+                        listen(ordered = false)
+                    } else {
+                        trySend(emptyList())
+                    }
                     return@addSnapshotListener
                 }
-                val now = System.currentTimeMillis()
-                trySend(snapshot?.documents.orEmpty().mapNotNull { it.toFamilyCall() }
-                    .filter { call ->
-                        call.status == "ringing" &&
-                            call.createdAtMillis > 0L &&
-                            now - call.createdAtMillis in 0..120_000
-                    })
+                emit(snapshot)
             }
-        awaitClose { registration.remove() }
+        }
+        listen(ordered = true)
+        awaitClose { registration?.remove() }
+    }
+
+    /**
+     * Startup sweep: end this user's own outgoing calls still stuck in
+     * "ringing" for over two minutes (app killed mid-ring, peer never
+     * answered). Best-effort; failures are ignored.
+     */
+    suspend fun endStaleOutgoingCalls(uid: String) {
+        val snapshot = runCatching {
+            db.collection("calls")
+                .whereEqualTo("callerId", uid)
+                .whereEqualTo("status", "ringing")
+                .limit(20)
+                .get().await()
+        }.getOrNull() ?: return
+        val now = System.currentTimeMillis()
+        snapshot.documents.mapNotNull { it.toFamilyCall() }
+            .filter { it.createdAtMillis > 0L && now - it.createdAtMillis > 120_000 }
+            .forEach { call -> runCatching { updateStatus(call.id, "ended", uid) } }
+    }
+
+    /**
+     * Non-blocking status update for hang-up/decline: Firestore queues the
+     * write locally and syncs it when connectivity returns, so the UI can
+     * close immediately instead of hanging on a network round-trip.
+     */
+    fun updateStatusFireAndForget(callId: String, status: String, uid: String) {
+        if (status !in setOf("rejected", "ended")) return
+        runCatching {
+            db.collection("calls").document(callId).update(
+                mapOf(
+                    "status" to status,
+                    "endedBy" to uid,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+        }
     }
 
     fun observeCall(callId: String): Flow<FamilyCall?> = callbackFlow {
