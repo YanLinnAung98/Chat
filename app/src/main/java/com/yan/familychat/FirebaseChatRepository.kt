@@ -105,9 +105,14 @@ class FirebaseChatRepository(
         awaitClose { chatsListener.remove(); hiddenListener.remove() }
     }
 
-    fun observeMessages(chatId: String): Flow<List<FamilyChatMessage>> = callbackFlow {
+    /**
+     * Latest [limit] messages, oldest first. The chat screen raises the limit
+     * to page in older history instead of loading the whole conversation.
+     */
+    fun observeMessages(chatId: String, limit: Long = 100): Flow<List<FamilyChatMessage>> = callbackFlow {
         val registration = db.collection("chats").document(chatId)
-            .collection("messages").orderBy("createdAt", Query.Direction.ASCENDING)
+            .collection("messages").orderBy("createdAt", Query.Direction.DESCENDING)
+            .limit(limit)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     // Keep the last rendered messages during transient network/rules errors.
@@ -115,24 +120,7 @@ class FirebaseChatRepository(
                     return@addSnapshotListener
                 }
                 if (snapshot == null) return@addSnapshotListener
-                val messages = snapshot.documents.mapNotNull { doc ->
-                    val senderId = doc.getString("senderId") ?: return@mapNotNull null
-                    val text = doc.getString("text") ?: return@mapNotNull null
-                    FamilyChatMessage(
-                        id = doc.id,
-                        senderId = senderId,
-                        text = text,
-                        createdAtMillis = doc.getTimestamp("createdAt")?.toDate()?.time ?: 0L,
-                        replyToMessageId = doc.getString("replyToMessageId") ?: "",
-                        replyToText = doc.getString("replyToText") ?: "",
-                        reactions = (doc.get("reactions") as? Map<*, *>)?.mapNotNull { (k, v) ->
-                            if (k is String && v is String) k to v else null
-                        }?.toMap() ?: emptyMap(),
-                        deliveredTo = (doc.get("deliveredTo") as? List<*>)?.filterIsInstance<String>() ?: emptyList(),
-                        seenBy = (doc.get("seenBy") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
-                    )
-                }
-                trySend(messages)
+                trySend(snapshot.documents.mapNotNull { it.toMessage() }.reversed())
             }
         awaitClose { registration.remove() }
     }
@@ -147,24 +135,7 @@ class FirebaseChatRepository(
                     return@addSnapshotListener
                 }
                 if (snapshot == null) return@addSnapshotListener
-                val recent = snapshot.documents.mapNotNull { doc ->
-                    val senderId = doc.getString("senderId") ?: return@mapNotNull null
-                    val text = doc.getString("text") ?: return@mapNotNull null
-                    FamilyChatMessage(
-                        id = doc.id,
-                        senderId = senderId,
-                        text = text,
-                        createdAtMillis = doc.getTimestamp("createdAt")?.toDate()?.time ?: 0L,
-                        replyToMessageId = doc.getString("replyToMessageId") ?: "",
-                        replyToText = doc.getString("replyToText") ?: "",
-                        reactions = (doc.get("reactions") as? Map<*, *>)?.mapNotNull { (k, v) ->
-                            if (k is String && v is String) k to v else null
-                        }?.toMap() ?: emptyMap(),
-                        deliveredTo = (doc.get("deliveredTo") as? List<*>)?.filterIsInstance<String>() ?: emptyList(),
-                        seenBy = (doc.get("seenBy") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
-                    )
-                }
-                trySend(recent)
+                trySend(snapshot.documents.mapNotNull { it.toMessage() })
             }
         awaitClose { registration.remove() }
     }
@@ -357,12 +328,14 @@ class FirebaseChatRepository(
 
     suspend fun markDelivered(chatId: String, messageIds: List<String>, uid: String) {
         if (messageIds.isEmpty()) return
-        val batch = db.batch()
-        messageIds.forEach { id ->
-            batch.update(db.collection("chats").document(chatId).collection("messages").document(id),
-                "deliveredTo", FieldValue.arrayUnion(uid))
+        val collection = db.collection("chats").document(chatId).collection("messages")
+        messageIds.chunked(450).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { id ->
+                batch.update(collection.document(id), "deliveredTo", FieldValue.arrayUnion(uid))
+            }
+            batch.commit().await()
         }
-        batch.commit().await()
     }
 
     suspend fun markSeen(chatId: String, messageIds: List<String>, uid: String) {
@@ -384,6 +357,24 @@ class FirebaseChatRepository(
         val ref = db.collection("chats").document(chatId).collection("messages").document(messageId)
         val reactionValue: Any = emoji ?: FieldValue.delete()
         ref.update(mapOf<String, Any>("reactions.$uid" to reactionValue)).await()
+    }
+
+    private fun DocumentSnapshot.toMessage(): FamilyChatMessage? {
+        val senderId = getString("senderId") ?: return null
+        val text = getString("text") ?: return null
+        return FamilyChatMessage(
+            id = id,
+            senderId = senderId,
+            text = text,
+            createdAtMillis = getTimestamp("createdAt")?.toDate()?.time ?: 0L,
+            replyToMessageId = getString("replyToMessageId") ?: "",
+            replyToText = getString("replyToText") ?: "",
+            reactions = (get("reactions") as? Map<*, *>)?.mapNotNull { (k, v) ->
+                if (k is String && v is String) k to v else null
+            }?.toMap() ?: emptyMap(),
+            deliveredTo = (get("deliveredTo") as? List<*>)?.filterIsInstance<String>() ?: emptyList(),
+            seenBy = (get("seenBy") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
+        )
     }
 
     private fun DocumentSnapshot.toConversation(): FamilyChatConversation? {

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Gold chat bubble with navy dots on the navy launcher background. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#E3B341"
+        android:pathData="M32,26h44a12,12 0 0 1 12,12v22a12,12 0 0 1 -12,12H50l-16,13v-13h-2a12,12 0 0 1 -12,-12V38a12,12 0 0 1 12,-12z" />
+    <path
+        android:fillColor="#17324D"
+        android:pathData="M40,49m-4.5,0a4.5,4.5 0 1,0 9,0a4.5,4.5 0 1,0 -9,0" />
+    <path
+        android:fillColor="#17324D"
+        android:pathData="M54,49m-4.5,0a4.5,4.5 0 1,0 9,0a4.5,4.5 0 1,0 -9,0" />
+    <path
+        android:fillColor="#17324D"
+        android:pathData="M68,49m-4.5,0a4.5,4.5 0 1,0 9,0a4.5,4.5 0 1,0 -9,0" />
+</vector>

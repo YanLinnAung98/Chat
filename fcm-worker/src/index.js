@@ -79,10 +79,7 @@ export default {
       }
       if (!caller) return json({ error: "caller_profile_missing" }, 403);
 
-      const tokens = tokenDocs
-        .filter(doc => doc.platform === "android" && isValidFcmToken(doc.token))
-        .slice(0, MAX_FCM_TOKENS)
-        .map(doc => doc.token);
+      const tokens = selectFcmTokens(tokenDocs);
       if (tokens.length === 0) return json({ error: "no_valid_recipient_tokens" }, 404);
 
       // Atomically claim both this call and a 30-second per-caller rate-limit slot.
@@ -122,6 +119,7 @@ export default {
 
 
 async function sendMessageNotifications(chatId, messageId, senderId, accessToken) {
+  if (!isSafeDocumentId(senderId)) return json({ error: "invalid_sender" }, 403);
   const [chat, message, sender] = await Promise.all([
     getDocument(accessToken, `chats/${chatId}`),
     getDocument(accessToken, `chats/${chatId}/messages/${messageId}`),
@@ -140,14 +138,13 @@ async function sendMessageNotifications(chatId, messageId, senderId, accessToken
   if (!(await claimMessageOnce(accessToken, chatId, messageId))) {
     return json({ ok: true, sent: 0, duplicate: true });
   }
-  const recipients = chat.memberIds.filter(uid => uid !== senderId);
+  const recipients = selectRecipientIds(chat.memberIds, senderId);
   const senderName = String(sender?.displayName || "Family Chat member").slice(0, 60);
   const preview = String(message.text || "New message").replace(/\s+/g, " ").slice(0, 120);
   let sent = 0;
   for (const recipientId of recipients) {
     const docs = await listDocuments(accessToken, `users/${recipientId}/fcmTokens`);
-    const tokens = docs.filter(doc => doc.platform === "android" && isValidFcmToken(doc.token))
-      .slice(0, MAX_FCM_TOKENS).map(doc => doc.token);
+    const tokens = selectFcmTokens(docs);
     if (!tokens.length) continue;
     const results = await Promise.all(tokens.map(token => sendFcm(accessToken, token, {
       type: "chat_message", chatId, messageId, senderId, recipientId,
@@ -178,6 +175,7 @@ async function claimMessageOnce(accessToken, chatId, messageId) {
 }
 
 async function issueLiveKitToken(callId, uid, googleToken, env) {
+  if (!isSafeDocumentId(uid)) return json({ error: "invalid_user" }, 403);
   for (const name of ["LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "LIVEKIT_URL"]) {
     if (typeof env[name] !== "string" || !env[name].trim()) {
       return json({ error: "livekit_not_configured" }, 503);
@@ -286,6 +284,22 @@ async function signLiveKitJwt(claims, secret) {
   const unsigned = `${base64url(JSON.stringify({ alg: "HS256", typ: "JWT" }))}.${base64url(JSON.stringify(claims))}`;
   const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(unsigned));
   return `${unsigned}.${base64urlBytes(new Uint8Array(signature))}`;
+}
+
+// Recipients come from the chat document; only well-formed, unique user IDs
+// may be interpolated into Firestore paths.
+export function selectRecipientIds(memberIds, senderId) {
+  if (!Array.isArray(memberIds)) return [];
+  return [...new Set(memberIds.filter(uid => uid !== senderId && isSafeDocumentId(uid)))];
+}
+
+// The same device token can be stored more than once (reinstalls, account
+// switches); send to each unique token once.
+export function selectFcmTokens(tokenDocs) {
+  const tokens = (tokenDocs || [])
+    .filter(doc => doc && doc.platform === "android" && isValidFcmToken(doc.token))
+    .map(doc => doc.token);
+  return [...new Set(tokens)].slice(0, MAX_FCM_TOKENS);
 }
 
 export function isSafeDocumentId(value) {

@@ -6,6 +6,8 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings as AndroidSettings
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -26,7 +28,10 @@ fun SettingsScreen(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit) {
     var messageVibration by remember { mutableStateOf(prefs.getBoolean("message_vibration", true)) }
     var callCameraDefault by remember { mutableStateOf(prefs.getBoolean("camera_default", false)) }
 
-    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
         Text("Settings", style = MaterialTheme.typography.headlineSmall)
         SettingsGroup("Appearance") {
             SettingsSwitch("Dark mode", "Use a darker app appearance", darkMode, onDarkModeChange)

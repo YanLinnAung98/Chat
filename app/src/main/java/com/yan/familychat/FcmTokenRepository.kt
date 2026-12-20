@@ -14,6 +14,24 @@ object FcmTokenRepository {
         saveToken(uid, token)
     }
 
+    /**
+     * Remove this device's FCM token before sign-out so the previous account's
+     * message/call notifications stop arriving on a shared phone. Best-effort:
+     * callers sign out even if this fails (the messaging service also checks
+     * that a notification's recipient matches the signed-in user).
+     */
+    suspend fun clearCurrentDeviceToken() {
+        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
+        val token = runCatching { FirebaseMessaging.getInstance().token.await() }.getOrNull()
+        if (token != null) {
+            runCatching {
+                FirebaseFirestore.getInstance().collection("users").document(uid)
+                    .collection("fcmTokens").document(tokenId(token)).delete().await()
+            }
+        }
+        runCatching { FirebaseMessaging.getInstance().deleteToken().await() }
+    }
+
     fun saveTokenForSignedInUser(token: String) {
         val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
         val id = tokenId(token)

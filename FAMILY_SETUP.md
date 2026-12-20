@@ -18,7 +18,7 @@ The alias is an internal sign-in identifier, not a mailbox. Do not expect email 
 
 ## Product scope
 
-- Included: 1:1 and group text chat, image/file sharing, push notifications, online/last seen, read receipts, profiles, voice calls and video calls.
+- Included: 1:1 and group text chat (reply, reactions, typing, delivered/seen receipts), push notifications for messages and incoming calls, profiles with photo upload, voice calls and video calls (LiveKit).
 - Explicitly excluded: voice messages and the admin system/admin panel.
 - Voice/video calls are separate features and may still need microphone/camera permissions.
 
@@ -39,7 +39,8 @@ The repository is public. Do not commit Firebase service-account credentials, pr
 ## Known limitations
 
 - Username aliases are not real mailboxes; account recovery requires a separate trusted recovery design.
-- The direct chat list and text-message screen use Firestore listeners; validate on physical devices. Group creation UI is still incomplete.
-- Push notifications, presence, read receipts, image/file upload and voice/video calling are not implemented.
+- The chat list and message screens use Firestore listeners; validate on physical devices.
+- Not implemented yet: chat photo/file attachments, online/last-seen presence, full Burmese/English localization, group per-member read roster, password recovery, signed release APK.
+- Merging `firestore.rules`/`storage.rules` or Worker source to GitHub does not deploy them: publish the rules in Firebase Console and deploy `fcm-worker/` to Cloudflare separately, then verify on two physical devices.
 - Legacy Admin Panel files may remain in the repository, but they are not part of the app and must not be used or expanded for this scope.
 - Debug APK build success is not production validation.

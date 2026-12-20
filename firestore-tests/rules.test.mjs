@@ -194,3 +194,69 @@ test("only direct-chat members can read and send chat messages", async () => {
     seenBy: ["outsider"]
   }));
 });
+
+function chatPayload(overrides = {}) {
+  return {
+    memberIds: ["caller", "callee"],
+    createdBy: "caller",
+    createdAt: serverTimestamp(),
+    type: "direct",
+    lastMessage: "",
+    lastMessageAt: serverTimestamp(),
+    lastMessageSenderId: "",
+    ...overrides
+  };
+}
+
+test("a member can create a valid direct chat", async () => {
+  await seedBase();
+  await assertSucceeds(setDoc(doc(dbFor("caller"), "chats/new-direct"), chatPayload()));
+});
+
+test("chat creation rejects duplicate or non-string memberIds", async () => {
+  await seedBase();
+  const db = dbFor("caller");
+  await assertFails(setDoc(doc(db, "chats/dup-members"), chatPayload({
+    memberIds: ["caller", "caller"]
+  })));
+  await assertFails(setDoc(doc(db, "chats/bad-member-type"), chatPayload({
+    memberIds: ["caller", 42]
+  })));
+  await assertFails(setDoc(doc(db, "chats/empty-member"), chatPayload({
+    memberIds: ["caller", ""]
+  })));
+});
+
+test("chat creation rejects malformed lastMessage fields", async () => {
+  await seedBase();
+  const db = dbFor("caller");
+  await assertFails(setDoc(doc(db, "chats/bad-last-message"), chatPayload({
+    lastMessage: "x".repeat(4001)
+  })));
+  await assertFails(setDoc(doc(db, "chats/bad-last-sender"), chatPayload({
+    lastMessageSenderId: 42
+  })));
+  const missing = chatPayload();
+  delete missing.lastMessage;
+  await assertFails(setDoc(doc(db, "chats/missing-last-message"), missing));
+});
+
+test("message creation limits reply preview size", async () => {
+  await seedBase();
+  const db = dbFor("callee");
+  const base = {
+    senderId: "callee",
+    text: "Reply",
+    type: "text",
+    createdAt: serverTimestamp(),
+    deliveredTo: ["callee"],
+    seenBy: ["callee"],
+    replyToMessageId: "message-1"
+  };
+  await assertSucceeds(setDoc(doc(db, "chats/direct-1/messages/reply-ok"), {
+    ...base, replyToText: "x".repeat(500)
+  }));
+  await assertFails(setDoc(doc(db, "chats/direct-1/messages/reply-too-long"), {
+    ...base, replyToText: "x".repeat(501)
+  }));
+});

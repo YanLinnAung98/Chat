@@ -1,5 +1,6 @@
 package com.yan.familychat
 
+import android.content.Intent
 import android.os.Bundle
 import android.media.AudioManager
 import android.media.ToneGenerator
@@ -10,6 +11,7 @@ import android.os.Build
 import android.content.pm.PackageManager
 import android.Manifest
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -38,6 +40,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -56,19 +59,42 @@ private val Navy = Color(0xFF17324D)
 private val Teal = Color(0xFF19A7A0)
 private val Page = Color(0xFFF5F7FA)
 
+/** Notification tap target: open this chat, or surface this incoming call. */
+data class FamilyChatDeepLink(val chatId: String? = null, val callId: String? = null)
+
 class MainActivity : ComponentActivity() {
+    private val pendingDeepLink = mutableStateOf<FamilyChatDeepLink?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingDeepLink.value = deepLinkFrom(intent)
         setContent {
             val prefs = getSharedPreferences("family_chat_settings", MODE_PRIVATE)
             var darkMode by remember { mutableStateOf(prefs.getBoolean("dark_mode", false)) }
             FamilyChatTheme(darkMode) {
-                AuthGate(darkMode) { enabled ->
+                AuthGate(
+                    darkMode = darkMode,
+                    deepLink = pendingDeepLink.value,
+                    onDeepLinkConsumed = { pendingDeepLink.value = null }
+                ) { enabled ->
                     darkMode = enabled
                     prefs.edit().putBoolean("dark_mode", enabled).apply()
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        deepLinkFrom(intent)?.let { pendingDeepLink.value = it }
+    }
+
+    private fun deepLinkFrom(intent: Intent?): FamilyChatDeepLink? {
+        val chatId = intent?.getStringExtra("open_chat_id")?.takeIf { it.isNotBlank() }
+        val callId = intent?.getStringExtra("incoming_call_id")?.takeIf { it.isNotBlank() }
+        return if (chatId == null && callId == null) null
+        else FamilyChatDeepLink(chatId = chatId, callId = callId)
     }
 }
 
@@ -88,9 +114,21 @@ private fun FamilyChatTheme(darkMode: Boolean, content: @Composable () -> Unit) 
 }
 
 @Composable
-private fun AuthGate(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit) {
+private fun AuthGate(
+    darkMode: Boolean,
+    deepLink: FamilyChatDeepLink?,
+    onDeepLinkConsumed: () -> Unit,
+    onDarkModeChange: (Boolean) -> Unit
+) {
     val auth = remember { FirebaseAuth.getInstance() }
     val repository = remember { FirebaseAccountRepository() }
+    val scope = rememberCoroutineScope()
+    val signOut: () -> Unit = {
+        scope.launch {
+            FcmTokenRepository.clearCurrentDeviceToken()
+            auth.signOut()
+        }
+    }
     var currentUser by remember { mutableStateOf(auth.currentUser) }
     var profileState by remember { mutableStateOf("checking") }
     var profileError by remember { mutableStateOf("") }
@@ -120,16 +158,16 @@ private fun AuthGate(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit) {
 
     when {
         currentUser == null -> AuthScreen()
-        profileState == "ready" -> FamilyChatApp(darkMode, onDarkModeChange)
+        profileState == "ready" -> FamilyChatApp(darkMode, onDarkModeChange, deepLink, onDeepLinkConsumed)
         profileState == "incomplete" -> ProfileRecoveryScreen(
             initialUsername = currentUser?.email?.substringBefore("@").orEmpty(),
             onCompleted = { profileState = "ready" },
-            onSignOut = { auth.signOut() }
+            onSignOut = signOut
         )
         profileState == "error" -> ProfileCheckErrorScreen(
             message = profileError,
             onRetry = { retryToken++ },
-            onSignOut = { auth.signOut() }
+            onSignOut = signOut
         )
         else -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(color = Teal)
@@ -257,7 +295,12 @@ private fun AuthScreen() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FamilyChatApp(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit) {
+private fun FamilyChatApp(
+    darkMode: Boolean,
+    onDarkModeChange: (Boolean) -> Unit,
+    deepLink: FamilyChatDeepLink?,
+    onDeepLinkConsumed: () -> Unit
+) {
     val auth = remember { FirebaseAuth.getInstance() }
     val uid = auth.currentUser?.uid ?: return
     val appContext = androidx.compose.ui.platform.LocalContext.current
@@ -276,10 +319,14 @@ private fun FamilyChatApp(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit
     val chats by repository.observeConversations(uid).collectAsState(initial = emptyList())
     val users by repository.observeUsers().collectAsState(initial = emptyList())
     val chatIds = chats.map { it.id }
+    // Unread counts from the same recent-message window used for delivery
+    // receipts; no schema change needed (capped at the 40-message window).
+    val unreadCounts = remember { mutableStateMapOf<String, Int>() }
     LaunchedEffect(chatIds, uid) {
         chatIds.forEach { chatId ->
             launch {
                 repository.observeRecentMessages(chatId).collect { recent ->
+                    unreadCounts[chatId] = recent.count { it.senderId != uid && uid !in it.seenBy }
                     val undelivered = recent.filter { it.senderId != uid && uid !in it.deliveredTo }.map { it.id }
                     if (undelivered.isNotEmpty()) {
                         runCatching { repository.markDelivered(chatId, undelivered, uid) }
@@ -298,6 +345,32 @@ private fun FamilyChatApp(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit
     var selectedGroupMembers by remember { mutableStateOf(setOf<String>()) }
     var groupBusy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+    val usersById = users.associateBy { it.uid }
+    fun titleFor(chat: FamilyChatConversation): String =
+        if (chat.type == "group") chat.title.ifBlank { "Group chat" }
+        else usersById[chat.memberIds.firstOrNull { it != uid }]?.displayName ?: "Private chat"
+
+    // Notification tap: open the chat once the conversation list has loaded.
+    // An incoming-call tap needs no navigation — the ringing-call dialog below
+    // is driven by the call listener — so it is simply consumed.
+    LaunchedEffect(deepLink, chats) {
+        val link = deepLink ?: return@LaunchedEffect
+        when {
+            link.chatId != null -> {
+                val target = chats.firstOrNull { it.id == link.chatId }
+                if (target != null) {
+                    selectedChat = target
+                    onDeepLinkConsumed()
+                } else if (chats.isNotEmpty()) {
+                    // Loaded list has no such chat (hidden or removed); drop the
+                    // link instead of opening it unexpectedly much later.
+                    onDeepLinkConsumed()
+                }
+            }
+            link.callId != null -> onDeepLinkConsumed()
+        }
+    }
+
     val callRepository = remember { FirebaseCallRepository() }
     val incomingCalls by callRepository.observeIncomingCalls(uid).collectAsState(initial = emptyList())
     var acceptedIncomingCall by remember { mutableStateOf<FamilyCall?>(null) }
@@ -335,7 +408,14 @@ private fun FamilyChatApp(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit
     }
 
     if (selectedChat != null) {
-        ChatScreen(chat = selectedChat!!, uid = uid, repository = repository, onBack = { selectedChat = null })
+        ChatScreen(
+            chat = selectedChat!!,
+            uid = uid,
+            repository = repository,
+            title = titleFor(selectedChat!!),
+            usersById = usersById,
+            onBack = { selectedChat = null }
+        )
         return
     }
 
@@ -494,11 +574,10 @@ private fun FamilyChatApp(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit
                 item { Text("CHATS", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                 if (chats.isEmpty()) item { EmptyFeature("No conversations yet. Tap + to start a chat.") }
                 items(chats, key = { it.id }) { chat ->
-                    val other = users.firstOrNull { it.uid != uid && it.uid in chat.memberIds }
-                    val title = if (chat.type == "group") chat.title.ifBlank { "Group chat" } else other?.displayName ?: "Private chat"
                     ConversationRow(
-                        title = title,
+                        title = titleFor(chat),
                         preview = chat.lastMessage.ifBlank { "Start a conversation" },
+                        unreadCount = unreadCounts[chat.id] ?: 0,
                         onClick = { selectedChat = chat },
                         onRemove = {
                             scope.launch {
@@ -549,14 +628,19 @@ private fun FamilyChatApp(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit
                 }
                 if (users.none { it.uid != uid }) item { EmptyFeature("No other accounts yet.") }
             }
-            2 -> ProfileScreen(uid, users.firstOrNull { it.uid == uid }) { auth.signOut() }
+            2 -> ProfileScreen(uid, users.firstOrNull { it.uid == uid }) {
+                scope.launch {
+                    FcmTokenRepository.clearCurrentDeviceToken()
+                    auth.signOut()
+                }
+            }
             else -> SettingsScreen(darkMode, onDarkModeChange)
         }
     }
 }
 
 @Composable
-private fun ConversationRow(title: String, preview: String, onClick: () -> Unit, onRemove: () -> Unit) {
+private fun ConversationRow(title: String, preview: String, unreadCount: Int, onClick: () -> Unit, onRemove: () -> Unit) {
     var menuExpanded by remember { mutableStateOf(false) }
     Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 1.dp) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -568,7 +652,27 @@ private fun ConversationRow(title: String, preview: String, onClick: () -> Unit,
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                        Text(preview, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1)
+                        Text(
+                            preview,
+                            color = if (unreadCount > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            fontWeight = if (unreadCount > 0) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                    }
+                    if (unreadCount > 0) {
+                        Box(
+                            Modifier.background(Teal, CircleShape).padding(horizontal = 8.dp, vertical = 2.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                if (unreadCount >= 40) "40+" else unreadCount.toString(),
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Spacer(Modifier.width(4.dp))
                     }
                 }
             }
@@ -591,9 +695,17 @@ private fun ChatScreen(
     chat: FamilyChatConversation,
     uid: String,
     repository: FirebaseChatRepository,
+    title: String,
+    usersById: Map<String, FamilyChatUser>,
     onBack: () -> Unit
 ) {
-    val messages by repository.observeMessages(chat.id).collectAsState(initial = emptyList())
+    // System Back returns to the chat list instead of leaving the app.
+    BackHandler { onBack() }
+    // Load the latest 100 messages; "load older" raises the window.
+    var messageLimit by rememberSaveable(chat.id) { mutableLongStateOf(100L) }
+    val messages by remember(chat.id, messageLimit) {
+        repository.observeMessages(chat.id, messageLimit)
+    }.collectAsState(initial = emptyList())
     val typingUsers by repository.observeTyping(chat.id).collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -606,7 +718,7 @@ private fun ChatScreen(
         else -> if (darkMode) Color(0xFF174E49) else Color(0xFFDDF4F0)
     }
     val outgoingMessageTextColor = if (darkMode) Color(0xFFF4F7FA) else Color(0xFF17212B)
-    var draft by remember { mutableStateOf("") }
+    var draft by rememberSaveable(chat.id) { mutableStateOf("") }
     var replyTarget by remember { mutableStateOf<FamilyChatMessage?>(null) }
     var typingJob by remember { mutableStateOf<Job?>(null) }
     val sendMutex = remember(chat.id) { kotlinx.coroutines.sync.Mutex() }
@@ -618,8 +730,18 @@ private fun ChatScreen(
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) {
             val lastVisibleIndex = messageListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
-            val wasNearBottom = lastVisibleIndex == null || lastVisibleIndex >= messages.lastIndex - 1
-            if (wasNearBottom) messageListState.animateScrollToItem(messages.lastIndex)
+            val indexOffset = if (messages.size >= messageLimit) 1 else 0
+            val wasNearBottom = lastVisibleIndex == null || lastVisibleIndex >= messages.lastIndex + indexOffset - 1
+            if (wasNearBottom) messageListState.animateScrollToItem(messages.lastIndex + indexOffset)
+        }
+    }
+    var pendingAnchorId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(messages) {
+        val anchor = pendingAnchorId ?: return@LaunchedEffect
+        val index = messages.indexOfFirst { it.id == anchor }
+        if (index >= 0) {
+            messageListState.scrollToItem(index + if (messages.size >= messageLimit) 1 else 0)
+            pendingAnchorId = null
         }
     }
     LaunchedEffect(highlightedMessageId) {
@@ -662,7 +784,7 @@ private fun ChatScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (chat.type == "group") chat.title.ifBlank { "Group chat" } else "Private chat", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold) },
+                title = { Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, maxLines = 1) },
                 navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
                 actions = {
                     IconButton(onClick = { if (chat.type == "direct") activeCallMode = "audio" else error = "Voice Call သည် တစ်ဦးချင်း Chat တွင်သာ ရပါတယ်။" }) { Icon(Icons.Default.Call, contentDescription = "Voice call") }
@@ -754,9 +876,28 @@ private fun ChatScreen(
                 contentPadding = PaddingValues(vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (messages.size >= messageLimit) {
+                    item(key = "load-older") {
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            TextButton(onClick = {
+                                pendingAnchorId = messages.firstOrNull()?.id
+                                messageLimit += 100L
+                            }) { Text("အရင် message များ ထပ်ကြည့်ရန်") }
+                        }
+                    }
+                }
                 items(messages, key = { it.id }) { message ->
                     var horizontalDrag by remember(message.id) { mutableFloatStateOf(0f) }
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (message.senderId == uid) Alignment.End else Alignment.Start) {
+                        if (chat.type == "group" && message.senderId != uid) {
+                            Text(
+                                usersById[message.senderId]?.displayName ?: "Family member",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Teal,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(start = 6.dp, bottom = 2.dp)
+                            )
+                        }
                         AnimatedVisibility(
                             visible = reactionPickerMessageId == message.id,
                             enter = fadeIn() + scaleIn(),
@@ -816,7 +957,8 @@ private fun ChatScreen(
                                         modifier = Modifier.clickable {
                                             val originalIndex = messages.indexOfFirst { it.id == message.replyToMessageId }
                                             if (originalIndex >= 0) {
-                                                scope.launch { messageListState.animateScrollToItem(originalIndex) }
+                                                val indexOffset = if (messages.size >= messageLimit) 1 else 0
+                                                scope.launch { messageListState.animateScrollToItem(originalIndex + indexOffset) }
                                                 highlightedMessageId = message.replyToMessageId
                                             }
                                         },
@@ -837,6 +979,14 @@ private fun ChatScreen(
                                 contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp),
                                 onClick = { reactionPickerMessageId = if (reactionPickerMessageId == message.id) null else message.id }
                             ) { Text("＋", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
+                            val timeLabel = formatMessageTime(message.createdAtMillis)
+                            if (timeLabel.isNotEmpty()) {
+                                Text(
+                                    timeLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             if (message.senderId == uid) {
                                 val peerSeen = message.seenBy.any { it != uid }
                                 val peerDelivered = message.deliveredTo.any { it != uid }
@@ -859,4 +1009,15 @@ private fun EmptyFeature(message: String) {
     Box(Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
         Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+private fun formatMessageTime(millis: Long): String {
+    if (millis <= 0L) return ""
+    val now = java.util.Calendar.getInstance()
+    val then = java.util.Calendar.getInstance().apply { timeInMillis = millis }
+    val sameDay = now.get(java.util.Calendar.YEAR) == then.get(java.util.Calendar.YEAR) &&
+        now.get(java.util.Calendar.DAY_OF_YEAR) == then.get(java.util.Calendar.DAY_OF_YEAR)
+    val pattern = if (sameDay) "HH:mm" else "d MMM HH:mm"
+    return java.text.SimpleDateFormat(pattern, java.util.Locale.getDefault())
+        .format(java.util.Date(millis))
 }

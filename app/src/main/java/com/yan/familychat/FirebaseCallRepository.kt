@@ -16,8 +16,6 @@ data class FamilyCall(
     val calleeId: String,
     val mode: String,
     val status: String,
-    val offerSdp: String = "",
-    val answerSdp: String? = null,
     val createdAtMillis: Long = 0L
 )
 
@@ -51,8 +49,12 @@ class FirebaseCallRepository(
     }
 
     fun observeIncomingCalls(uid: String): Flow<List<FamilyCall>> = callbackFlow {
+        // Only ringing calls matter here; limiting the query stops the listener
+        // from re-reading the user's whole call history on every change.
         val registration: ListenerRegistration = db.collection("calls")
             .whereEqualTo("calleeId", uid)
+            .whereEqualTo("status", "ringing")
+            .limit(20)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     trySend(emptyList())
@@ -97,31 +99,7 @@ class FirebaseCallRepository(
         ).await()
     }
 
-    suspend fun addIceCandidate(callId: String, fromCaller: Boolean, uid: String, candidate: Map<String, Any>) {
-        val collection = if (fromCaller) "callerCandidates" else "calleeCandidates"
-        db.collection("calls").document(callId).collection(collection).add(
-            mapOf(
-                "senderId" to uid,
-                "candidate" to candidate,
-                "createdAt" to FieldValue.serverTimestamp()
-            )
-        ).await()
-    }
-
-    fun observeIceCandidates(callId: String, fromCaller: Boolean): Flow<List<Map<String, Any>>> = callbackFlow {
-        val collection = if (fromCaller) "callerCandidates" else "calleeCandidates"
-        val registration = db.collection("calls").document(callId).collection(collection)
-            .addSnapshotListener { snapshot, _ ->
-                trySend(snapshot?.documents.orEmpty().mapNotNull { document ->
-                    document.data?.toMutableMap()?.apply { put("_id", document.id) }
-                })
-            }
-        awaitClose { registration.remove() }
-    }
-
     private fun DocumentSnapshot.toFamilyCall(): FamilyCall? {
-        val offer = get("offer") as? Map<*, *>
-        val answer = get("answer") as? Map<*, *>
         return FamilyCall(
             id = id,
             chatId = getString("chatId").orEmpty(),
@@ -129,8 +107,6 @@ class FirebaseCallRepository(
             calleeId = getString("calleeId").orEmpty(),
             mode = getString("mode") ?: "audio",
             status = getString("status") ?: "ended",
-            offerSdp = offer?.get("sdp") as? String ?: "",
-            answerSdp = answer?.get("sdp") as? String,
             createdAtMillis = getTimestamp("createdAt")?.toDate()?.time ?: 0L
         )
     }

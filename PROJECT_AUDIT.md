@@ -1,6 +1,6 @@
 # Family Chat — Engineering Audit
 
-Last reviewed: 2026-12-15. This is a source/CI audit only. Production Firebase state, deployed Cloudflare Worker state, and physical Android device behavior cannot be inspected from repository source alone.
+Last reviewed: 2026-12-20 (v0.2.0 upgrade batch in source; deployment and device verification still outstanding). This is a source/CI audit only. Production Firebase state, deployed Cloudflare Worker state, and physical Android device behavior cannot be inspected from repository source alone.
 
 ## Executive assessment
 
@@ -26,6 +26,7 @@ Excluded:
 - PR #8 merged: preserve last rendered messages, delivery-receipt state, typing and user-directory state during transient listener errors.
 - PR #9 merged: do not end a shared call when a local LiveKit connection exception occurs; surface a local error and preserve the other participant's call state; propagate coroutine cancellation correctly.
 - PR #10 merged: show LiveKit Connected only after room.connect() succeeds, not merely after creating a Room object.
+- v0.2.0 batch (2026-12-20): notification deep-link, sign-out FCM token clearing + recipient check in the messaging service, scrollable Settings/Profile, chat/sender names, timestamps, unread badges, BackHandler, saveable draft, message pagination (latest 100 + load older), chunked markDelivered, ringing-only incoming-call listener, firestore.rules hardening (unique string memberIds, lastMessage/replyToText limits) with emulator tests, Worker recipient safe-ID validation + token dedupe, dead WebRTC ICE code and unused dependencies removed, adaptive app icon. Not yet production-deployed or device-verified.
 - Main commit b8809989ca1a6300853144919c9c2452ff8651a0 built successfully in Android CI run #195.
 - CI run #195 passed Worker source validation and unit tests, Firebase Functions source validation, Firestore Emulator rules tests, Android debug APK assembly and artifact upload.
 - Latest debug APK artifact ID: 16887295480; generated 2026-12-15; artifact retention expires 2026-12-22.

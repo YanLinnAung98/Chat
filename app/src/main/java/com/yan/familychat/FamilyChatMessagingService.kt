@@ -10,6 +10,7 @@ import android.media.RingtoneManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 
@@ -22,6 +23,9 @@ class FamilyChatMessagingService : FirebaseMessagingService() {
         val prefs = getSharedPreferences("family_chat_settings", MODE_PRIVATE)
         if (!prefs.getBoolean("notifications", true)) return
         val data = message.data
+        // On a shared phone the FCM token can briefly outlive a sign-out.
+        // Never show another account's message/call notification.
+        val currentUid = FirebaseAuth.getInstance().currentUser?.uid ?: return
         val openApp = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             data["chatId"]?.let { putExtra("open_chat_id", it) }
@@ -34,7 +38,7 @@ class FamilyChatMessagingService : FirebaseMessagingService() {
             "incoming_call" -> {
                 val callId = data["callId"] ?: return
                 val calleeId = data["calleeId"] ?: return
-                if (calleeId.isBlank()) return
+                if (calleeId.isBlank() || calleeId != currentUid) return
                 val mode = if (data["mode"] == "video") "video" else "audio"
                 val callerName = data["callerName"]?.take(60)?.ifBlank { "Family Chat member" } ?: "Family Chat member"
                 CallNotificationChannels.ensure(this)
@@ -48,7 +52,7 @@ class FamilyChatMessagingService : FirebaseMessagingService() {
             "chat_message" -> {
                 val chatId = data["chatId"] ?: return
                 val recipientId = data["recipientId"] ?: return
-                if (recipientId.isBlank()) return
+                if (recipientId.isBlank() || recipientId != currentUid) return
                 val senderId = data["senderId"] ?: return
                 CallNotificationChannels.ensure(this)
                 channelId = CallNotificationChannels.MESSAGES

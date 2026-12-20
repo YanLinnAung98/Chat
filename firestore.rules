@@ -9,6 +9,24 @@ service cloud.firestore {
     function familyMember() {
       return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
     }
+    // memberIds must be unique, non-empty strings. Rules have no loops, so
+    // each position (max 10 members) is checked explicitly.
+    function validMemberIds(ids) {
+      return ids is list
+        && ids.size() >= 2
+        && ids.size() <= 10
+        && ids.toSet().size() == ids.size()
+        && (ids.size() <= 0 || (ids[0] is string && ids[0].size() >= 1 && ids[0].size() <= 128))
+        && (ids.size() <= 1 || (ids[1] is string && ids[1].size() >= 1 && ids[1].size() <= 128))
+        && (ids.size() <= 2 || (ids[2] is string && ids[2].size() >= 1 && ids[2].size() <= 128))
+        && (ids.size() <= 3 || (ids[3] is string && ids[3].size() >= 1 && ids[3].size() <= 128))
+        && (ids.size() <= 4 || (ids[4] is string && ids[4].size() >= 1 && ids[4].size() <= 128))
+        && (ids.size() <= 5 || (ids[5] is string && ids[5].size() >= 1 && ids[5].size() <= 128))
+        && (ids.size() <= 6 || (ids[6] is string && ids[6].size() >= 1 && ids[6].size() <= 128))
+        && (ids.size() <= 7 || (ids[7] is string && ids[7].size() >= 1 && ids[7].size() <= 128))
+        && (ids.size() <= 8 || (ids[8] is string && ids[8].size() >= 1 && ids[8].size() <= 128))
+        && (ids.size() <= 9 || (ids[9] is string && ids[9].size() >= 1 && ids[9].size() <= 128));
+    }
 
     match /admins/{uid} {
       allow get: if signedIn() && request.auth.uid == uid;
@@ -94,13 +112,23 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly([
           'memberIds','createdBy','createdAt','type','lastMessage','lastMessageAt','lastMessageSenderId','title'
         ])
-        && request.resource.data.memberIds is list
-        && request.resource.data.memberIds.size() >= 2
-        && request.resource.data.memberIds.size() <= 10
+        && request.resource.data.keys().hasAll([
+          'memberIds','createdBy','createdAt','type','lastMessage','lastMessageAt','lastMessageSenderId'
+        ])
+        && validMemberIds(request.resource.data.memberIds)
         && request.auth.uid in request.resource.data.memberIds
         && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
         && request.resource.data.type in ['direct','group']
         && (request.resource.data.type != 'direct' || request.resource.data.memberIds.size() == 2)
+        && request.resource.data.lastMessage is string
+        && request.resource.data.lastMessage.size() <= 4000
+        && request.resource.data.lastMessageAt == request.time
+        && request.resource.data.lastMessageSenderId is string
+        && request.resource.data.lastMessageSenderId.size() <= 128
+        && (!request.resource.data.keys().hasAny(['title'])
+          || (request.resource.data.title is string
+            && request.resource.data.title.size() <= 60))
         && (request.resource.data.type != 'group'
           || (request.resource.data.title is string
             && request.resource.data.title.size() >= 1
@@ -135,9 +163,12 @@ service cloud.firestore {
           && request.resource.data.type == 'text'
           && request.resource.data.createdAt == request.time
           && (!request.resource.data.keys().hasAny(['replyToMessageId'])
-            || request.resource.data.replyToMessageId is string)
+            || (request.resource.data.replyToMessageId is string
+              && request.resource.data.replyToMessageId.size() >= 1
+              && request.resource.data.replyToMessageId.size() <= 128))
           && (!request.resource.data.keys().hasAny(['replyToText'])
-            || request.resource.data.replyToText is string)
+            || (request.resource.data.replyToText is string
+              && request.resource.data.replyToText.size() <= 500))
           && (!request.resource.data.keys().hasAny(['deliveredTo'])
             || request.resource.data.deliveredTo == [request.auth.uid])
           && (!request.resource.data.keys().hasAny(['seenBy'])

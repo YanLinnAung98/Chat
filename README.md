@@ -36,6 +36,7 @@ Native Android messaging app built with Kotlin, Jetpack Compose, Firebase Authen
 - Incoming-call and new-message FCM notification channels with configurable sound/vibration; local sent-message sound controls.
 - Authenticated Cloudflare Worker message-push delivery after a message is written.
 - Firestore and Storage rules.
+- v0.2.0: notification tap opens the chat (deep link), sign-out clears the device FCM token, scrollable Settings/Profile, chat/sender names, message timestamps, unread badges, Back returns to the chat list, draft survives rotation, message history pages in (latest 100, load older), app icon. Source only — production rules/Worker deployment and two-device verification are still required.
 
 ## Known limitations and release gates
 
