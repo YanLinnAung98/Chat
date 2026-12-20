@@ -4,3 +4,6 @@ compatibility_date = "2026-12-14"
 
 [observability]
 enabled = true
+
+[vars]
+FIREBASE_WEB_API_KEY = "AIzaSyD_ZVDzYMDxLXh_ebDlnSp3aqzIeHdM0Rc"
