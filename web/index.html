@@ -49,9 +49,14 @@ body.dark{color-scheme:dark;--bg:#0d1422;--panel:#151f30;--ink:#edf2ff;--muted:#
 <div id="incomingCallBanner" class="hidden" role="alert" style="position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:30;max-width:min(92vw,520px);background:#101b2d;color:#fff;border-radius:16px;padding:14px 18px;box-shadow:0 18px 55px #0006;text-align:center"><div style="font-weight:800" id="incomingCallTitle">Incoming call — answer on your phone</div><div style="font-size:13px;color:#c4cde0;margin-top:4px" id="incomingCallDetail">ဖုန်း app မှာ ကိုင်ပါ။ Web မှာ ကိုင်၍ မရပါ။</div></div><script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {getAuth,createUserWithEmailAndPassword,signInWithEmailAndPassword,onAuthStateChanged,signOut,deleteUser} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import {getFirestore,doc,getDoc,setDoc,runTransaction,collection,query,where,orderBy,limit,onSnapshot,writeBatch,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import {getFirestore,doc,getDoc,setDoc,deleteDoc,runTransaction,collection,query,where,orderBy,limit,onSnapshot,writeBatch,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 const firebaseConfig={apiKey:"AIzaSyD_ZVDzYMDxLXh_ebDlnSp3aqzIeHdM0Rc",authDomain:"chat-a447e.firebaseapp.com",projectId:"chat-a447e",storageBucket:"chat-a447e.firebasestorage.app",messagingSenderId:"376540218631",appId:"1:376540218631:web:ebb9f6914c63235decb1a2",measurementId:"G-YPBM12CC6L"};
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app);
+// Same Cloudflare Worker URL as the Android FCM_WORKER_URL build variable.
+// It is not stored in this repository, so set it here before deploying the
+// web companion; while empty, web sends still work but phones get no push
+// for web-sent messages. The Worker allows CORS only from this Pages origin.
+const WORKER_URL="https://family-chat-fcm.yanlinnaunginfo.workers.dev/";
 const $=id=>document.getElementById(id);let registerMode=false,currentUser=null,profile=null,activeChat=null,users=[],chats=[],unsubs=[],messageUnsub=null,lang=localStorage.getItem("fc-lang")||"en";
 let incomingCallUnsub=null;
 const alias=u=>u.trim().toLowerCase()+"@chat-a447e.firebaseapp.com";
@@ -70,14 +75,17 @@ function startListeners(){const uid=currentUser.uid;unsubs.push(onSnapshot(query
 function peerFor(chat){const peer=(chat.memberIds||[]).find(id=>id!==currentUser.uid);return users.find(u=>u.uid===peer)}
 function titleFor(chat){if(chat.type==="group")return chat.title||"Group chat";const p=peerFor(chat);return p?.displayName||p?.username||"New conversation"}
 function renderChats(){const q=$("search").value.toLowerCase();const filtered=chats.filter(c=>(titleFor(c)+" "+(c.lastMessage||"")).toLowerCase().includes(q));$("chatList").innerHTML=filtered.length?filtered.map(c=>{const p=peerFor(c),name=titleFor(c),selected=activeChat?.id===c.id;return '<button class="chat-item '+(selected?"active":"")+'" data-chat="'+clean(c.id)+'"><div class="avatar">'+clean(initials(name))+'</div><div class="chat-meta"><div class="chat-top"><span class="chat-name">'+clean(name)+'</span><span class="chat-time">'+timeLabel(c.lastMessageAt)+'</span></div><div class="chat-preview">'+clean(c.lastMessage||"Start a conversation")+'</div></div></button>'}).join(""):'<div style="padding:20px;color:var(--muted);font-size:13px;line-height:1.6">No conversations yet.<br>Tap ＋ to start a chat.</div>';document.querySelectorAll("[data-chat]").forEach(b=>b.onclick=()=>openChat(b.dataset.chat))}
-async function openChat(id){const chat=chats.find(c=>c.id===id);if(!chat)return;activeChat=chat;$("messageInput").value="";$("callNote").classList.remove("hidden");const name=titleFor(chat);$("welcome").classList.add("hidden");$("roomHeader").classList.remove("hidden");$("messages").classList.remove("hidden");$("composer").classList.remove("hidden");$("roomName").textContent=name;$("roomAvatar").textContent=initials(name);$("roomStatus").textContent=chat.type==="group"?"Group conversation":"Private conversation";$("shell").classList.add("room-open");renderChats();if(messageUnsub)messageUnsub();messageUnsub=onSnapshot(query(collection(db,"chats",id,"messages"),orderBy("createdAt","desc"),limit(100)),s=>{const box=$("messages");box.innerHTML=s.docs.slice().reverse().map(d=>{const m=d.data(),mine=m.senderId===currentUser.uid;const sender=(!mine&&chat.type==="group")?users.find(u=>u.uid===m.senderId):null;const senderLabel=sender?'<div style="font-size:11px;font-weight:800;color:var(--brand);margin-bottom:3px">'+clean(sender.displayName||sender.username||"Member")+"</div>":"";return '<div class="bubble-row '+(mine?"mine":"")+'"><div class="bubble">'+senderLabel+clean(m.text)+'<div class="bubble-time">'+timeLabel(m.createdAt)+'</div></div></div>'}).join("");box.scrollTop=box.scrollHeight},e=>{console.error(e);$("messages").innerHTML='<div class="notice">Unable to load messages. Check chat membership rules.</div>'})}
+async function openChat(id){const chat=chats.find(c=>c.id===id);if(!chat)return;activeChat=chat;$("messageInput").value="";$("callNote").classList.remove("hidden");const name=titleFor(chat);$("welcome").classList.add("hidden");$("roomHeader").classList.remove("hidden");$("messages").classList.remove("hidden");$("composer").classList.remove("hidden");$("roomName").textContent=name;$("roomAvatar").textContent=initials(name);$("roomStatus").textContent=chat.type==="group"?"Group conversation":"Private conversation";$("shell").classList.add("room-open");renderChats();if(messageUnsub)messageUnsub();messageUnsub=onSnapshot(query(collection(db,"chats",id,"messages"),orderBy("createdAt","desc"),limit(100)),s=>{const box=$("messages");box.innerHTML=s.docs.slice().reverse().map(d=>{const m=d.data(),mine=m.senderId===currentUser.uid;const sender=(!mine&&chat.type==="group")?users.find(u=>u.uid===m.senderId):null;const senderLabel=sender?'<div style="font-size:11px;font-weight:800;color:var(--brand);margin-bottom:3px">'+clean(sender.displayName||sender.username||"Member")+"</div>":"";const shown=m.deletedAt?"ဖျက်ထားသော message":m.text;const edited=m.editedAt&&!m.deletedAt?' <span style="opacity:.65;font-size:11px">(edited)</span>':"";return '<div class="bubble-row '+(mine?"mine":"")+'"><div class="bubble">'+senderLabel+clean(shown)+edited+'<div class="bubble-time">'+timeLabel(m.createdAt)+'</div></div></div>'}).join("");box.scrollTop=box.scrollHeight},e=>{console.error(e);$("messages").innerHTML='<div class="notice">Unable to load messages. Check chat membership rules.</div>'})}
 function closeChat(){activeChat=null;$("messageInput").value="";$("callNote").classList.add("hidden");if(messageUnsub)messageUnsub();messageUnsub=null;$("shell").classList.remove("room-open");$("roomHeader").classList.add("hidden");$("messages").classList.add("hidden");$("composer").classList.add("hidden");$("welcome").classList.remove("hidden");renderChats()}
 $("backBtn").onclick=closeChat;
-$("composer").addEventListener("submit",async e=>{e.preventDefault();const text=$("messageInput").value.trim();if(!text||!activeChat)return;$("messageInput").disabled=true;try{const chatRef=doc(db,"chats",activeChat.id),messageRef=doc(collection(db,"chats",activeChat.id,"messages")),batch=writeBatch(db);batch.set(messageRef,{senderId:currentUser.uid,text,type:"text",createdAt:serverTimestamp()});batch.update(chatRef,{lastMessage:text,lastMessageAt:serverTimestamp(),lastMessageSenderId:currentUser.uid});await batch.commit();$("messageInput").value=""}catch(err){alert(friendlyError(err))}finally{$("messageInput").disabled=false;$("messageInput").focus()}});
+$("composer").addEventListener("submit",async e=>{e.preventDefault();const text=$("messageInput").value.trim();if(!text||!activeChat)return;$("messageInput").disabled=true;try{const chatRef=doc(db,"chats",activeChat.id),messageRef=doc(collection(db,"chats",activeChat.id,"messages")),batch=writeBatch(db);batch.set(messageRef,{senderId:currentUser.uid,text,type:"text",createdAt:serverTimestamp(),deliveredTo:[currentUser.uid],seenBy:[currentUser.uid]});batch.update(chatRef,{lastMessage:text,lastMessageAt:serverTimestamp(),lastMessageSenderId:currentUser.uid});await batch.commit();$("messageInput").value="";notifyWorkerMessage(activeChat.id,messageRef.id)}catch(err){alert(friendlyError(err))}finally{$("messageInput").disabled=false;$("messageInput").focus()}});
 $("messageInput").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("composer").requestSubmit()}});
+// Best-effort push for web-sent messages, mirroring Android: the message is
+// already saved, so a Worker/CORS failure must never surface as a send error.
+async function notifyWorkerMessage(chatId,messageId){if(!WORKER_URL.startsWith("https://")||!currentUser)return;try{const idToken=await currentUser.getIdToken();await fetch(WORKER_URL,{method:"POST",headers:{"Authorization":"Bearer "+idToken,"Content-Type":"application/json"},body:JSON.stringify({action:"message-notification",chatId,messageId})})}catch(e){console.warn("Message notification failed",e)}}
 $("newChat").onclick=()=>{$("modal").classList.remove("hidden");$("peopleSearch").value="";renderPeople("")};$("closeModal").onclick=()=>$("modal").classList.add("hidden");$("modal").addEventListener("click",e=>{if(e.target===$("modal"))$("modal").classList.add("hidden")});$("peopleSearch").oninput=()=>renderPeople($("peopleSearch").value);
 function renderPeople(term){const q=term.toLowerCase(),list=users.filter(u=>u.uid!==currentUser.uid&&((u.username||"").includes(q)||(u.displayName||"").toLowerCase().includes(q)));$("peopleList").innerHTML=list.length?list.map(u=>'<button class="chat-item" style="width:100%" data-person="'+clean(u.uid)+'"><div class="avatar">'+clean(initials(u.displayName||u.username))+'</div><div class="chat-meta"><div class="chat-name">'+clean(u.displayName||u.username)+'</div><div class="chat-preview">@'+clean(u.username)+'</div></div><span style="color:var(--brand);font-size:12px">Message →</span></button>').join(""):'<div class="hint">No other members found yet.</div>';document.querySelectorAll("[data-person]").forEach(b=>b.onclick=()=>createDirect(b.dataset.person))}
-async function createDirect(otherUid){$("modalMessage").textContent="Opening chat…";try{const existing=chats.find(c=>c.type==="direct"&&new Set(c.memberIds||[]).size===2&&(c.memberIds||[]).includes(otherUid));let chat=existing;if(!chat){const ref=doc(collection(db,"chats"));const data={memberIds:[currentUser.uid,otherUid],createdBy:currentUser.uid,createdAt:serverTimestamp(),type:"direct",lastMessage:"",lastMessageAt:serverTimestamp(),lastMessageSenderId:""};await setDoc(ref,data);chat={id:ref.id,...data};chats=[chat,...chats]} $("modal").classList.add("hidden");openChat(chat.id)}catch(e){$("modalMessage").textContent=friendlyError(e)}}
+async function createDirect(otherUid){$("modalMessage").textContent="Opening chat…";try{const pair=[currentUser.uid,otherUid].sort();const duplicates=chats.filter(c=>c.type==="direct"&&new Set(c.memberIds||[]).size===2&&(c.memberIds||[]).includes(otherUid));duplicates.sort((a,b)=>((b.lastMessage?1:0)-(a.lastMessage?1:0))||(((b.lastMessageAt?.toMillis?.()||0)-(a.lastMessageAt?.toMillis?.()||0))));let chat=duplicates[0];if(!chat){const chatId="direct_"+pair.join("_");const ref=doc(db,"chats",chatId);await runTransaction(db,async tx=>{const snap=await tx.get(ref);if(snap.exists()){const members=snap.data().memberIds||[];if(members.length!==2||!pair.every(id=>members.includes(id)))throw Error("That conversation ID is already in use.");return}tx.set(ref,{memberIds:pair,createdBy:currentUser.uid,createdAt:serverTimestamp(),type:"direct",lastMessage:"",lastMessageAt:serverTimestamp(),lastMessageSenderId:""})});chat={id:chatId,type:"direct",memberIds:pair,lastMessage:""};if(!chats.some(c=>c.id===chatId))chats=[chat,...chats]}const unhide=writeBatch(db);[...duplicates.map(c=>c.id),chat.id].filter((id,i,a)=>a.indexOf(id)===i).forEach(id=>unhide.delete(doc(db,"users",currentUser.uid,"hiddenChats",id)));await unhide.commit();$("modal").classList.add("hidden");openChat(chat.id)}catch(e){$("modalMessage").textContent=friendlyError(e)}}
 $("search").oninput=renderChats;$("logoutBtn").onclick=()=>signOut(auth);
 $("themeBtn").onclick=()=>{document.body.classList.toggle("dark");localStorage.setItem("fc-theme",document.body.classList.contains("dark")?"dark":"light");$("themeBtn").textContent=document.body.classList.contains("dark")?"☀":"☾"};
 function applyTheme(){const dark=localStorage.getItem("fc-theme")==="dark";document.body.classList.toggle("dark",dark);$("themeBtn").textContent=dark?"☀":"☾"}
@@ -87,17 +95,25 @@ const strings={en:{messages:"MESSAGES"},mm:{messages:"စာများ"}};$("l
 // join. The web page must never offer Accept/Decline for a phone call (that
 // would kill the Android call), so a fresh ringing call only shows an
 // informative banner telling the user to answer on their phone.
-function hideIncomingCallBanner(){$("incomingCallBanner").classList.add("hidden")}
+let incomingCallExpiryTimer=null;
+function hideIncomingCallBanner(){$("incomingCallBanner").classList.add("hidden");if(incomingCallExpiryTimer){clearTimeout(incomingCallExpiryTimer);incomingCallExpiryTimer=null}}
 function listenForIncomingCalls(){
   if(incomingCallUnsub)incomingCallUnsub();
-  incomingCallUnsub=onSnapshot(
-    query(collection(db,"calls"),where("calleeId","==",currentUser.uid),where("status","==","ringing"),limit(5)),
+  // Newest ringing call first (needs the calls calleeId+status+createdAt
+  // composite index). Until that index is published the ordered listener
+  // errors, so fall back once to the unordered query and sort client-side,
+  // mirroring the Android incoming-call listener.
+  let fellBack=false;
+  const listen=ordered=>{
+    let q=query(collection(db,"calls"),where("calleeId","==",currentUser.uid),where("status","==","ringing"));
+    if(ordered)q=query(q,orderBy("createdAt","desc"));
+    incomingCallUnsub=onSnapshot(query(q,limit(5)),
     snap=>{
       const now=Date.now();
       const fresh=snap.docs.map(d=>d.data()).filter(d=>{
         const t=d.createdAt&&d.createdAt.toDate?d.createdAt.toDate().getTime():null;
         return t===null||(now-t>=0&&now-t<120000);
-      });
+      }).sort((a,b)=>((b.createdAt?.toMillis?.()||now)-(a.createdAt?.toMillis?.()||now)));
       if(!fresh.length){hideIncomingCallBanner();return}
       const d=fresh[0];
       const caller=users.find(u=>u.uid===d.callerId);
@@ -106,8 +122,15 @@ function listenForIncomingCalls(){
       $("incomingCallTitle").textContent="Incoming call — answer on your phone";
       $("incomingCallDetail").textContent=mode+" from "+name+" · ဖုန်း app မှာ ကိုင်ပါ။ Web မှာ ကိုင်၍ မရပါ။";
       $("incomingCallBanner").classList.remove("hidden");
+      // Firestore only emits on change, so a call nobody answers would
+      // otherwise leave the banner up past its 120s ringing window.
+      if(incomingCallExpiryTimer)clearTimeout(incomingCallExpiryTimer);
+      const createdMs=d.createdAt&&d.createdAt.toDate?d.createdAt.toDate().getTime():now;
+      incomingCallExpiryTimer=setTimeout(hideIncomingCallBanner,Math.max(0,createdMs+120000-Date.now()));
     },
-    e=>{console.error("Incoming call listener",e);hideIncomingCallBanner()});
+    e=>{console.error("Incoming call listener",e);if(ordered&&!fellBack){fellBack=true;if(incomingCallUnsub)incomingCallUnsub();listen(false)}else hideIncomingCallBanner()});
+  };
+  listen(true);
 }
 </script>
 </body></html>

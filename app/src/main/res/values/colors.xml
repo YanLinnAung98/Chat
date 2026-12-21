@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Family Chat identity: deep navy + antique gold on warm ivory. -->
+    <color name="family_navy">#17324D</color>
+    <color name="family_navy_deep">#0C1622</color>
+    <color name="family_gold">#E3B341</color>
+    <color name="family_gold_dark">#8A6414</color>
+    <color name="family_ivory">#F6F3EC</color>
+</resources>

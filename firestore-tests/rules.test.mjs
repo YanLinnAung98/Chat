@@ -432,3 +432,115 @@ test("registration requires server timestamps on users and usernames", async () 
   });
   await assertSucceeds(goodBatch.commit());
 });
+
+// ---- v0.4.0: pin/mute markers, message edit, soft-delete ----
+
+test("pin and mute markers are own-only with server timestamps", async () => {
+  await seedBase();
+  const callerDb = dbFor("caller");
+  const calleeDb = dbFor("callee");
+  await assertSucceeds(setDoc(doc(callerDb, "users/caller/pinnedChats/direct-1"), {
+    pinnedAt: serverTimestamp()
+  }));
+  await assertSucceeds(setDoc(doc(callerDb, "users/caller/mutedChats/direct-1"), {
+    mutedAt: serverTimestamp()
+  }));
+  await assertSucceeds(getDoc(doc(callerDb, "users/caller/pinnedChats/direct-1")));
+  // Another user cannot read, write, or delete someone else's markers.
+  await assertFails(getDoc(doc(calleeDb, "users/caller/pinnedChats/direct-1")));
+  await assertFails(setDoc(doc(calleeDb, "users/caller/mutedChats/direct-1"), {
+    mutedAt: serverTimestamp()
+  }));
+  // Backdated / extra-field markers are rejected.
+  await assertFails(setDoc(doc(callerDb, "users/caller/pinnedChats/direct-2"), {
+    pinnedAt: Timestamp.fromMillis(Date.now() - 60_000)
+  }));
+  await assertFails(setDoc(doc(callerDb, "users/caller/mutedChats/direct-2"), {
+    mutedAt: serverTimestamp(), note: "extra"
+  }));
+  await assertFails(setDoc(doc(callerDb, "users/caller/pinnedChats/direct-3"), {}));
+});
+
+async function seedMessage(id = "message-1", overrides = {}) {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), `chats/direct-1/messages/${id}`), {
+      senderId: "caller",
+      text: "Original",
+      type: "text",
+      createdAt: Timestamp.now(),
+      deliveredTo: ["caller"],
+      seenBy: ["caller"],
+      ...overrides
+    });
+  });
+}
+
+test("only the sender can edit a message, within text limits", async () => {
+  await seedBase();
+  await seedMessage();
+  const ref = (db) => doc(db, "chats/direct-1/messages/message-1");
+  await assertSucceeds(updateDoc(ref(dbFor("caller")), {
+    text: "Edited", editedAt: serverTimestamp()
+  }));
+  await assertFails(updateDoc(ref(dbFor("callee")), {
+    text: "Hijacked", editedAt: serverTimestamp()
+  }));
+  await assertFails(updateDoc(ref(dbFor("caller")), {
+    text: "", editedAt: serverTimestamp()
+  }));
+  await assertFails(updateDoc(ref(dbFor("caller")), {
+    text: "x".repeat(4001), editedAt: serverTimestamp()
+  }));
+  // editedAt must be the server time, and no other field may ride along.
+  await assertFails(updateDoc(ref(dbFor("caller")), {
+    text: "Backdated", editedAt: Timestamp.fromMillis(Date.now() - 60_000)
+  }));
+  await assertFails(updateDoc(ref(dbFor("caller")), {
+    text: "Sneaky", editedAt: serverTimestamp(), senderId: "callee"
+  }));
+});
+
+test("only the sender can soft-delete, to the exact placeholder", async () => {
+  await seedBase();
+  await seedMessage();
+  const ref = (db) => doc(db, "chats/direct-1/messages/message-1");
+  await assertFails(updateDoc(ref(dbFor("callee")), {
+    text: "ဖျက်ထားသော message", deletedAt: serverTimestamp(), deletedBy: "callee"
+  }));
+  // Delete cannot be used as an edit to arbitrary text.
+  await assertFails(updateDoc(ref(dbFor("caller")), {
+    text: "something else", deletedAt: serverTimestamp(), deletedBy: "caller"
+  }));
+  await assertFails(updateDoc(ref(dbFor("caller")), {
+    text: "ဖျက်ထားသော message", deletedAt: serverTimestamp(), deletedBy: "callee"
+  }));
+  await assertSucceeds(updateDoc(ref(dbFor("caller")), {
+    text: "ဖျက်ထားသော message", deletedAt: serverTimestamp(), deletedBy: "caller"
+  }));
+  // A deleted message cannot be edited back or deleted again.
+  await assertFails(updateDoc(ref(dbFor("caller")), {
+    text: "Resurrected", editedAt: serverTimestamp()
+  }));
+  await assertFails(updateDoc(ref(dbFor("caller")), {
+    text: "ဖျက်ထားသော message", deletedAt: serverTimestamp(), deletedBy: "caller"
+  }));
+});
+
+test("reactions and receipts still work on v0.3.0-shaped messages", async () => {
+  await seedBase();
+  await seedMessage();
+  const db = dbFor("callee");
+  await assertSucceeds(updateDoc(doc(db, "chats/direct-1/messages/message-1"), {
+    "reactions.callee": "👍",
+    seenBy: ["caller", "callee"],
+    deliveredTo: ["caller", "callee"]
+  }));
+});
+
+test("storage rules restrict profile photos to jpeg/png/webp (static check)", async () => {
+  // CI runs only the Firestore emulator, so storage.rules cannot be
+  // exercised here; guard the content-type restriction textually instead.
+  const rules = await readFile(new URL("../storage.rules", import.meta.url), "utf8");
+  assert.match(rules, /contentType\.matches\('image\/\(jpeg\|png\|webp\)'\)/);
+  assert.doesNotMatch(rules, /image\/\.\*/);
+});

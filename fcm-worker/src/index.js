@@ -9,12 +9,64 @@ const MAX_FCM_TOKENS = 5;
 const UPSTREAM_TIMEOUT_MS = 8_000;
 const FANOUT_BUDGET_MS = 20_000;
 const CLAIM_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+// Per-sender message-notification budget: generous enough that rapid family
+// sends are unaffected, low enough to stop a runaway/abusive client.
+export const MESSAGE_RATE_LIMIT = 30;
+export const MESSAGE_RATE_WINDOW_MS = 60_000;
+// The web companion is published to GitHub Pages from this repository
+// (web/ only); only that exact origin gets CORS access. Android native
+// clients send no Origin and are unaffected.
+export const ALLOWED_WEB_ORIGIN = "https://yanlinnaung98.github.io";
 let cachedAccessToken = null;
 let cachedAccessTokenExpiry = 0;
 let cachedEnv = null;
 
 export default {
   async fetch(request, env) {
+    if (request.method === "OPTIONS") return corsPreflight(request);
+    const response = await handleRequest(request, env);
+    return withCors(response, request);
+  }
+};
+
+export function isAllowedWebOrigin(origin) {
+  return origin === ALLOWED_WEB_ORIGIN;
+}
+
+function corsHeaders(request) {
+  const origin = request.headers.get("origin");
+  if (!isAllowedWebOrigin(origin)) return {};
+  return {
+    "access-control-allow-origin": origin,
+    "vary": "Origin"
+  };
+}
+
+function withCors(response, request) {
+  const headers = corsHeaders(request);
+  if (!Object.keys(headers).length) return response;
+  const merged = new Headers(response.headers);
+  for (const [name, value] of Object.entries(headers)) merged.set(name, value);
+  return new Response(response.body, { status: response.status, headers: merged });
+}
+
+function corsPreflight(request) {
+  if (!isAllowedWebOrigin(request.headers.get("origin"))) {
+    return json({ error: "cors_origin_not_allowed" }, 403);
+  }
+  return new Response(null, {
+    status: 204,
+    headers: {
+      ...corsHeaders(request),
+      "access-control-allow-methods": "POST, OPTIONS",
+      "access-control-allow-headers": "Authorization, Content-Type",
+      "access-control-max-age": "86400",
+      "cache-control": "no-store"
+    }
+  });
+}
+
+async function handleRequest(request, env) {
     if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
     if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
       return json({ error: "content_type_required" }, 415);
@@ -78,12 +130,16 @@ export default {
       stage = "google_service_account_oauth";
       const googleToken = await getGoogleAccessToken(env);
       if (action === "livekit-token") {
-        stage = "livekit_firestore_and_jwt";
-        return await issueLiveKitToken(callId, identity.localId, googleToken, env);
+        stage = "firestore_read";
+        return await issueLiveKitToken(callId, identity.localId, googleToken, env,
+          (next) => { stage = next; });
       }
       if (action === "message-notification") {
-        return await sendMessageNotifications(chatId, messageId, identity.localId, googleToken);
+        stage = "firestore_read";
+        return await sendMessageNotifications(chatId, messageId, identity.localId, googleToken,
+          (next) => { stage = next; });
       }
+      stage = "firestore_read";
       const call = await getDocument(googleToken, `calls/${callId}`);
       if (!call) return json({ error: "call_not_found" }, 404);
       if (call.callerId !== identity.localId) return json({ error: "forbidden" }, 403);
@@ -115,10 +171,14 @@ export default {
 
       // Atomically claim both this call and a 30-second per-caller rate-limit slot.
       // Firestore create-only preconditions make duplicate/replayed requests fail closed.
+      stage = "firestore_claim";
       const claimResult = await claimOnce(googleToken, callId, call.callerId);
       if (!claimResult) return json({ error: "duplicate_or_rate_limited" }, 429);
 
       const callerName = String(caller.displayName || "Family Chat member").slice(0, 60);
+      // Chat mute (mutedChats) intentionally does NOT suppress incoming
+      // calls: muting a conversation must never hide a ringing phone.
+      stage = "fcm_send";
       const result = await sendToRecipient(googleToken, call.calleeId, tokenDocsSelected, {
         type: "incoming_call",
         callId,
@@ -155,11 +215,9 @@ export default {
         stage: status >= 500 ? (error?.stage || stage) : undefined
       }, status);
     }
-  }
-};
+}
 
-
-async function sendMessageNotifications(chatId, messageId, senderId, accessToken) {
+async function sendMessageNotifications(chatId, messageId, senderId, accessToken, setStage = () => {}) {
   if (!isSafeDocumentId(senderId)) return json({ error: "invalid_sender" }, 403);
   const [chat, message, sender] = await Promise.all([
     getDocument(accessToken, `chats/${chatId}`),
@@ -176,9 +234,20 @@ async function sendMessageNotifications(chatId, messageId, senderId, accessToken
   if (!Number.isFinite(createdAt) || Date.now() - createdAt > 120_000 || createdAt > Date.now() + 30_000) {
     return json({ error: "message_notification_expired" }, 410);
   }
+  setStage("firestore_claim");
   if (!(await claimMessageOnce(accessToken, chatId, messageId))) {
     return json({ ok: true, sent: 0, duplicate: true });
   }
+  if (!(await claimMessageRateLimit(accessToken, senderId))) {
+    // Release the per-message claim so a retry after the window can deliver.
+    const claimReleased = await deleteDocument(
+      accessToken, `chats/${chatId}/messages/${messageId}/serverNotifications/fcm`);
+    return json({
+      ok: false, error: "message_notification_rate_limited",
+      sent: 0, failed: 0, claimReleased
+    }, 429);
+  }
+  setStage("fcm_send");
   const recipientIds = selectRecipientIds(chat.memberIds, senderId);
   const senderName = String(sender?.displayName || "Family Chat member").slice(0, 60);
   const preview = String(message.text || "New message").replace(/\s+/g, " ").slice(0, 120);
@@ -189,6 +258,9 @@ async function sendMessageNotifications(chatId, messageId, senderId, accessToken
       return { recipientId, sent: 0, failed: 0, skipped: true };
     }
     try {
+      // Chat mute suppresses message push only (never incoming calls).
+      const mute = await getDocument(accessToken, `users/${recipientId}/mutedChats/${chatId}`);
+      if (mute) return { recipientId, sent: 0, failed: 0, muted: true };
       const docs = await listDocuments(accessToken, `users/${recipientId}/fcmTokens`);
       const tokenDocs = selectFcmTokenDocs(docs);
       if (!tokenDocs.length) return { recipientId, sent: 0, failed: 0, noTokens: true };
@@ -209,7 +281,8 @@ async function sendMessageNotifications(chatId, messageId, senderId, accessToken
   const sent = recipients.reduce((sum, r) => sum + r.sent, 0);
   const failed = recipients.reduce((sum, r) => sum + r.failed, 0);
   const degraded = recipients.some(r => r.failed > 0 || r.skipped || r.error || r.noTokens);
-  if (recipientIds.length > 0 && sent === 0) {
+  const deliverable = recipients.filter(r => !r.muted).length;
+  if (deliverable > 0 && sent === 0) {
     // Nothing was delivered: release the claim so a retry can succeed and
     // report failure explicitly instead of a silent ok:true with sent:0.
     const claimReleased = await deleteDocument(
@@ -245,8 +318,72 @@ async function claimMessageOnce(accessToken, chatId, messageId) {
     }] })
   }, "firestore");
   if (response.status === 409 || response.status === 400) return false;
-  if (!response.ok) throw new Error("message_notification_claim_failed");
+  if (!response.ok) throw stageError("message_notification_claim_failed", "firestore_claim");
   return true;
+}
+
+// Pure decision for the per-sender message-notification window. `existing`
+// is the decoded claim doc ({count, windowStartedAt}) or null/invalid, in
+// which case a fresh window starts. Exported for tests.
+export function messageRateLimitDecision(existing, now = Date.now()) {
+  const started = Date.parse(existing?.windowStartedAt || "");
+  const count = Number(existing?.count);
+  if (!Number.isFinite(started) || !Number.isFinite(count) || count < 0 ||
+      now - started >= MESSAGE_RATE_WINDOW_MS || started > now + 30_000) {
+    return { allowed: true, count: 1, windowStartedAt: now };
+  }
+  if (count >= MESSAGE_RATE_LIMIT) {
+    return { allowed: false, count, windowStartedAt: started };
+  }
+  return { allowed: true, count: count + 1, windowStartedAt: started };
+}
+
+// Claim-doc pattern (same as the call/LiveKit limiters): read the sender's
+// counter doc, then commit the increment under an updateTime/exists
+// precondition so concurrent sends cannot both slip past the limit. A lost
+// race re-reads and re-decides, up to 3 attempts; persistent contention
+// fails closed as rate-limited rather than sending uncounted.
+async function claimMessageRateLimit(accessToken, senderId) {
+  const base = `projects/${PROJECT_ID}/databases/(default)/documents`;
+  const path = `users/${senderId}/serverRateLimits/messageNotification`;
+  const url = `https://firestore.googleapis.com/v1/${base}/${path}`;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const current = await googleFetch(accessToken, url, {}, "firestore");
+    let existing = null;
+    let precondition;
+    if (current.status === 404) {
+      precondition = { exists: false };
+    } else if (current.ok) {
+      const doc = await current.json();
+      existing = decodeFields(doc.fields || {});
+      if (!doc.updateTime) throw stageError("message_rate_limit_state_invalid", "firestore_claim");
+      precondition = { updateTime: doc.updateTime };
+    } else {
+      throw stageError("message_rate_limit_read_failed", "firestore_claim");
+    }
+    const now = Date.now();
+    const decision = messageRateLimitDecision(existing, now);
+    if (!decision.allowed) return false;
+    const response = await googleFetch(accessToken, `https://firestore.googleapis.com/v1/${base}:commit`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ writes: [{
+        update: {
+          name: `${base}/${path}`,
+          fields: {
+            ...claimFields("message_notification", now),
+            count: { integerValue: String(decision.count) },
+            windowStartedAt: { timestampValue: new Date(decision.windowStartedAt).toISOString() }
+          }
+        },
+        currentDocument: precondition
+      }] })
+    }, "firestore");
+    if (response.ok) return true;
+    if (response.status === 409 || response.status === 400) continue;
+    throw stageError("message_rate_limit_claim_failed", "firestore_claim");
+  }
+  return false;
 }
 
 // Age caps for token issuance: a ringing call may only be joined within
@@ -258,7 +395,7 @@ export function isCallExpiredForToken(call, now = Date.now()) {
   return now - createdAt > cap;
 }
 
-async function issueLiveKitToken(callId, uid, googleToken, env) {
+async function issueLiveKitToken(callId, uid, googleToken, env, setStage = () => {}) {
   if (!isSafeDocumentId(uid)) return json({ error: "invalid_user" }, 403);
   const call = await getDocument(googleToken, `calls/${callId}`);
   if (!call) return json({ error: "call_not_found" }, 404);
@@ -282,9 +419,11 @@ async function issueLiveKitToken(callId, uid, googleToken, env) {
       !chat.memberIds.includes(call.calleeId) || !chat.memberIds.includes(uid)) {
     return json({ error: "chat_membership_invalid" }, 403);
   }
+  setStage("firestore_claim");
   if (!(await claimLiveKitTokenRateLimit(googleToken, uid, callId))) {
     return json({ error: "token_rate_limited" }, 429);
   }
+  setStage("firestore_read");
   const profile = await getDocument(googleToken, `users/${uid}`);
   if (!profile) return json({ error: "user_profile_missing" }, 403);
   const now = Math.floor(Date.now() / 1000);
@@ -296,6 +435,10 @@ async function issueLiveKitToken(callId, uid, googleToken, env) {
     name: String(profile.displayName || "Family Chat member").slice(0, 60),
     nbf: now - 5,
     iat: now,
+    // 15 minutes, deliberately NOT shortened to 300s: NativeCallScreen
+    // fetches this token once before room.connect() and has no refresh
+    // path, so a 5-minute expiry would break reconnects and long calls.
+    // Shorten only together with a client token-refresh implementation.
     exp: now + 900,
     video: {
       room,
@@ -307,6 +450,7 @@ async function issueLiveKitToken(callId, uid, googleToken, env) {
       canPublishSources: allowedSources
     }
   };
+  setStage("livekit_jwt_signing");
   let token;
   try {
     token = await signLiveKitJwt(claims, env.LIVEKIT_API_SECRET.trim());
@@ -346,10 +490,10 @@ async function claimLiveKitTokenRateLimit(accessToken, uid, callId) {
     const doc = await current.json();
     const last = Date.parse(doc.fields?.createdAt?.timestampValue || "");
     if (Number.isFinite(last) && Date.now() - last < 10_000) return false;
-    if (!doc.updateTime) throw new Error("livekit_rate_limit_state_invalid");
+    if (!doc.updateTime) throw stageError("livekit_rate_limit_state_invalid", "firestore_claim");
     precondition = { updateTime: doc.updateTime };
   } else {
-    throw new Error("livekit_rate_limit_read_failed");
+    throw stageError("livekit_rate_limit_read_failed", "firestore_claim");
   }
   const response = await googleFetch(accessToken, `https://firestore.googleapis.com/v1/${base}:commit`, {
     method: "POST",
@@ -365,7 +509,7 @@ async function claimLiveKitTokenRateLimit(accessToken, uid, callId) {
     })
   }, "firestore");
   if (response.status === 409 || response.status === 400) return false;
-  if (!response.ok) throw new Error("livekit_rate_limit_claim_failed");
+  if (!response.ok) throw stageError("livekit_rate_limit_claim_failed", "firestore_claim");
   return true;
 }
 
@@ -416,12 +560,12 @@ export function selectFcmTokens(tokenDocs) {
   return selectFcmTokenDocs(tokenDocs).map(entry => entry.token);
 }
 
-// FCM HTTP v1 error statuses meaning the registration token is dead and its
-// Firestore document should be removed (ported from the legacy Cloud
-// Function's registration-token-not-registered / invalid-registration-token
-// handling).
+// Only UNREGISTERED proves the registration token itself is dead and its
+// Firestore document should be removed. INVALID_ARGUMENT is generic (bad
+// payload, bad TTL, malformed token, ...) and must NOT delete a token that
+// may still be valid, so it is deliberately excluded.
 export function isStaleTokenError(errorStatus) {
-  return errorStatus === "UNREGISTERED" || errorStatus === "INVALID_ARGUMENT";
+  return errorStatus === "UNREGISTERED";
 }
 
 export function parseFcmErrorStatus(body) {
@@ -436,6 +580,13 @@ export function isSafeDocumentId(value) {
 export function isValidFcmToken(value) {
   return typeof value === "string" && value.length >= 20 && value.length <= 4096 &&
     /^[A-Za-z0-9_:\-]+$/.test(value);
+}
+
+// Error carrying the pipeline phase that failed, surfaced as `stage` on
+// 5xx responses so deployment/runtime faults are diagnosable without
+// leaking any request or secret data.
+function stageError(message, stage) {
+  return Object.assign(new Error(message), { stage });
 }
 
 function json(value, status = 200) {
@@ -520,10 +671,10 @@ async function getGoogleAccessToken(env, { force = false } = {}) {
   });
   if (!response.ok) {
     logUpstreamStatus("oauth", response.status);
-    throw new Error("google_oauth_failed");
+    throw stageError("google_oauth_failed", "google_service_account_oauth");
   }
   const data = await response.json();
-  if (!data.access_token || !Number.isFinite(data.expires_in)) throw new Error("google_oauth_invalid_response");
+  if (!data.access_token || !Number.isFinite(data.expires_in)) throw stageError("google_oauth_invalid_response", "google_service_account_oauth");
   cachedAccessToken = data.access_token;
   cachedAccessTokenExpiry = Date.now() + data.expires_in * 1000;
   return cachedAccessToken;
@@ -586,7 +737,7 @@ async function getDocument(accessToken, path) {
     `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/${path}`,
     {}, "firestore");
   if (response.status === 404) return null;
-  if (!response.ok) throw new Error("firestore_read_failed");
+  if (!response.ok) throw stageError("firestore_read_failed", "firestore_read");
   const doc = await response.json();
   return decodeFields(doc.fields || {});
 }
@@ -595,7 +746,7 @@ async function listDocuments(accessToken, path) {
   const response = await googleFetch(accessToken,
     `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/${path}?pageSize=100`,
     {}, "firestore");
-  if (!response.ok) throw new Error("firestore_list_failed");
+  if (!response.ok) throw stageError("firestore_list_failed", "firestore_read");
   const data = await response.json();
   return (data.documents || []).map(doc => ({
     ...decodeFields(doc.fields || {}),
@@ -650,10 +801,10 @@ async function claimOnce(accessToken, callId, callerId) {
     const existing = await rateResponse.json();
     const lastSent = Date.parse(existing.fields?.createdAt?.timestampValue || "");
     if (Number.isFinite(lastSent) && Date.now() - lastSent < 30_000) return false;
-    if (!existing.updateTime) throw new Error("rate_limit_state_invalid");
+    if (!existing.updateTime) throw stageError("rate_limit_state_invalid", "firestore_claim");
     ratePrecondition = { updateTime: existing.updateTime };
   } else {
-    throw new Error("firestore_rate_limit_read_failed");
+    throw stageError("firestore_rate_limit_read_failed", "firestore_claim");
   }
 
   const timestamp = new Date().toISOString();
@@ -679,7 +830,7 @@ async function claimOnce(accessToken, callId, callerId) {
     body: JSON.stringify({ writes })
   }, "firestore");
   if (response.status === 409 || response.status === 400) return false;
-  if (!response.ok) throw new Error("firestore_claim_failed");
+  if (!response.ok) throw stageError("firestore_claim_failed", "firestore_claim");
   return true;
 }
 export function buildAndroidConfig({ ttl = "45s", collapseKey = null } = {}) {
@@ -710,7 +861,7 @@ export async function sendFcm(accessToken, token, data, androidOptions = {}, tim
 }
 
 // Send to one recipient's token documents in parallel. Stale tokens
-// (UNREGISTERED / INVALID_ARGUMENT) have their Firestore documents deleted
+// (UNREGISTERED only) have their Firestore documents deleted
 // so future sends skip them. Returns per-recipient { sent, failed }.
 async function sendToRecipient(accessToken, recipientId, tokenDocs, data, androidOptions, deadline) {
   const results = await Promise.all(tokenDocs.map(async (entry) => {

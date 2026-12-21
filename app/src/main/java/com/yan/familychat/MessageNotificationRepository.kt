@@ -12,8 +12,11 @@ object MessageNotificationRepository {
     suspend fun notifyMessage(chatId: String, messageId: String) {
         val endpoint = BuildConfig.FCM_WORKER_URL.trim()
         if (!endpoint.startsWith("https://")) return
-        val idToken = FirebaseAuth.getInstance().currentUser
-            ?.getIdToken(false)?.await()?.token ?: return
+        val idToken = try {
+            FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token
+        } catch (_: Exception) {
+            null
+        } ?: return
         withContext(Dispatchers.IO) {
             var connection: HttpURLConnection? = null
             try {

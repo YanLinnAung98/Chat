@@ -18,4 +18,14 @@ object AppForegroundState {
     /** True while a call screen (outgoing or accepted incoming) is showing. */
     @Volatile
     var inCall: Boolean = false
+
+    /**
+     * Firestore id of the call currently on the call screen, or null.
+     * Set/cleared together with [inCall] by the call screen. Lets the FCM
+     * busy-reject tell "a second call while busy" apart from a duplicate
+     * delivery for the call already in progress, and lets the ongoing-call
+     * notification's End action know which call to end.
+     */
+    @Volatile
+    var activeCallId: String? = null
 }

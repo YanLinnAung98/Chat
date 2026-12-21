@@ -2,7 +2,7 @@
 
 Native Android messaging app built with Kotlin, Jetpack Compose, Firebase Authentication, Cloud Firestore, Firebase Storage and LiveKit.
 
-Current version: **0.3.0** (versionCode 4). Production setup checklist: see `FAMILY_SETUP.md`.
+Current version: **0.4.0** (versionCode 5). Production setup checklist: see `FAMILY_SETUP.md`.
 
 ## Product decisions
 
@@ -38,6 +38,7 @@ Current version: **0.3.0** (versionCode 4). Production setup checklist: see `FAM
 - Incoming-call and new-message FCM notification channels with configurable sound/vibration; local sent-message sound controls.
 - Authenticated Cloudflare Worker message-push delivery after a message is written.
 - Firestore and Storage rules.
+- v0.4.0: per-user pin/mute chat markers, sender message edit + soft-delete (placeholder text for older clients), hidden chats reappear on a newer message; Firestore rules for pin/mute/edit/delete and Storage profile-photo content types restricted to jpeg/png/webp; calls composite index; Worker CORS for the GitHub Pages web origin, chat-mute push suppression (calls never muted), 30/min per-sender message-notification rate limit, stale FCM tokens deleted only on UNREGISTERED, per-phase error stages; web deterministic direct-chat IDs with unhide, web-sent message push via the Worker, incoming-call banner ordering + 120s expiry. **Publish the new Firestore/Storage rules and indexes before or with the v0.4.0 app** — pin/mute/edit/delete are denied until then. LiveKit JWT stays 15 minutes (no client token refresh yet).
 - v0.3.0: professional audit round in progress (Android, rules, Worker, web, docs/build). Web voice/video calls disabled — web shows an "answer on your phone" banner for incoming Android LiveKit calls and never an Accept button; release build minifies/shrinks with optional env-configured signing (unsigned by default). See `PROJECT_AUDIT.md`.
 - v0.2.0: notification tap opens the chat (deep link), sign-out clears the device FCM token, scrollable Settings/Profile, chat/sender names, message timestamps, unread badges, Back returns to the chat list, draft survives rotation, message history pages in (latest 100, load older), app icon. Source only — production rules/Worker deployment and two-device verification are still required.
 

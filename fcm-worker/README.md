@@ -16,9 +16,13 @@ Firebase Cloud Functions are not used. Firestore Rules still need to be publishe
 - Checks exact direct-chat membership and call participants before either notification or LiveKit token issuance.
 - FCM path accepts only fresh ringing calls, validates Android FCM tokens, caps sends at 10 devices, and uses atomic Firestore replay/rate-limit claims.
 - LiveKit path permits only the caller while ringing; the callee must accept first. Both participants must be members of the same two-person direct chat.
-- LiveKit JWT is scoped to a deterministic room `fc_<callId>`, verified Firebase UID, audio/video publish sources, subscribe permission, and no data publishing. JWT lifetime is 15 minutes.
+- LiveKit JWT is scoped to a deterministic room `fc_<callId>`, verified Firebase UID, audio/video publish sources, subscribe permission, and no data publishing. JWT lifetime is 15 minutes, deliberately not shortened: the Android call screen fetches the token once and has no refresh path, so a shorter expiry would break reconnects/long calls. Shorten only together with client token refresh.
 - LiveKit API key and secret stay in Cloudflare encrypted Secrets. They are never sent to Android.
-- No browser CORS access is enabled; Android native clients call the Worker directly.
+- Browser CORS is enabled for exactly one origin, `https://yanlinnaung98.github.io` (the GitHub Pages web companion), with `Authorization, Content-Type` allowed headers; other origins get no CORS headers. Android native clients send no Origin and are unaffected.
+- Message push skips recipients who muted the chat (`users/{uid}/mutedChats/{chatId}`); incoming-call push is never suppressed by chat mute.
+- Message notifications are rate-limited per sender to 30/minute (claim-doc counter); excess requests return 429 and release the per-message claim for retry.
+- Stale FCM token documents are deleted only on `UNREGISTERED`; generic `INVALID_ARGUMENT` never deletes a token.
+- 5xx responses carry a `stage` naming the failed phase (`firestore_read`, `firestore_claim`, `fcm_send`, `livekit_jwt_signing`, ...).
 
 ## Cloudflare setup
 
@@ -72,6 +76,8 @@ Content-Type: application/json
 The Worker verifies the sender's chat membership and derives recipients,
 sender name and FCM tokens from Firestore; message text is not trusted from
 the client. This action must be deployed before new-message push works.
+The web companion calls the same action after sending (set `WORKER_URL` in
+`web/index.html` to this Worker's HTTPS URL before deploying web).
 
 ## LiveKit token endpoint
 

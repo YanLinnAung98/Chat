@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import worker, {
   buildAndroidConfig, claimFields, clearGoogleAccessTokenCache,
   isCallExpiredForToken, isSafeDocumentId, isStaleTokenError, isValidFcmToken,
-  isValidLiveKitUrl, missingSecrets, normalizeLiveKitUrl, normalizePrivateKey,
-  parseFcmErrorStatus, selectFcmTokenDocs, selectFcmTokens, selectRecipientIds
+  isAllowedWebOrigin, isValidLiveKitUrl, messageRateLimitDecision, missingSecrets,
+  normalizeLiveKitUrl, normalizePrivateKey, parseFcmErrorStatus, selectFcmTokenDocs,
+  selectFcmTokens, selectRecipientIds
 } from "../src/index.js";
 
 test("accepts Firestore auto IDs and rejects path traversal", () => {
@@ -122,7 +123,8 @@ test("LiveKit token age caps: ringing 120s, active 4h", () => {
 
 test("stale-token error classification and FCM error parsing", () => {
   assert.equal(isStaleTokenError("UNREGISTERED"), true);
-  assert.equal(isStaleTokenError("INVALID_ARGUMENT"), true);
+  // Generic INVALID_ARGUMENT must not delete a possibly-valid token.
+  assert.equal(isStaleTokenError("INVALID_ARGUMENT"), false);
   assert.equal(isStaleTokenError("UNAVAILABLE"), false);
   assert.equal(parseFcmErrorStatus({ error: { status: "UNREGISTERED" } }), "UNREGISTERED");
   assert.equal(parseFcmErrorStatus({}), null);
@@ -392,4 +394,182 @@ test("401 from Firestore triggers one OAuth cache-bust retry", async () => {
   // Retry succeeded (second read), then age cap rejected with 410.
   assert.equal(callReads, 2);
   assert.equal(response.status, 410);
+});
+
+// ---- v0.4.0: CORS, chat mute, message rate limit ----
+
+test("CORS preflight allows only the GitHub Pages origin", async () => {
+  const allowed = await worker.fetch(new Request("https://worker.example/", {
+    method: "OPTIONS",
+    headers: {
+      origin: "https://yanlinnaung98.github.io",
+      "access-control-request-method": "POST",
+      "access-control-request-headers": "authorization, content-type"
+    }
+  }), {});
+  assert.equal(allowed.status, 204);
+  assert.equal(allowed.headers.get("access-control-allow-origin"),
+    "https://yanlinnaung98.github.io");
+  assert.match(allowed.headers.get("access-control-allow-headers"), /Authorization/);
+  assert.match(allowed.headers.get("access-control-allow-headers"), /Content-Type/);
+
+  const denied = await worker.fetch(new Request("https://worker.example/", {
+    method: "OPTIONS",
+    headers: { origin: "https://evil.example.com" }
+  }), {});
+  assert.equal(denied.status, 403);
+  assert.equal(denied.headers.get("access-control-allow-origin"), null);
+  assert.equal(isAllowedWebOrigin("https://yanlinnaung98.github.io"), true);
+  assert.equal(isAllowedWebOrigin("https://yanlinnaung98.github.io.evil.com"), false);
+  assert.equal(isAllowedWebOrigin(null), false);
+});
+
+test("CORS header is present on actual responses for the web origin", async () => {
+  const response = await worker.fetch(new Request("https://worker.example/", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: "Bearer a.b.c",
+      origin: "https://yanlinnaung98.github.io"
+    },
+    body: JSON.stringify({ action: "message-notification", chatId: "chat1", messageId: "msg1" })
+  }), {});
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get("access-control-allow-origin"),
+    "https://yanlinnaung98.github.io");
+});
+
+test("message rate-limit window decision", () => {
+  const now = Date.parse("2026-12-21T12:00:00Z");
+  const at = (count, agoMs) => ({
+    count, windowStartedAt: new Date(now - agoMs).toISOString()
+  });
+  assert.deepEqual(messageRateLimitDecision(null, now),
+    { allowed: true, count: 1, windowStartedAt: now });
+  assert.equal(messageRateLimitDecision(at(29, 1000), now).allowed, true);
+  assert.equal(messageRateLimitDecision(at(29, 1000), now).count, 30);
+  assert.equal(messageRateLimitDecision(at(30, 1000), now).allowed, false);
+  // Window expiry resets even at the cap; garbage state starts fresh.
+  assert.equal(messageRateLimitDecision(at(30, 61_000), now).count, 1);
+  assert.equal(messageRateLimitDecision({ count: "junk" }, now).count, 1);
+});
+
+test("muted recipient is skipped for message push, others still notified", async () => {
+  let fcmCount = 0;
+  const { response, body } = await runWorker(
+    { action: "message-notification", chatId: "chat1", messageId: "msg1" },
+    { handler: (url, options) => {
+      if (url.includes("/mutedChats/")) {
+        return url.includes("/users/callee/")
+          ? jsonResponse(fsDoc({ mutedAt: isoAgo(1000) }))
+          : jsonResponse({}, 404);
+      }
+      if (url.includes("/documents/chats/chat1/messages/msg1")) {
+        return jsonResponse(fsDoc({ senderId: "caller", type: "text", text: "hi", createdAt: isoAgo(1000) }));
+      }
+      if (url.includes("/documents/chats/chat1")) {
+        return jsonResponse(fsDoc({ type: "group", memberIds: ["caller", "callee", "third"] }));
+      }
+      if (url.includes("serverRateLimits")) return jsonResponse({}, 404);
+      if (url.includes("/documents/users/caller")) return jsonResponse(fsDoc({ displayName: "Caller" }));
+      if (url.includes("/fcmTokens")) {
+        return jsonResponse({ documents: [tokenDoc("tokdoc1", "a".repeat(30), isoAgo(1000))] });
+      }
+      if (url.includes(":commit")) return jsonResponse({});
+      if (url.includes("fcm.googleapis.com")) {
+        fcmCount++;
+        return jsonResponse({ name: "projects/x/messages/1" });
+      }
+      if (options.method === "DELETE") return jsonResponse({});
+      return null;
+    } });
+  assert.equal(response.status, 200);
+  assert.equal(body.ok, true);
+  assert.equal(body.sent, 1);
+  assert.equal(fcmCount, 1);
+  assert.deepEqual(body.recipients.find(r => r.recipientId === "callee"),
+    { recipientId: "callee", sent: 0, failed: 0, muted: true });
+});
+
+test("all recipients muted is ok with sent 0, not a delivery failure", async () => {
+  const { response, body } = await runWorker(
+    { action: "message-notification", chatId: "chat1", messageId: "msg1" },
+    { handler: (url, options) => {
+      if (url.includes("/mutedChats/")) return jsonResponse(fsDoc({ mutedAt: isoAgo(1000) }));
+      if (url.includes("/documents/chats/chat1/messages/msg1")) {
+        return jsonResponse(fsDoc({ senderId: "caller", type: "text", text: "hi", createdAt: isoAgo(1000) }));
+      }
+      if (url.includes("/documents/chats/chat1")) {
+        return jsonResponse(fsDoc({ type: "direct", memberIds: ["caller", "callee"] }));
+      }
+      if (url.includes("serverRateLimits")) return jsonResponse({}, 404);
+      if (url.includes("/documents/users/caller")) return jsonResponse(fsDoc({ displayName: "Caller" }));
+      if (url.includes(":commit")) return jsonResponse({});
+      if (options.method === "DELETE") return jsonResponse({});
+      return null;
+    } });
+  assert.equal(response.status, 200);
+  assert.equal(body.ok, true);
+  assert.equal(body.sent, 0);
+});
+
+test("sender over 30 message notifications/min gets 429 and claim is released", async () => {
+  const deleted = [];
+  let fcmCount = 0;
+  const { response, body } = await runWorker(
+    { action: "message-notification", chatId: "chat1", messageId: "msg1" },
+    { handler: (url, options) => {
+      if (options.method === "DELETE") { deleted.push(url); return jsonResponse({}); }
+      if (url.includes("serverRateLimits")) {
+        return jsonResponse({
+          fields: {
+            count: { integerValue: "30" },
+            windowStartedAt: { timestampValue: isoAgo(1000) }
+          },
+          updateTime: new Date().toISOString()
+        });
+      }
+      if (url.includes("/documents/chats/chat1/messages/msg1")) {
+        return jsonResponse(fsDoc({ senderId: "caller", type: "text", text: "hi", createdAt: isoAgo(1000) }));
+      }
+      if (url.includes("/documents/chats/chat1")) {
+        return jsonResponse(fsDoc({ type: "direct", memberIds: ["caller", "callee"] }));
+      }
+      if (url.includes("/documents/users/caller")) return jsonResponse(fsDoc({ displayName: "Caller" }));
+      if (url.includes(":commit")) return jsonResponse({});
+      if (url.includes("fcm.googleapis.com")) { fcmCount++; return jsonResponse({}); }
+      return null;
+    } });
+  assert.equal(response.status, 429);
+  assert.equal(body.error, "message_notification_rate_limited");
+  assert.equal(body.claimReleased, true);
+  assert.equal(fcmCount, 0);
+  assert.equal(deleted.filter(u => u.includes("serverNotifications/fcm")).length, 1);
+});
+
+test("INVALID_ARGUMENT from FCM does not delete the token document", async () => {
+  const deleted = [];
+  const { response } = await runWorker(
+    { action: "message-notification", chatId: "chat1", messageId: "msg1" },
+    { handler: (url, options) => {
+      if (options.method === "DELETE") { deleted.push(url); return jsonResponse({}); }
+      if (url.includes("/documents/chats/chat1/messages/msg1")) {
+        return jsonResponse(fsDoc({ senderId: "caller", type: "text", text: "hi", createdAt: isoAgo(1000) }));
+      }
+      if (url.includes("/documents/chats/chat1")) {
+        return jsonResponse(fsDoc({ type: "direct", memberIds: ["caller", "callee"] }));
+      }
+      if (url.includes("serverRateLimits")) return jsonResponse({}, 404);
+      if (url.includes("/documents/users/caller")) return jsonResponse(fsDoc({ displayName: "Caller" }));
+      if (url.includes("/fcmTokens")) {
+        return jsonResponse({ documents: [tokenDoc("tokdoc1", "a".repeat(30), isoAgo(1000))] });
+      }
+      if (url.includes(":commit")) return jsonResponse({});
+      if (url.includes("fcm.googleapis.com")) {
+        return jsonResponse({ error: { status: "INVALID_ARGUMENT" } }, 400);
+      }
+      return null;
+    } });
+  assert.equal(response.status, 502);
+  assert.equal(deleted.filter(u => u.includes("/fcmTokens/")).length, 0);
 });

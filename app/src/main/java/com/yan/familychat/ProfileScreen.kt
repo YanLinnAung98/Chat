@@ -1,24 +1,35 @@
 package com.yan.familychat
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Logout
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -26,90 +37,279 @@ import com.google.firebase.storage.FirebaseStorage
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 
+private val ProfileNavy = Color(0xFF17324D)
+private val ProfileGold = Color(0xFFE3B341)
+private val ProfileIvory = Color(0xFFF6F3EC)
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
     uid: String,
     user: FamilyChatUser?,
     modifier: Modifier = Modifier,
+    chatCount: Int = 0,
+    peopleCount: Int = 0,
     onSignOut: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     var displayName by remember(user?.uid) { mutableStateOf(user?.displayName.orEmpty()) }
     var bio by remember(user?.uid) { mutableStateOf(user?.bio.orEmpty()) }
     var status by remember(user?.uid) { mutableStateOf(user?.status.orEmpty()) }
-    var photoUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var photoUri by remember { mutableStateOf<Uri?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("") }
+    var showSignOutConfirm by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
         photoUri = it
     }
 
-    Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text("My Profile", style = MaterialTheme.typography.headlineSmall)
-        if (photoUri != null) {
-            AsyncImage(model = photoUri, contentDescription = "Selected profile photo", modifier = Modifier.size(104.dp).clip(CircleShape))
-        } else if (!user?.photoUrl.isNullOrBlank()) {
-            AsyncImage(model = user?.photoUrl, contentDescription = "Profile photo", modifier = Modifier.size(104.dp).clip(CircleShape))
-        } else {
-            Surface(Modifier.size(104.dp), shape = CircleShape, color = MaterialTheme.colorScheme.primary) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(displayName.take(1).uppercase().ifBlank { "U" }, color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.headlineLarge)
-                }
+    if (showSignOutConfirm) {
+        AlertDialog(
+            onDismissRequest = { showSignOutConfirm = false },
+            title = { Text("အကောင့်မှ ထွက်ရန်") },
+            text = { Text("Family Chat အကောင့်မှ ထွက်မည်မှာ သေချာပါသလား။ ပြန်ဝင်ရန် Username နှင့် Password လိုအပ်ပါမည်။") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showSignOutConfirm = false
+                    onSignOut()
+                }) { Text("ထွက်ရန်", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSignOutConfirm = false }) { Text("မထွက်တော့ပါ") }
             }
-        }
-        OutlinedButton(onClick = { picker.launch("image/*") }, enabled = !busy) { Text("Change profile photo") }
-        OutlinedTextField(displayName, { displayName = it.take(60) }, label = { Text("Display name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        OutlinedTextField(bio, { bio = it.take(160) }, label = { Text("Bio (optional)") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
-        OutlinedTextField(status, { status = it.take(80) }, label = { Text("Status (optional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        Text("@${user?.username.orEmpty()}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error)
-        Button(
-            onClick = {
-                scope.launch {
-                    busy = true
-                    message = ""
-                    try {
-                        require(displayName.trim().isNotEmpty()) { "Name cannot be empty." }
-                        var photoUrl = user?.photoUrl.orEmpty()
-                        photoUri?.let { uri ->
-                            val ref = FirebaseStorage.getInstance().reference.child("users/$uid/profile.jpg")
-                            // Downscale/re-encode before upload so a full-size
-                            // camera photo cannot exceed the storage limit.
-                            val jpeg = compressProfilePhoto(context, uri)
-                            ref.putBytes(jpeg).await()
-                            photoUrl = ref.downloadUrl.await().toString()
-                        }
-                        FirebaseFirestore.getInstance().collection("users").document(uid).update(
-                            mapOf(
-                                "displayName" to displayName.trim(),
-                                "photoUrl" to photoUrl,
-                                "bio" to bio.trim(),
-                                "status" to status.trim(),
-                                "updatedAt" to FieldValue.serverTimestamp()
+        )
+    }
+
+    Scaffold(
+        modifier = modifier,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        containerColor = Color.Transparent
+    ) { padding ->
+        Column(
+            Modifier.fillMaxSize().padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Text(
+                "ကိုယ်ရေးအချက်အလက်",
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Bold
+            )
+
+            // Identity header card: navy band, gold-ringed avatar with a
+            // camera badge, @username always visible, simple counters.
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.extraLarge,
+                color = ProfileNavy
+            ) {
+                Column(
+                    Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier.size(104.dp)
+                            .clip(CircleShape)
+                            .clickable(enabled = !busy) { picker.launch("image/*") }
+                            .semantics { contentDescription = "ကိုယ်ရေးဓာတ်ပုံ ပြောင်းရန်" },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        when {
+                            photoUri != null -> AsyncImage(
+                                model = photoUri,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(96.dp).clip(CircleShape)
+                                    .border(3.dp, ProfileGold, CircleShape)
                             )
-                        ).await()
-                        photoUri = null
-                        message = "Profile saved."
-                    } catch (e: Exception) {
-                        message = e.localizedMessage ?: "Could not save profile."
-                    } finally {
-                        busy = false
+                            !user?.photoUrl.isNullOrBlank() -> AsyncImage(
+                                model = user?.photoUrl,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(96.dp).clip(CircleShape)
+                                    .border(3.dp, ProfileGold, CircleShape)
+                            )
+                            else -> Box(
+                                Modifier.size(96.dp).clip(CircleShape)
+                                    .background(Color(0xFF24415E))
+                                    .border(3.dp, ProfileGold, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    displayName.trim().take(1).uppercase().ifBlank { "?" },
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.headlineLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        Box(
+                            Modifier.align(Alignment.BottomEnd).size(34.dp)
+                                .clip(CircleShape).background(ProfileGold)
+                                .border(2.dp, ProfileNavy, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Default.CameraAlt,
+                                contentDescription = null,
+                                tint = ProfileNavy,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        displayName.ifBlank { user?.displayName.orEmpty() },
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (!user?.username.isNullOrBlank()) {
+                        Text(
+                            "@${user?.username}",
+                            color = ProfileGold,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    val headerLine = status.ifBlank { bio }
+                    if (headerLine.isNotBlank()) {
+                        Text(
+                            headerLine,
+                            color = ProfileIvory,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ProfileCounter(chatCount.toString(), "စကားဝိုင်းများ")
+                        Box(Modifier.width(1.dp).height(36.dp).background(Color.White.copy(alpha = 0.25f)))
+                        ProfileCounter(peopleCount.toString(), "မိသားစုဝင်များ")
                     }
                 }
-            },
-            enabled = !busy && displayName.isNotBlank(),
-            modifier = Modifier.fillMaxWidth()
-        ) { Text(if (busy) "Saving…" else "Save profile") }
-        Spacer(Modifier.height(8.dp))
-        OutlinedButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth()) { Text("Sign out") }
+            }
+
+            OutlinedTextField(
+                value = displayName,
+                onValueChange = { displayName = it.take(60) },
+                label = { Text("အမည်") },
+                supportingText = { Text("${displayName.length}/60") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+            OutlinedTextField(
+                value = status,
+                onValueChange = { status = it.take(80) },
+                label = { Text("အခြေအနေ (မထည့်လည်းရသည်)") },
+                supportingText = { Text("${status.length}/80") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+            OutlinedTextField(
+                value = bio,
+                onValueChange = { bio = it.take(160) },
+                label = { Text("ကိုယ်ရေးအကျဉ်း (မထည့်လည်းရသည်)") },
+                supportingText = { Text("${bio.length}/160") },
+                modifier = Modifier.fillMaxWidth(),
+                minLines = 2
+            )
+            Button(
+                onClick = {
+                    scope.launch {
+                        busy = true
+                        try {
+                            require(displayName.trim().isNotEmpty()) { "အမည် ထည့်ပေးပါ။" }
+                            var photoUrl = user?.photoUrl.orEmpty()
+                            photoUri?.let { uri ->
+                                val ref = FirebaseStorage.getInstance().reference.child("users/$uid/profile.jpg")
+                                // Downscale/re-encode before upload so a full-size
+                                // camera photo cannot exceed the storage limit.
+                                val jpeg = compressProfilePhoto(context, uri)
+                                // Storage rules only allow image/jpeg|png|webp;
+                                // bare putBytes may send octet-stream.
+                                val metadata = com.google.firebase.storage.StorageMetadata.Builder()
+                                    .setContentType("image/jpeg")
+                                    .build()
+                                ref.putBytes(jpeg, metadata).await()
+                                photoUrl = ref.downloadUrl.await().toString()
+                            }
+                            FirebaseFirestore.getInstance().collection("users").document(uid).update(
+                                mapOf(
+                                    "displayName" to displayName.trim(),
+                                    "photoUrl" to photoUrl,
+                                    "bio" to bio.trim(),
+                                    "status" to status.trim(),
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
+                            ).await()
+                            photoUri = null
+                            snackbarHostState.showSnackbar("ကိုယ်ရေးအချက်အလက် သိမ်းပြီးပါပြီ။")
+                        } catch (e: Exception) {
+                            snackbarHostState.showSnackbar(
+                                e.localizedMessage ?: "သိမ်း၍မရပါ။ ထပ်မံကြိုးစားပါ။"
+                            )
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+                enabled = !busy && displayName.isNotBlank(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            ) {
+                if (busy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text("သိမ်းနေသည်…")
+                } else {
+                    Text("သိမ်းရန်")
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Text(
+                "အကောင့်",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedButton(
+                onClick = { showSignOutConfirm = true },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.error)
+            ) {
+                Icon(Icons.Default.Logout, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("အကောင့်မှ ထွက်ရန်")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileCounter(value: String, label: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            value,
+            color = Color.White,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold
+        )
+        Text(label, color = ProfileIvory, style = MaterialTheme.typography.labelMedium)
     }
 }
 

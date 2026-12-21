@@ -34,14 +34,40 @@ class CallForegroundService : Service() {
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val publicVersion = NotificationCompat.Builder(this, CallNotificationChannels.ACTIVE)
+            .setSmallIcon(android.R.drawable.sym_call_outgoing)
+            .setContentTitle("ဖုန်းခေါ်ဆိုမှု")
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .build()
         val notification = NotificationCompat.Builder(this, CallNotificationChannels.ACTIVE)
             .setSmallIcon(android.R.drawable.sym_call_outgoing)
             .setContentTitle(if (mode == "video") "Family Chat video call" else "Family Chat voice call")
             .setContentText("Call in progress")
             .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openApp)
+            .apply {
+                // End action, shown when the call screen has published the
+                // active call id. It writes "ended" to Firestore via
+                // CallActionReceiver; the call screen observes that status
+                // and disconnects LiveKit/closes itself, so room ownership
+                // stays with the screen.
+                val activeCallId = AppForegroundState.activeCallId
+                if (!activeCallId.isNullOrBlank()) {
+                    val endIntent = PendingIntent.getBroadcast(
+                        this@CallForegroundService, 7303,
+                        Intent(this@CallForegroundService, CallActionReceiver::class.java).apply {
+                            action = CallNotifications.ACTION_END_ACTIVE_CALL
+                            putExtra(CallNotifications.EXTRA_CALL_ID, activeCallId)
+                        },
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                    addAction(android.R.drawable.sym_call_missed, "ဖုန်းချမည်", endIntent)
+                }
+            }
             .build()
 
         // Android 14+ throws SecurityException when a foreground-service type

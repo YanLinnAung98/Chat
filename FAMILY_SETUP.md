@@ -1,6 +1,6 @@
 # Family Chat — Production setup checklist
 
-Current app version: **0.3.0** (versionCode 4). This is the single checklist
+Current app version: **0.4.0** (versionCode 5). This is the single checklist
 for putting Family Chat into production. Merging code to GitHub does **not**
 deploy Firebase rules, the Cloudflare Worker, or secrets — every step below
 must be done in the relevant console and then verified on two phones.
@@ -32,9 +32,12 @@ must be done in the relevant console and then verified on two phones.
 - [ ] Cloud Firestore created; Firebase Storage enabled.
 - [ ] Publish the latest **`firestore.rules`** (Console → Firestore Database →
       Rules → paste → Publish, or `firebase deploy --only firestore:rules`).
+      **v0.4.0: publish rules + indexes + storage rules BEFORE or WITH the
+      v0.4.0 app** — pin/mute/edit/delete are denied by the old rules.
 - [ ] Publish **`firestore.indexes.json`** (Console → Firestore → Indexes, or
       `firebase deploy --only firestore:indexes`). Chat list ordering needs the
-      `memberIds` + `lastMessageAt` composite index.
+      `memberIds` + `lastMessageAt` composite index; incoming-call ordering
+      (Android + web banner) needs `calleeId` + `status` + `createdAt`.
 - [ ] Publish **`storage.rules`** (Console → Storage → Rules, or
       `firebase deploy --only storage`).
 - [ ] Keep `app/google-services.json` local and uncommitted.
@@ -72,7 +75,11 @@ Settings → Variables and Secrets → **Add → Secret**.
       apps → Web app), not a service-account key. Do not add it as a dashboard
       Variable (it would be wiped) and do not move service-account/LiveKit
       secrets into `wrangler.toml`.
-- [ ] Copy the deployed Worker HTTPS URL for §3.
+- [ ] Copy the deployed Worker HTTPS URL for §3, and set the same URL as
+      `WORKER_URL` in `web/index.html` before deploying the web companion
+      (it is not stored in the repo; while empty, web-sent messages save but
+      phones receive no push for them). The Worker allows browser CORS only
+      from `https://yanlinnaung98.github.io`.
 
 ## 3. GitHub Actions (before building the APK)
 

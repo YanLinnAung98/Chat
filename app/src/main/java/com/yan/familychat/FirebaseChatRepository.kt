@@ -1,6 +1,7 @@
 package com.yan.familychat
 
 import android.util.Log
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -33,7 +34,11 @@ data class FamilyChatMessage(
     val replyToText: String = "",
     val reactions: Map<String, String> = emptyMap(),
     val deliveredTo: List<String> = emptyList(),
-    val seenBy: List<String> = emptyList()
+    val seenBy: List<String> = emptyList(),
+    /** Server time of the last edit, 0 when never edited. */
+    val editedAtMillis: Long = 0L,
+    /** True after a soft delete; [text] then holds a placeholder (see deleteMessage). */
+    val deleted: Boolean = false
 )
 
 data class FamilyChatUser(
@@ -62,7 +67,10 @@ class FirebaseChatRepository(
     fun observeConversationsResult(uid: String): Flow<LoadResult<List<FamilyChatConversation>>> = callbackFlow {
         trySend(LoadResult.Loading)
         var chats: List<FamilyChatConversation> = emptyList()
-        var hidden: Set<String> = emptySet()
+        // chatId -> hiddenAt millis. A pending serverTimestamp reads as null
+        // locally; treat it as Long.MAX_VALUE so the row hides immediately
+        // and only reappears once the server time is known and passed.
+        var hidden: Map<String, Long> = emptyMap()
         var chatsLoaded = false
         var hiddenLoaded = false
         fun emit() {
@@ -78,11 +86,19 @@ class FirebaseChatRepository(
                 }
                 .values
                 .mapNotNull { duplicates ->
-                    // A direct conversation can have legacy duplicate documents. Hiding
-                    // any one of them must hide the whole logical conversation, otherwise
-                    // the next duplicate is selected and the row appears to come back.
-                    if (duplicates.any { it.id in hidden }) null
-                    else duplicates.sortedWith(
+                    // A direct conversation can have legacy duplicate documents.
+                    // Hiding writes a hiddenChats doc for every duplicate, so the
+                    // logical conversation stays hidden until a message newer than
+                    // hiddenAt arrives on any duplicate (lastMessageAtMillis >
+                    // hiddenAt), at which point it becomes visible again. Only
+                    // currently-visible duplicates may be chosen as the row, so
+                    // opening it lands on the document that received the message.
+                    val visibleDuplicates = duplicates.filter { conversation ->
+                        val hiddenAt = hidden[conversation.id]
+                        hiddenAt == null || conversation.lastMessageAtMillis > hiddenAt
+                    }
+                    if (visibleDuplicates.isEmpty()) null
+                    else visibleDuplicates.sortedWith(
                         compareByDescending<FamilyChatConversation> { it.lastMessage.isNotBlank() }
                             .thenByDescending { it.lastMessageAtMillis }
                     ).firstOrNull()
@@ -118,7 +134,9 @@ class FirebaseChatRepository(
                     return@addSnapshotListener
                 }
                 if (snapshot == null) return@addSnapshotListener
-                hidden = snapshot.documents.map { it.id }.toSet()
+                hidden = snapshot.documents.associate { doc ->
+                    doc.id to (doc.getTimestamp("hiddenAt")?.toDate()?.time ?: Long.MAX_VALUE)
+                }
                 hiddenLoaded = true
                 emit()
             }
@@ -306,6 +324,52 @@ class FirebaseChatRepository(
         }
     }
 
+    /**
+     * Chat IDs this user pinned (users/{uid}/pinnedChats). Emits an empty set
+     * immediately so the chat list never blocks on this listener (e.g. before
+     * the v0.4.0 rules are published); a listener error keeps the last set.
+     */
+    fun observePinnedChatIds(uid: String): Flow<Set<String>> =
+        observeChatIdSet(uid, "pinnedChats")
+
+    /** Chat IDs this user muted (users/{uid}/mutedChats); same contract as pins. */
+    fun observeMutedChatIds(uid: String): Flow<Set<String>> =
+        observeChatIdSet(uid, "mutedChats")
+
+    private fun observeChatIdSet(uid: String, collection: String): Flow<Set<String>> = callbackFlow {
+        trySend(emptySet())
+        val registration = db.collection("users").document(uid).collection(collection)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    Log.e("FamilyChat", "$collection listener failed", error)
+                    return@addSnapshotListener
+                }
+                if (snapshot == null) return@addSnapshotListener
+                trySend(snapshot.documents.map { it.id }.toSet())
+            }
+        awaitClose { registration.remove() }
+    }
+
+    suspend fun setPinned(uid: String, chatId: String, pinned: Boolean) {
+        val ref = db.collection("users").document(uid)
+            .collection("pinnedChats").document(chatId)
+        if (pinned) {
+            ref.set(mapOf("pinnedAt" to FieldValue.serverTimestamp())).await()
+        } else {
+            ref.delete().await()
+        }
+    }
+
+    suspend fun setMuted(uid: String, chatId: String, muted: Boolean) {
+        val ref = db.collection("users").document(uid)
+            .collection("mutedChats").document(chatId)
+        if (muted) {
+            ref.set(mapOf("mutedAt" to FieldValue.serverTimestamp())).await()
+        } else {
+            ref.delete().await()
+        }
+    }
+
     suspend fun createGroupConversation(currentUid: String, title: String, memberIds: List<String>): String {
         val members = (memberIds + currentUid).distinct()
         require(title.isNotBlank() && title.trim().length <= 60) { "Group name must be 1–60 characters." }
@@ -398,6 +462,44 @@ class FirebaseChatRepository(
         ref.update(mapOf<String, Any>("reactions.$uid" to reactionValue)).await()
     }
 
+    /**
+     * Edits own message text. Firestore rules enforce sender-only, 1–4000
+     * characters, editedAt == server time, and no editing a deleted message.
+     * Note: the chat-list lastMessage preview is not rewritten (there is no
+     * lastMessageId to prove this message is the preview), so a preview of an
+     * edited last message keeps the old text until the next message.
+     */
+    suspend fun editMessage(chatId: String, messageId: String, newText: String) {
+        val text = newText.trim()
+        require(text.isNotEmpty()) { "Message cannot be empty." }
+        require(text.length <= 4000) { "Message is too long (maximum 4,000 characters)." }
+        db.collection("chats").document(chatId).collection("messages").document(messageId)
+            .update(mapOf<String, Any>(
+                "text" to text,
+                "editedAt" to FieldValue.serverTimestamp()
+            )).await()
+    }
+
+    /**
+     * Soft-deletes own message: text becomes the placeholder
+     * "ဖျက်ထားသော message" plus deletedAt/deletedBy. The placeholder (rather
+     * than empty text) is deliberate: v0.3.0 clients do not know the deleted
+     * flag and would render an empty bubble (and their parser drops messages
+     * with no text field), while the placeholder reads correctly everywhere.
+     * v0.4.0 clients render from [FamilyChatMessage.deleted] instead.
+     * Rules enforce sender-only and exactly these fields.
+     */
+    suspend fun deleteMessage(chatId: String, messageId: String) {
+        val uid = FirebaseAuth.getInstance().currentUser?.uid
+            ?: error("Please sign in first.")
+        db.collection("chats").document(chatId).collection("messages").document(messageId)
+            .update(mapOf<String, Any>(
+                "text" to DELETED_MESSAGE_PLACEHOLDER,
+                "deletedAt" to FieldValue.serverTimestamp(),
+                "deletedBy" to uid
+            )).await()
+    }
+
     private fun DocumentSnapshot.toMessage(): FamilyChatMessage? {
         val senderId = getString("senderId") ?: return null
         val text = getString("text") ?: return null
@@ -412,7 +514,9 @@ class FirebaseChatRepository(
                 if (k is String && v is String) k to v else null
             }?.toMap() ?: emptyMap(),
             deliveredTo = (get("deliveredTo") as? List<*>)?.filterIsInstance<String>() ?: emptyList(),
-            seenBy = (get("seenBy") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
+            seenBy = (get("seenBy") as? List<*>)?.filterIsInstance<String>() ?: emptyList(),
+            editedAtMillis = getTimestamp("editedAt")?.toDate()?.time ?: 0L,
+            deleted = getTimestamp("deletedAt") != null || getBoolean("deleted") == true
         )
     }
 
@@ -427,5 +531,10 @@ class FirebaseChatRepository(
             lastMessageSenderId = getString("lastMessageSenderId") ?: "",
             lastMessageAtMillis = getTimestamp("lastMessageAt")?.toDate()?.time ?: 0L
         )
+    }
+
+    companion object {
+        /** Stored as the text of a soft-deleted message; see deleteMessage. */
+        const val DELETED_MESSAGE_PLACEHOLDER = "ဖျက်ထားသော message"
     }
 }

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Window theme only: Compose owns all in-app colors. The ivory window
+         background avoids a white flash before the first frame, and the navy
+         status bar matches the app header band. -->
+    <style name="Theme.FamilyChat" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/family_ivory</item>
+        <item name="android:statusBarColor">@color/family_navy</item>
+        <item name="android:navigationBarColor">@color/family_ivory</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>

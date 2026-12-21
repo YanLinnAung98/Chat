@@ -7,19 +7,32 @@ import android.content.Context
 import android.content.Intent
 import android.media.RingtoneManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /**
  * Incoming-call notifications: full-screen intent on the lock screen (with a
  * heads-up fallback when the platform/user disallows full-screen intents),
  * Answer/Decline actions, a 45-second timeout, and a missed-call
  * notification afterwards.
+ *
+ * While a call is ringing in the background a short-lived Firestore watcher
+ * cancels the notification if the call stops ringing (caller cancelled,
+ * answered/rejected on another device), so it never rings on for a dead call
+ * or turns into a false missed call.
  */
 object CallNotifications {
     const val ACTION_DECLINE = "com.yan.familychat.action.DECLINE_CALL"
     const val ACTION_TIMEOUT = "com.yan.familychat.action.CALL_TIMEOUT"
+    const val ACTION_END_ACTIVE_CALL = "com.yan.familychat.action.END_ACTIVE_CALL"
     const val EXTRA_CALL_ID = "incoming_call_id"
     const val EXTRA_CALL_MODE = "incoming_call_mode"
     const val EXTRA_CALLER_NAME = "incoming_caller_name"
@@ -30,8 +43,14 @@ object CallNotifications {
 
     private fun missedNotificationId(callId: String): Int = ("missed:$callId").hashCode()
 
+    // Firestore watchers for currently-ringing background calls, keyed by
+    // callId. Guarded by synchronized(watchers); callbacks arrive on
+    // Firestore's executor threads.
+    private val watchers = mutableMapOf<String, ListenerRegistration>()
+    private val handler = Handler(Looper.getMainLooper())
+
     fun showIncoming(context: Context, callId: String, mode: String, callerName: String) {
-        CallNotificationChannels.ensure(context)
+        val appContext = context.applicationContext
         val title = if (mode == "video") "Incoming video call" else "Incoming voice call"
         val body = "$callerName is calling you"
 
@@ -72,14 +91,24 @@ object CallNotifications {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val notification = NotificationCompat.Builder(context, CallNotificationChannels.INCOMING)
+        // Lock-screen (public) version hides the caller name; the full
+        // version with the name shows after unlock / in the shade.
+        val channelId = CallNotificationChannels.incomingChannelId(context)
+        val publicVersion = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(android.R.drawable.sym_call_incoming)
+            .setContentTitle("ဖုန်းခေါ်ဆိုမှု")
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .build()
+
+        val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(android.R.drawable.sym_call_incoming)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion)
             .setOngoing(true)
             .setAutoCancel(false)
             .setOnlyAlertOnce(true)
@@ -113,10 +142,48 @@ object CallNotifications {
         if (manager.areNotificationsEnabled()) {
             runCatching { manager.notify(incomingNotificationId(callId), notification) }
         }
+        watchForCallEnd(appContext, callId)
+    }
+
+    /**
+     * Cancel the ringing notification as soon as the call document leaves
+     * "ringing" (caller cancelled, or answered/rejected on another device).
+     * The watcher removes itself then, on [cancelIncoming], or shortly after
+     * the ring timeout.
+     */
+    private fun watchForCallEnd(appContext: Context, callId: String) {
+        synchronized(watchers) {
+            if (watchers.containsKey(callId)) return
+            val registration = runCatching {
+                FirebaseFirestore.getInstance().collection("calls").document(callId)
+                    .addSnapshotListener { snapshot, error ->
+                        if (error != null || snapshot == null) return@addSnapshotListener
+                        val status = if (snapshot.exists()) snapshot.getString("status") else null
+                        // A cache miss (document not cached yet) is not proof
+                        // the call ended; a cached terminal status is, since
+                        // status only moves forward from "ringing".
+                        val ended = when {
+                            status != null -> status != "ringing"
+                            !snapshot.exists() -> !snapshot.metadata.isFromCache
+                            else -> false
+                        }
+                        if (ended) cancelIncoming(appContext, callId)
+                    }
+            }.getOrNull() ?: return
+            watchers[callId] = registration
+        }
+        // Safety net: never keep a watcher past the ring window.
+        handler.postAtTime(
+            { cancelIncoming(appContext, callId) },
+            callId,
+            android.os.SystemClock.uptimeMillis() + RING_TIMEOUT_MS + 15_000L
+        )
     }
 
     fun cancelIncoming(context: Context, callId: String?) {
         if (callId.isNullOrBlank()) return
+        synchronized(watchers) { watchers.remove(callId)?.remove() }
+        handler.removeCallbacksAndMessages(callId)
         runCatching {
             NotificationManagerCompat.from(context).cancel(incomingNotificationId(callId))
         }
@@ -137,6 +204,11 @@ object CallNotifications {
         } else {
             "$callerName ၏ ဖုန်းခေါ်ဆိုမှုကို မဖြေလိုက်ရပါ။"
         }
+        val publicVersion = NotificationCompat.Builder(context, CallNotificationChannels.MISSED)
+            .setSmallIcon(android.R.drawable.sym_call_missed)
+            .setContentTitle("ဖုန်းခေါ်ဆိုမှု")
+            .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
+            .build()
         val notification = NotificationCompat.Builder(context, CallNotificationChannels.MISSED)
             .setSmallIcon(android.R.drawable.sym_call_missed)
             .setContentTitle("လွတ်သွားသော ဖုန်းခေါ်ဆိုမှု")
@@ -145,6 +217,7 @@ object CallNotifications {
             .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .build()
@@ -162,17 +235,20 @@ object CallNotifications {
     }
 }
 
-/** Handles Decline / ring-timeout taps on the incoming-call notification. */
+/** Handles Decline / ring-timeout / End taps on call notifications. */
 class CallActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        val callId = intent?.getStringExtra(CallNotifications.EXTRA_CALL_ID) ?: return
-        val mode = intent.getStringExtra(CallNotifications.EXTRA_CALL_MODE) ?: "audio"
-        val callerName = intent.getStringExtra(CallNotifications.EXTRA_CALLER_NAME)
+        val callId = intent?.getStringExtra(CallNotifications.EXTRA_CALL_ID)
+            ?.takeIf { it.isNotBlank() }
+            ?: AppForegroundState.activeCallId
+            ?: return
+        val mode = intent?.getStringExtra(CallNotifications.EXTRA_CALL_MODE) ?: "audio"
+        val callerName = intent?.getStringExtra(CallNotifications.EXTRA_CALLER_NAME)
             ?.takeIf { it.isNotBlank() } ?: "Family Chat member"
-        CallNotifications.cancelIncoming(context, callId)
         val uid = FirebaseAuth.getInstance().currentUser?.uid
-        when (intent.action) {
+        when (intent?.action) {
             CallNotifications.ACTION_DECLINE -> {
+                CallNotifications.cancelIncoming(context, callId)
                 // Fire-and-forget: Firestore queues the write offline, so the
                 // caller sees "declined" without this receiver blocking.
                 if (uid != null) {
@@ -180,11 +256,37 @@ class CallActionReceiver : BroadcastReceiver() {
                 }
             }
             CallNotifications.ACTION_TIMEOUT -> {
-                // Ring timed out (or the user swiped the alert away). The
-                // caller's own 45-second timeout ends the Firestore call, so
-                // only leave a missed-call record here; writing "rejected"
-                // would race it and misreport a no-answer as a decline.
-                CallNotifications.showMissed(context, callId, mode, callerName)
+                CallNotifications.cancelIncoming(context, callId)
+                // Ring timed out (or the user swiped the alert away). Only
+                // leave a missed-call record if the call is genuinely still
+                // ringing: if the caller cancelled (or another device
+                // answered/rejected) the status has already moved on and a
+                // missed-call alert would be false. Writing "rejected" here
+                // would also race the caller's own timeout and misreport a
+                // no-answer as a decline, so this stays read-only.
+                val pendingResult = goAsync()
+                val appContext = context.applicationContext
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val status = FirebaseCallRepository().fetchStatus(callId)
+                        if (status == "ringing") {
+                            CallNotifications.showMissed(appContext, callId, mode, callerName)
+                        }
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+            }
+            CallNotifications.ACTION_END_ACTIVE_CALL -> {
+                // End tap on the ongoing-call notification. The call screen
+                // observes the Firestore status, so writing "ended" makes it
+                // disconnect LiveKit and close itself; this receiver does not
+                // touch the room.
+                if (uid != null) {
+                    FirebaseCallRepository().updateStatusFireAndForget(callId, "ended", uid)
+                }
+                CallNotifications.cancelIncoming(context, callId)
+                CallForegroundService.stop(context)
             }
         }
     }

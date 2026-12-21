@@ -11,7 +11,11 @@ service firebase.storage {
       allow create, update: if request.auth != null
         && request.auth.uid == uid
         && request.resource.size < 5 * 1024 * 1024
-        && request.resource.contentType.matches('image/.*');
+        // Raster photos only: no SVG (script-bearing) or other image types.
+        // The Android uploader must send an explicit image/jpeg metadata
+        // content type; a bare putBytes may arrive as octet-stream and be
+        // rejected here.
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
       allow delete: if request.auth != null && request.auth.uid == uid;
     }
   }

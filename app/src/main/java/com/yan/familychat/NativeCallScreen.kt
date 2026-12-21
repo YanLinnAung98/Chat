@@ -11,6 +11,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -30,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -72,7 +74,7 @@ fun NativeCallScreen(
     val outgoingCallId by rememberSaveable(callSessionKey) {
         mutableStateOf(UUID.randomUUID().toString())
     }
-    var status by remember { mutableStateOf("Preparing secure call…") }
+    var status by remember { mutableStateOf("ပြင်ဆင်နေသည်…") }
     var error by remember { mutableStateOf("") }
     // Local terminal state (no-answer / connect failure): keep the screen up
     // showing the reason instead of the Firestore observer closing it.
@@ -83,8 +85,10 @@ fun NativeCallScreen(
     var reconnecting by remember { mutableStateOf(false) }
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val callPrefs = remember { context.getSharedPreferences("family_chat_settings", android.content.Context.MODE_PRIVATE) }
-    var micEnabled by remember { mutableStateOf(true) }
-    var cameraEnabled by remember { mutableStateOf(mode == "video" && callPrefs.getBoolean("camera_default", false)) }
+    var micEnabled by rememberSaveable(callSessionKey) { mutableStateOf(true) }
+    var cameraEnabled by rememberSaveable(callSessionKey) {
+        mutableStateOf(mode == "video" && callPrefs.getBoolean("camera_default", true))
+    }
     var speakerOn by rememberSaveable(callSessionKey) { mutableStateOf(mode == "video") }
     var remoteVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
     var localVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
@@ -176,9 +180,18 @@ fun NativeCallScreen(
 
     // Busy signalling + notification cleanup while this screen is up.
     DisposableEffect(Unit) {
+        val thisCallId = incomingCall?.id ?: outgoingCallId
         AppForegroundState.inCall = true
+        AppForegroundState.activeCallId = thisCallId
         if (isIncoming) CallNotifications.cancelIncoming(context, incomingCall?.id)
-        onDispose { AppForegroundState.inCall = false }
+        onDispose {
+            // Only clear if a newer call screen has not already taken over
+            // (rotation disposes the old composition around recreation).
+            if (AppForegroundState.activeCallId == thisCallId) {
+                AppForegroundState.activeCallId = null
+                AppForegroundState.inCall = false
+            }
+        }
     }
 
     // Keep the screen on during a video call.
@@ -198,7 +211,7 @@ fun NativeCallScreen(
         delay(45_000)
         if (!callActive && !closing && !localTerminal) {
             localTerminal = true
-            status = "ဖြေဆိုမှုမရှိပါ (No answer)"
+            status = "ဖြေဆိုမှုမရှိပါ"
             repository.updateStatusFireAndForget(callId!!, "ended", localUid)
             CallForegroundService.stop(context)
             room?.disconnect()
@@ -220,7 +233,7 @@ fun NativeCallScreen(
         var createdRoom: Room? = null
         try {
             CallForegroundService.start(context, mode)
-            status = "Preparing call…"
+            status = "ပြင်ဆင်နေသည်…"
             val id = if (isIncoming) {
                 incomingCall!!.id.also {
                     if (!callCreated) {
@@ -237,7 +250,7 @@ fun NativeCallScreen(
                     repository.createOutgoingCall(chatId, callerId, calleeId, mode, outgoingCallId).also {
                         callId = it
                         callCreated = true
-                        status = "Calling…"
+                        status = "ခေါ်ဆိုနေသည်…"
                         scope.launch {
                             if (!IncomingCallNotifier.notify(it)) {
                                 // The call itself still works when the recipient has the app open.
@@ -247,26 +260,26 @@ fun NativeCallScreen(
                 }
             }
 
-            status = "Requesting secure room access…"
+            status = "ချိတ်ဆက်နေသည်…"
             val credentials = LiveKitTokenRepository.fetch(id)
             val liveRoom = LiveKit.create(appContext = context.applicationContext)
             createdRoom = liveRoom
             room = liveRoom
 
-            status = "Connecting to LiveKit…"
+            status = "ချိတ်ဆက်နေသည်…"
             liveRoom.connect(credentials.serverUrl, credentials.participantToken)
             roomConnected = true
-            liveRoom.localParticipant.setMicrophoneEnabled(true)
+            liveRoom.localParticipant.setMicrophoneEnabled(micEnabled)
             if (mode == "video" && cameraEnabled) {
                 liveRoom.localParticipant.setCameraEnabled(true)
                 localVideoTrack = liveRoom.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? VideoTrack
             }
             applySpeakerRoute(speakerOn)
-            // Never claim "Connected" before the callee accepts / joins.
+            // Never claim "ချိတ်ဆက်ပြီးပါပြီ" before the callee accepts / joins.
             status = when {
-                peerJoined || callActive -> "Connected"
-                isIncoming -> "Connecting…"
-                else -> "Calling…"
+                peerJoined || callActive -> "ချိတ်ဆက်ပြီးပါပြီ"
+                isIncoming -> "ချိတ်ဆက်နေသည်…"
+                else -> "ခေါ်ဆိုနေသည်…"
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             // A cancelled Compose effect is not a call failure. Never end the
@@ -309,7 +322,7 @@ fun NativeCallScreen(
                         callActive = true
                         if (activeSinceMillis <= 0L) activeSinceMillis = System.currentTimeMillis()
                     }
-                    if (!localTerminal) status = "Connected"
+                    if (!localTerminal) status = "ချိတ်ဆက်ပြီးပါပြီ"
                 }
                 is RoomEvent.ParticipantDisconnected -> {
                     // Peer left an established call: end and close. Ignore
@@ -326,7 +339,7 @@ fun NativeCallScreen(
                         scope.launch {
                             delay(6_000)
                             if (!peerJoined && !closing && !localTerminal) {
-                                status = "Call ended"
+                                status = "ခေါ်ဆိုမှု ပြီးဆုံးပြီ"
                                 closing = true
                                 callId?.let { repository.updateStatusFireAndForget(it, "ended", localUid) }
                                 CallForegroundService.stop(context)
@@ -342,8 +355,8 @@ fun NativeCallScreen(
                 is RoomEvent.Reconnected -> {
                     reconnecting = false
                     if (!localTerminal) {
-                        status = if (peerJoined || callActive) "Connected"
-                        else if (isIncoming) "Connecting…" else "Calling…"
+                        status = if (peerJoined || callActive) "ချိတ်ဆက်ပြီးပါပြီ"
+                        else if (isIncoming) "ချိတ်ဆက်နေသည်…" else "ခေါ်ဆိုနေသည်…"
                     }
                 }
                 is RoomEvent.Disconnected -> {
@@ -371,11 +384,11 @@ fun NativeCallScreen(
                         callActive = true
                         if (activeSinceMillis <= 0L) activeSinceMillis = System.currentTimeMillis()
                     }
-                    if (roomConnected && !localTerminal && !reconnecting) status = "Connected"
+                    if (roomConnected && !localTerminal && !reconnecting) status = "ချိတ်ဆက်ပြီးပါပြီ"
                 }
                 "rejected" -> {
                     if (!closing && !localTerminal) {
-                        status = "Call declined"
+                        status = "ငြင်းပယ်လိုက်သည်"
                         closing = true
                         CallForegroundService.stop(context)
                         onClose()
@@ -383,7 +396,7 @@ fun NativeCallScreen(
                 }
                 "ended" -> {
                     if (!closing && !localTerminal) {
-                        status = "Call ended"
+                        status = "ခေါ်ဆိုမှု ပြီးဆုံးပြီ"
                         closing = true
                         CallForegroundService.stop(context)
                         onClose()
@@ -420,132 +433,209 @@ fun NativeCallScreen(
         else "%02d:%02d".format(minutes, seconds)
     } else ""
 
-    Surface(Modifier.fillMaxSize(), color = Color(0xFF101B2B)) {
-        Column(
-            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(if (mode == "video") "Video call" else "Voice call", color = Color.White, style = MaterialTheme.typography.headlineSmall)
-                if (peerName.isNotBlank()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(peerName, color = Color.White, style = MaterialTheme.typography.titleMedium)
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    if (durationText.isNotBlank() && status == "Connected") {
-                        "Connected · $durationText"
-                    } else status,
-                    color = Color(0xFFB7C7D9)
-                )
-                if (error.isNotBlank()) {
-                    Spacer(Modifier.height(12.dp))
-                    Text(error, color = Color(0xFFFF8A80), style = MaterialTheme.typography.bodySmall)
-                }
-            }
-            if (mode == "video" && room != null && remoteVideoTrack != null) {
-                Box(Modifier.fillMaxWidth().weight(1f)) {
-                    LiveKitVideoSurface(
-                        room = room!!,
-                        track = remoteVideoTrack,
-                        modifier = Modifier.fillMaxSize()
+    val callGold = Color(0xFFE3B341)
+    val callMutedText = Color(0xFFB7C7D9)
+    val displayStatus = if (durationText.isNotBlank() && status == "ချိတ်ဆက်ပြီးပါပြီ") {
+        "ချိတ်ဆက်ပြီးပါပြီ · $durationText"
+    } else {
+        status
+    }
+
+    Surface(Modifier.fillMaxSize(), color = Color(0xFF0C1622)) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            // Landscape (rotated video call): compact header/avatar so the
+            // video area and controls always fit without scrolling.
+            val isLandscape = maxWidth > maxHeight
+            Column(
+                Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                    .padding(horizontal = 24.dp, vertical = if (isLandscape) 12.dp else 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        if (mode == "video") "Video ခေါ်ဆိုမှု" else "အသံ ခေါ်ဆိုမှု",
+                        color = callGold,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
                     )
-                    if (localVideoTrack != null) {
-                        LiveKitVideoSurface(
-                            room = room!!,
-                            track = localVideoTrack,
-                            modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).size(width = 112.dp, height = 160.dp)
+                    if (peerName.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            peerName,
+                            color = Color.White,
+                            style = if (isLandscape) MaterialTheme.typography.headlineSmall
+                            else MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
                         )
                     }
+                    Spacer(Modifier.height(6.dp))
+                    Text(displayStatus, color = callMutedText, style = MaterialTheme.typography.bodyMedium)
+                    if (error.isNotBlank()) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(error, color = Color(0xFFFF8A80), style = MaterialTheme.typography.bodySmall)
+                    }
                 }
-            } else {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (peerPhotoUrl.isNotBlank()) {
-                        AsyncImage(
-                            model = peerPhotoUrl,
-                            contentDescription = peerName.ifBlank { "Call peer" },
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(160.dp).clip(CircleShape)
+                if (mode == "video" && room != null && remoteVideoTrack != null) {
+                    Box(Modifier.fillMaxWidth().weight(1f).padding(vertical = 12.dp)) {
+                        LiveKitVideoSurface(
+                            room = room!!,
+                            track = remoteVideoTrack,
+                            modifier = Modifier.fillMaxSize().clip(MaterialTheme.shapes.large)
                         )
-                    } else {
-                        Box(Modifier.size(160.dp).background(Color(0xFF24415E), CircleShape), contentAlignment = Alignment.Center) {
-                            Text(
-                                peerName.trim().take(1).uppercase().ifBlank { "?" },
-                                color = Color.White,
-                                style = MaterialTheme.typography.displayMedium
+                        if (localVideoTrack != null) {
+                            LiveKitVideoSurface(
+                                room = room!!,
+                                track = localVideoTrack,
+                                modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)
+                                    .size(
+                                        width = if (isLandscape) 84.dp else 112.dp,
+                                        height = if (isLandscape) 112.dp else 160.dp
+                                    )
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .border(1.dp, callGold.copy(alpha = 0.6f), MaterialTheme.shapes.medium)
                             )
                         }
                     }
-                    if (mode == "video") {
-                        Spacer(Modifier.height(12.dp))
-                        Text("Waiting for video…", color = Color(0xFFB7C7D9))
+                } else {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(vertical = 12.dp)
+                    ) {
+                        val avatarSize = if (isLandscape) 72.dp else 160.dp
+                        if (peerPhotoUrl.isNotBlank()) {
+                            AsyncImage(
+                                model = peerPhotoUrl,
+                                contentDescription = peerName.ifBlank { "ခေါ်ဆိုနေသူ" },
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(avatarSize).clip(CircleShape)
+                                    .border(3.dp, callGold, CircleShape)
+                            )
+                        } else {
+                            Box(
+                                Modifier.size(avatarSize).clip(CircleShape)
+                                    .background(Color(0xFF24415E))
+                                    .border(3.dp, callGold, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    peerName.trim().take(1).uppercase().ifBlank { "?" },
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.displayMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        if (mode == "video") {
+                            Spacer(Modifier.height(12.dp))
+                            Text("Video ကို စောင့်နေသည်…", color = callMutedText)
+                        }
                     }
                 }
-            }
-            if (localTerminal) {
-                Button(onClick = { endCall() }, modifier = Modifier.fillMaxWidth()) {
-                    Text("ပိတ်ရန်")
-                }
-            } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    FilledIconButton(
-                        onClick = {
-                            micEnabled = !micEnabled
-                            scope.launch { runCatching { room?.localParticipant?.setMicrophoneEnabled(micEnabled) } }
-                        },
-                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xFF34465C))
+                if (localTerminal) {
+                    Button(
+                        onClick = { endCall() },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
                     ) {
-                        Icon(if (micEnabled) Icons.Default.Mic else Icons.Default.MicOff, contentDescription = "Toggle microphone", tint = Color.White)
+                        Text("ပိတ်ရန်")
                     }
-                    FilledIconButton(
-                        onClick = {
-                            speakerOn = !speakerOn
-                            applySpeakerRoute(speakerOn)
-                        },
-                        colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = if (speakerOn) Color(0xFF19A7A0) else Color(0xFF34465C)
-                        )
+                } else {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top
                     ) {
-                        Icon(
-                            if (speakerOn) Icons.Default.VolumeUp else Icons.Default.VolumeDown,
-                            contentDescription = "Toggle speaker",
-                            tint = Color.White
-                        )
-                    }
-                    if (mode == "video") FilledIconButton(
-                        enabled = room != null,
-                        onClick = {
-                            if (!cameraEnabled && !cameraPermissionGranted) {
-                                pendingCameraEnable = true
-                                permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA))
-                            } else {
-                                cameraEnabled = !cameraEnabled
-                                if (cameraEnabled) CallForegroundService.start(context, "video")
+                        CallControlButton(
+                            label = if (micEnabled) "အသံပိတ်ရန်" else "အသံဖွင့်ရန်",
+                            icon = if (micEnabled) Icons.Default.Mic else Icons.Default.MicOff,
+                            containerColor = if (micEnabled) Color(0xFF34465C) else Color(0xFF8C1D18),
+                            onClick = {
+                                micEnabled = !micEnabled
                                 scope.launch {
-                                    runCatching {
-                                        room?.localParticipant?.setCameraEnabled(cameraEnabled)
-                                        localVideoTrack = if (cameraEnabled) {
-                                            room?.localParticipant?.getTrackPublication(Track.Source.CAMERA)?.track as? VideoTrack
-                                        } else null
-                                    }
+                                    runCatching { room?.localParticipant?.setMicrophoneEnabled(micEnabled) }
                                 }
                             }
-                        },
-                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xFF34465C))
-                    ) {
-                        Icon(if (cameraEnabled) Icons.Default.Videocam else Icons.Default.VideocamOff, contentDescription = "Toggle camera", tint = Color.White)
-                    }
-                    FilledIconButton(
-                        onClick = { endCall() },
-                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xFFCC3344)),
-                        modifier = Modifier.size(64.dp)
-                    ) {
-                        Icon(Icons.Default.CallEnd, contentDescription = "End call", tint = Color.White)
+                        )
+                        CallControlButton(
+                            label = "စပီကာ",
+                            icon = if (speakerOn) Icons.Default.VolumeUp else Icons.Default.VolumeDown,
+                            containerColor = if (speakerOn) callGold else Color(0xFF34465C),
+                            contentColor = if (speakerOn) Color(0xFF17324D) else Color.White,
+                            onClick = {
+                                speakerOn = !speakerOn
+                                applySpeakerRoute(speakerOn)
+                            }
+                        )
+                        if (mode == "video") {
+                            CallControlButton(
+                                label = if (cameraEnabled) "ကင်မရာပိတ်ရန်" else "ကင်မရာဖွင့်ရန်",
+                                icon = if (cameraEnabled) Icons.Default.Videocam else Icons.Default.VideocamOff,
+                                containerColor = if (cameraEnabled) Color(0xFF34465C) else Color(0xFF8C1D18),
+                                onClick = {
+                                    // Works before connecting too: the state is
+                                    // applied when the room joins.
+                                    if (!cameraEnabled && !cameraPermissionGranted) {
+                                        pendingCameraEnable = true
+                                        permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA))
+                                    } else {
+                                        cameraEnabled = !cameraEnabled
+                                        if (cameraEnabled) CallForegroundService.start(context, "video")
+                                        scope.launch {
+                                            runCatching {
+                                                room?.localParticipant?.setCameraEnabled(cameraEnabled)
+                                                localVideoTrack = if (cameraEnabled) {
+                                                    room?.localParticipant
+                                                        ?.getTrackPublication(Track.Source.CAMERA)?.track as? VideoTrack
+                                                } else null
+                                            }
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                        CallControlButton(
+                            label = "ချရန်",
+                            icon = Icons.Default.CallEnd,
+                            containerColor = Color(0xFFCC3344),
+                            onClick = { endCall() }
+                        )
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CallControlButton(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    containerColor: Color,
+    contentColor: Color = Color.White,
+    onClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.width(70.dp)
+    ) {
+        FilledIconButton(
+            onClick = onClick,
+            modifier = Modifier.size(56.dp),
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = containerColor,
+                contentColor = contentColor
+            )
+        ) {
+            Icon(icon, contentDescription = label, modifier = Modifier.size(26.dp))
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            label,
+            color = Color(0xFFD7E2EE),
+            style = MaterialTheme.typography.labelSmall,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            maxLines = 2
+        )
     }
 }
 

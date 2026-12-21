@@ -60,7 +60,9 @@ object LiveKitTokenRepository {
                             }
                         }
                     }.getOrNull()
-                    throw IllegalStateException("LiveKit token request failed ($status): ${detail ?: "unknown"}")
+                    throw IllegalStateException(
+                        "ဖုန်းခေါ်ဆိုမှု ချိတ်ဆက်မရပါ။ LiveKit token request failed ($status): ${detail ?: "unknown"}"
+                    )
                 }
                 val response = JSONObject(responseText)
                 val serverUrl = response.optString("serverUrl")

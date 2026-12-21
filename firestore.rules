@@ -103,6 +103,28 @@ service cloud.firestore {
           && request.resource.data.hiddenAt == request.time;
         allow delete: if signedIn() && request.auth.uid == uid;
       }
+
+      // v0.4.0 per-user pin/mute markers. Own documents only; the single
+      // timestamp field must be the server time. The Worker (service account,
+      // bypasses rules) reads mutedChats to skip message push; chat mute
+      // never suppresses incoming-call push.
+      match /pinnedChats/{chatId} {
+        allow get, list: if signedIn() && request.auth.uid == uid;
+        allow create, update: if signedIn() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['pinnedAt'])
+          && request.resource.data.keys().hasAll(['pinnedAt'])
+          && request.resource.data.pinnedAt == request.time;
+        allow delete: if signedIn() && request.auth.uid == uid;
+      }
+
+      match /mutedChats/{chatId} {
+        allow get, list: if signedIn() && request.auth.uid == uid;
+        allow create, update: if signedIn() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['mutedAt'])
+          && request.resource.data.keys().hasAll(['mutedAt'])
+          && request.resource.data.mutedAt == request.time;
+        allow delete: if signedIn() && request.auth.uid == uid;
+      }
     }
 
     match /usernames/{username} {
@@ -211,6 +233,35 @@ service cloud.firestore {
               && request.auth.uid in request.resource.data.seenBy
               && resource.data.get('seenBy', []).toSet().hasOnly(request.resource.data.seenBy.toSet())
               && request.resource.data.seenBy.toSet().difference(resource.data.get('seenBy', []).toSet()).hasOnly([request.auth.uid])));
+        // v0.4.0 edit: sender only, only text + editedAt may change, editedAt
+        // must be the server time, and a soft-deleted message cannot be
+        // edited back. editedAt is optional on create (hasOnly above), so
+        // v0.3.0 clients that never send it keep working.
+        allow update: if parentChatMember()
+          && resource.data.senderId == request.auth.uid
+          && !resource.data.keys().hasAny(['deletedAt'])
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['text','editedAt'])
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasAll(['editedAt'])
+          && request.resource.data.text is string
+          && request.resource.data.text.size() >= 1
+          && request.resource.data.text.size() <= 4000
+          && request.resource.data.editedAt == request.time;
+        // v0.4.0 soft-delete: sender only, only text + deletedAt + deletedBy
+        // may change, deletedAt must be the server time, and the text must
+        // become exactly the placeholder older clients render as-is. The
+        // document itself is never hard-deleted (allow delete: if false).
+        allow update: if parentChatMember()
+          && resource.data.senderId == request.auth.uid
+          && !resource.data.keys().hasAny(['deletedAt'])
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['text','deletedAt','deletedBy'])
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasAll(['deletedAt','deletedBy'])
+          && request.resource.data.text == 'ဖျက်ထားသော message'
+          && request.resource.data.deletedAt == request.time
+          && request.resource.data.deletedBy == request.auth.uid;
         allow delete: if false;
       }
 

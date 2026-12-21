@@ -5,10 +5,13 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class FamilyCall(
     val id: String,
@@ -96,6 +99,25 @@ class FirebaseCallRepository(
         }
         listen(ordered = true)
         awaitClose { registration?.remove() }
+    }.distinctUntilChanged()
+
+    /**
+     * One-shot status read for the ring-timeout receiver, which must know
+     * whether the call is still ringing before showing a missed-call alert.
+     * Prefers the server (a caller-cancel may not be in the local cache yet);
+     * falls back to the cache when the server is unreachable. Returns null
+     * when the status cannot be determined or the call does not exist.
+     */
+    suspend fun fetchStatus(callId: String): String? {
+        val ref = db.collection("calls").document(callId)
+        val server = runCatching {
+            withTimeoutOrNull(5_000) { ref.get(Source.SERVER).await() }
+        }.getOrNull()
+        if (server != null) {
+            return if (server.exists()) server.getString("status") else null
+        }
+        val cached = runCatching { ref.get(Source.CACHE).await() }.getOrNull()
+        return cached?.takeIf { it.exists() }?.getString("status")
     }
 
     /**
