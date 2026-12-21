@@ -126,11 +126,12 @@ class FirebaseChatRepository(
         val hiddenListener = db.collection("users").document(uid).collection("hiddenChats")
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    // Do not replace the last known hidden set on a transient error.
+                    // Hidden markers are optional: if their rules are not
+                    // published yet, show chats unhidden instead of blocking
+                    // the whole list (messages must never become invisible).
                     Log.e("FamilyChat", "Hidden chat listener failed", error)
-                    if (!chatsLoaded || !hiddenLoaded) {
-                        trySend(LoadResult.Failed("Chat စာရင်းကို ဖွင့်၍မရပါ။ အင်တာနက်ချိတ်ဆက်မှုကို စစ်ဆေးပါ။"))
-                    }
+                    hiddenLoaded = true
+                    emit()
                     return@addSnapshotListener
                 }
                 if (snapshot == null) return@addSnapshotListener
@@ -230,7 +231,6 @@ class FirebaseChatRepository(
         trySend(LoadResult.Loading)
         var emitted = false
         val registration = db.collection("users")
-            .orderBy("displayName", Query.Direction.ASCENDING)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     Log.e("FamilyChat", "User listener failed", error)

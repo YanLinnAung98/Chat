@@ -83,7 +83,7 @@ class FirebaseCallRepository(
                 .whereEqualTo("calleeId", uid)
                 .whereEqualTo("status", "ringing")
             if (ordered) query = query.orderBy("createdAt", Query.Direction.DESCENDING)
-            registration = query.limit(20).addSnapshotListener { snapshot, error ->
+            registration = query.limit(if (ordered) 20 else 50).addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     if (ordered && !fellBack) {
                         fellBack = true

@@ -186,7 +186,7 @@ button,input,textarea{font:inherit;color:inherit}button{cursor:pointer;backgroun
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {getAuth,createUserWithEmailAndPassword,signInWithEmailAndPassword,onAuthStateChanged,signOut,deleteUser,setPersistence,browserLocalPersistence} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import {getFirestore,doc,getDoc,setDoc,updateDoc,deleteDoc,runTransaction,collection,query,where,orderBy,limit,onSnapshot,writeBatch,serverTimestamp,arrayUnion} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import {getFirestore,doc,getDoc,setDoc,updateDoc,deleteDoc,runTransaction,collection,query,where,orderBy,limit,onSnapshot,getDocs,writeBatch,serverTimestamp,arrayUnion} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import {getStorage,ref as storageRef,uploadBytes,getDownloadURL} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 const firebaseConfig={apiKey:"AIzaSyD_ZVDzYMDxLXh_ebDlnSp3aqzIeHdM0Rc",authDomain:"chat-a447e.firebaseapp.com",projectId:"chat-a447e",storageBucket:"chat-a447e.firebasestorage.app",messagingSenderId:"376540218631",appId:"1:376540218631:web:ebb9f6914c63235decb1a2",measurementId:"G-YPBM12CC6L"};
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app),storage=getStorage(app);
@@ -287,15 +287,15 @@ function stopListeners(){unsubs.forEach(f=>{try{f()}catch(_){}});unsubs=[];
  activeChat=null;messages=[];chats=[];users=[]}
 
 function startListeners(){const uid=currentUser.uid;
- unsubs.push(onSnapshot(query(collection(db,"users"),orderBy("displayName")),
+ unsubs.push(onSnapshot(collection(db,"users"),
   s=>{users=s.docs.map(d=>({uid:d.id,...d.data()}));
       const me=users.find(u=>u.uid===uid);if(me){profile={...profile,...me};renderMe()}
       renderChats();refreshRoomHeader()},
   e=>{console.error(e);const el=$("usersError");el.textContent="အဖွဲ့ဝင်စာရင်း မရပါ။ အင်တာနက်နဲ့ Firestore rules စစ်ပြီး reload လုပ်ပါ။";el.classList.remove("hidden")}));
- unsubs.push(onSnapshot(query(collection(db,"chats"),where("memberIds","array-contains",uid),orderBy("lastMessageAt","desc")),
+ unsubs.push(onSnapshot(query(collection(db,"chats"),where("memberIds","array-contains",uid)),
   s=>{chats=s.docs.map(d=>({id:d.id,...d.data()}));syncUnreadListeners();renderChats();
       if(activeChat){const fresh=chats.find(c=>c.id===activeChat.id);if(fresh){activeChat=fresh;refreshRoomHeader()}}},
-  e=>{console.error(e);$("chatList").innerHTML='<div class="notice">စကားဝိုင်းတွေ မရပါ။ Firestore index/rules စစ်ပေးပါ။</div>'}));
+  e=>{console.error(e);$("chatList").innerHTML='<div class="notice">စကားဝိုင်းတွေ မရပါ။ အင်တာနက်နဲ့ Firestore rules publish လုပ်ထားခြင်း ရှိမရှိ စစ်ပြီး reload လုပ်ပါ။ ('+esc(e.code||e.message||"error")+')</div>'}));
  const watchSet=(name,apply)=>unsubs.push(onSnapshot(collection(db,"users",uid,name),
   s=>{apply(s);renderChats()},e=>console.warn(name,e)));
  watchSet("hiddenChats",s=>{hiddenMap=new Map(s.docs.map(d=>[d.id,tsMs(d.data().hiddenAt)||Number.MAX_SAFE_INTEGER]))});
@@ -348,8 +348,13 @@ const peerFor=chat=>users.find(u=>u.uid===(chat.memberIds||[]).find(id=>id!==cur
 function titleFor(chat){if(chat.type==="group")return chat.title||"Group စကားဝိုင်း";
  const p=peerFor(chat);return p?.displayName||p?.username||"စကားဝိုင်း"}
 function photoFor(chat){return chat.type==="group"?"":(peerFor(chat)?.photoUrl||"")}
-function visibleChats(){return chats.filter(c=>{const h=hiddenMap.get(c.id);
-  return h===undefined||tsMs(c.lastMessageAt)>h})}
+function visibleChats(){const vis=chats.filter(c=>{const h=hiddenMap.get(c.id);
+  return h===undefined||tsMs(c.lastMessageAt)>h});
+ const groups=new Map();
+ for(const c of vis){const key=c.type==="direct"?"direct:"+[...(c.memberIds||[])].sort().join(":"):"group:"+c.id;
+  const prev=groups.get(key);
+  if(!prev||((c.lastMessage?1:0)-(prev.lastMessage?1:0))||tsMs(c.lastMessageAt)>tsMs(prev.lastMessageAt))groups.set(key,c)}
+ return [...groups.values()]}
 function renderChats(){if(!currentUser)return;
  const q=$("search").value.trim().toLowerCase();
  let list=visibleChats().filter(c=>(titleFor(c)+" "+(c.lastMessage||"")).toLowerCase().includes(q));
@@ -598,7 +603,8 @@ $("newChat").onclick=()=>{openModal("စကားဝိုင်းအသစ်"
 
 async function createDirect(otherUid){$("modalMessage").textContent="ဖွင့်နေသည်…";
  try{const pair=[currentUser.uid,otherUid].sort();
-  const duplicates=chats.filter(c=>c.type==="direct"&&new Set(c.memberIds||[]).size===2&&(c.memberIds||[]).includes(otherUid));
+  const snapAll=await getDocs(query(collection(db,"chats"),where("memberIds","array-contains",currentUser.uid)));
+  const duplicates=snapAll.docs.map(d=>({id:d.id,...d.data()})).filter(c=>c.type==="direct"&&new Set(c.memberIds||[]).size===2&&(c.memberIds||[]).includes(otherUid));
   duplicates.sort((a,b)=>((b.lastMessage?1:0)-(a.lastMessage?1:0))||(tsMs(b.lastMessageAt)-tsMs(a.lastMessageAt)));
   let chat=duplicates[0];
   if(!chat){const chatId="direct_"+pair.join("_");const ref=doc(db,"chats",chatId);
@@ -699,7 +705,7 @@ function listenForIncomingCalls(){if(incomingCallUnsub)incomingCallUnsub();
  const listen=ordered=>{
   let q=query(collection(db,"calls"),where("calleeId","==",currentUser.uid),where("status","==","ringing"));
   if(ordered)q=query(q,orderBy("createdAt","desc"));
-  incomingCallUnsub=onSnapshot(query(q,limit(5)),snap=>{
+  incomingCallUnsub=onSnapshot(query(q,limit(ordered?5:50)),snap=>{
    const now=Date.now();
    const fresh=snap.docs.map(d=>({id:d.id,...d.data()}))
     .filter(d=>{const t=tsMs(d.createdAt);return !t||(now-t>=0&&now-t<120000)})
