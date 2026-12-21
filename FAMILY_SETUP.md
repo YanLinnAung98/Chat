@@ -23,8 +23,10 @@ must be done in the relevant console and then verified on two phones.
 - Included: 1:1 and group text chat (reply, reactions, typing, delivered/seen),
   message + incoming-call push, profiles with photo upload, LiveKit voice and
   video calls on Android. Excluded: voice messages, admin system/panel.
-- The web companion (`web/`) is text chat only. Web voice/video calls are
-  disabled; an incoming phone call shows an "answer on your phone" banner.
+- The web companion (`web/`, GitHub Pages) is a full client: 1:1 + group
+  chat with reply/reaction/edit/delete/typing/seen, pin/mute/hide, profile
+  photo, and LiveKit voice/video calls to/from Android (browser mic/camera
+  permission required; same Worker + runtime Secrets as Android calls).
 
 ## 1. Firebase project (`chat-a447e`)
 

@@ -1,136 +1,826 @@
 <!doctype html>
-<html lang="en">
+<html lang="my">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#101b2d"><meta name="description" content="Private, simple messaging for your people.">
+<meta name="theme-color" content="#101b2d"><meta name="description" content="Family Chat — မိသားစုအတွက် သီးသန့် စကားပြော app (Web)">
 <title>Family Chat</title>
 <style>
-:root{color-scheme:light;--bg:#f3f6fb;--panel:#fff;--ink:#17243a;--muted:#78859a;--line:#e8edf4;--brand:#5b6cf9;--brand2:#7b61ff;--soft:#eef0ff;--green:#1db98b;--shadow:0 18px 55px #1d2b4510}
-*{box-sizing:border-box}html,body{margin:0;min-height:100%;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink)}button,input,textarea{font:inherit}button{cursor:pointer}.hidden{display:none!important}
-body.dark{color-scheme:dark;--bg:#0d1422;--panel:#151f30;--ink:#edf2ff;--muted:#9aa8bd;--line:#263449;--soft:#24294b;--shadow:0 18px 55px #0004}
-#app{min-height:100dvh;display:grid;place-items:center;padding:24px}.shell{width:min(1120px,100%);min-height:min(760px,calc(100dvh - 48px));background:var(--panel);border:1px solid var(--line);border-radius:28px;box-shadow:var(--shadow);overflow:hidden;display:grid;grid-template-columns:340px 1fr}
-.sidebar{border-right:1px solid var(--line);display:flex;flex-direction:column;min-width:0}.side-head{padding:25px 22px 16px;display:flex;align-items:center;justify-content:space-between}.brand{display:flex;align-items:center;gap:11px;font-weight:800;font-size:20px;letter-spacing:-.5px}.brand-mark{width:38px;height:38px;border-radius:13px;background:linear-gradient(135deg,var(--brand),var(--brand2));display:grid;place-items:center;color:white;font-size:19px;box-shadow:0 7px 18px #5b6cf944}.icon-btn{width:38px;height:38px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);display:grid;place-items:center;font-size:17px}.side-tools{padding:0 20px 18px}.search{width:100%;height:44px;border:1px solid var(--line);background:var(--bg);border-radius:13px;padding:0 14px;color:var(--ink);outline:none}.search:focus,.field:focus,.composer textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px #5b6cf91c}.section-label{padding:5px 22px 10px;color:var(--muted);font-size:11px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase}.chat-list{overflow:auto;padding:0 10px 16px;flex:1}.chat-item{width:100%;border:0;background:transparent;color:inherit;display:flex;gap:12px;align-items:center;padding:12px;border-radius:16px;text-align:left}.chat-item:hover,.chat-item.active{background:var(--soft)}.avatar{width:45px;height:45px;flex:0 0 45px;border-radius:16px;background:linear-gradient(135deg,#dbe3ff,#c9d7ff);color:#4255d4;display:grid;place-items:center;font-weight:800;font-size:16px;position:relative}.avatar.online:after{content:"";position:absolute;width:10px;height:10px;border:2px solid var(--panel);border-radius:50%;background:var(--green);right:-1px;bottom:0}.chat-meta{min-width:0;flex:1}.chat-top{display:flex;justify-content:space-between;gap:8px;align-items:center}.chat-name{font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.chat-time{font-size:10px;color:var(--muted);white-space:nowrap}.chat-preview{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:5px}.side-foot{padding:15px 18px;border-top:1px solid var(--line);display:flex;align-items:center;gap:10px}.me-avatar{width:37px;height:37px;border-radius:13px;background:#e5e8ff;color:#4e5fe0;display:grid;place-items:center;font-weight:800}.me-info{min-width:0;flex:1}.me-name{font-size:13px;font-weight:700}.me-id{font-size:11px;color:var(--muted)}
-.main{display:flex;flex-direction:column;min-width:0;position:relative}.topbar{height:76px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 26px;gap:12px}.top-person{display:flex;align-items:center;gap:12px;min-width:0}.top-person .avatar{width:42px;height:42px;flex-basis:42px}.top-name{font-weight:800;font-size:15px}.top-status{font-size:11px;color:var(--muted);margin-top:3px}.top-actions{display:flex;gap:8px}.welcome{margin:auto;text-align:center;padding:36px;max-width:430px}.welcome-icon{width:82px;height:82px;margin:0 auto 22px;border-radius:27px;background:linear-gradient(135deg,#e9eaff,#d9e5ff);display:grid;place-items:center;font-size:36px}.welcome h2{margin:0 0 10px;font-size:25px;letter-spacing:-.7px}.welcome p{margin:0;color:var(--muted);line-height:1.65;font-size:14px}.messages{flex:1;overflow:auto;padding:26px clamp(16px,5vw,54px);display:flex;flex-direction:column;gap:12px}.day-label{text-align:center;color:var(--muted);font-size:11px;margin:8px 0 12px}.bubble-row{display:flex}.bubble-row.mine{justify-content:flex-end}.bubble{max-width:min(74%,520px);padding:12px 15px;border-radius:17px 17px 17px 5px;background:var(--bg);font-size:14px;line-height:1.5;overflow-wrap:anywhere}.mine .bubble{background:linear-gradient(135deg,var(--brand),var(--brand2));color:#fff;border-radius:17px 17px 5px 17px}.bubble-time{font-size:10px;opacity:.65;margin-top:5px;text-align:right}.composer{padding:15px 24px 20px;border-top:1px solid var(--line);display:flex;align-items:flex-end;gap:10px}.composer textarea{resize:none;max-height:120px;min-height:46px;flex:1;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:15px;padding:13px 15px;outline:none}.send{height:46px;width:48px;border:0;border-radius:15px;background:linear-gradient(135deg,var(--brand),var(--brand2));color:#fff;font-size:18px}.auth-wrap{width:min(430px,100%);background:var(--panel);border:1px solid var(--line);border-radius:28px;padding:34px;box-shadow:var(--shadow)}.auth-brand{display:flex;align-items:center;gap:12px;margin-bottom:30px}.auth-wrap h1{font-size:27px;letter-spacing:-.8px;margin:0 0 8px}.sub{color:var(--muted);font-size:13px;line-height:1.6;margin:0 0 25px}.field-label{display:block;font-size:12px;font-weight:700;margin:16px 0 7px}.field{width:100%;height:48px;border:1px solid var(--line);background:var(--bg);border-radius:13px;padding:0 14px;color:var(--ink);outline:none}.primary{width:100%;height:49px;border:0;border-radius:14px;background:linear-gradient(135deg,var(--brand),var(--brand2));color:#fff;font-weight:750;margin-top:22px;box-shadow:0 9px 20px #5b6cf933}.switch{width:100%;border:0;background:transparent;color:var(--brand);font-weight:700;padding:16px 4px 0}.hint{font-size:11px;color:var(--muted);line-height:1.55;margin-top:17px}.notice{padding:11px 13px;border-radius:12px;background:var(--soft);font-size:12px;color:var(--ink);margin-top:14px;line-height:1.5}.error{color:#d64b5c}.mobile-back{display:none}
-@media(max-width:720px){#app{padding:0;display:block}.shell{width:100%;height:100dvh;min-height:0;border:0;border-radius:0;grid-template-columns:1fr}.sidebar{border:0}.main{display:none}.shell.room-open .sidebar{display:none}.shell.room-open .main{display:flex}.side-head{padding:20px 18px 14px}.side-tools{padding:0 16px 15px}.section-label{padding-left:18px}.chat-list{padding:0 8px}.side-foot{padding-bottom:max(14px,env(safe-area-inset-bottom))}.topbar{height:68px;padding:0 14px}.mobile-back{display:grid}.messages{padding:20px 14px}.composer{padding:12px 12px max(13px,env(safe-area-inset-bottom))}.bubble{max-width:86%}.auth-wrap{margin:22px auto;padding:27px 23px;border-radius:23px}.auth-page{min-height:100dvh;display:grid;place-items:center;padding:18px}.welcome{padding:25px}}
-@media(min-width:721px){.shell{height:min(780px,calc(100dvh - 48px))}}
+:root{color-scheme:light;--bg:#f4f1e8;--panel:#fffdf7;--panel2:#f8f4ea;--ink:#16233a;--muted:#758198;--line:#e7dfcf;--navy:#101b2d;--navy2:#1a2c47;--gold:#c9a24b;--gold2:#e3c478;--soft:#f1ead8;--green:#1db98b;--red:#d64b5c;--bubble:#efe9da;--shadow:0 18px 55px #1d2b4514}
+body.dark{color-scheme:dark;--bg:#0b1220;--panel:#121e33;--panel2:#16253f;--ink:#edf2ff;--muted:#9aa8bd;--line:#263449;--soft:#1d2c47;--bubble:#1d2c47;--shadow:0 18px 55px #0006}
+*{box-sizing:border-box}html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI","Noto Sans Myanmar",sans-serif;background:var(--bg);color:var(--ink);line-height:1.55}
+button,input,textarea{font:inherit;color:inherit}button{cursor:pointer;background:none;border:0}.hidden{display:none!important}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+#appPage{height:100dvh;display:grid;place-items:center;padding:20px}
+.shell{width:min(1180px,100%);height:min(820px,calc(100dvh - 40px));background:var(--panel);border:1px solid var(--line);border-radius:24px;box-shadow:var(--shadow);overflow:hidden;display:grid;grid-template-columns:350px 1fr}
+.sidebar{border-right:1px solid var(--line);display:flex;flex-direction:column;min-width:0;background:var(--panel2)}
+.side-head{padding:20px 20px 12px;display:flex;align-items:center;justify-content:space-between}
+.brand{display:flex;align-items:center;gap:11px;font-weight:800;font-size:19px}
+.brand-mark{width:38px;height:38px;border-radius:12px;background:linear-gradient(135deg,var(--navy2),var(--navy));color:var(--gold2);display:grid;place-items:center;font-size:18px;border:1px solid var(--gold)}
+.icon-btn{width:38px;height:38px;flex:0 0 38px;border:1px solid var(--line);border-radius:12px;background:var(--panel);display:grid;place-items:center;font-size:16px}
+.icon-btn:hover{border-color:var(--gold)}
+.side-tools{padding:0 16px 12px}.search{width:100%;height:44px;border:1px solid var(--line);background:var(--panel);border-radius:13px;padding:0 14px;outline:none}
+.search:focus,.field:focus,.composer textarea:focus{border-color:var(--gold);box-shadow:0 0 0 3px #c9a24b2b}
+.section-label{padding:4px 20px 8px;color:var(--muted);font-size:11px;font-weight:800;letter-spacing:1px}
+.chat-list{overflow:auto;padding:0 8px 14px;flex:1}
+.chat-item{width:100%;display:flex;gap:12px;align-items:center;padding:11px;border-radius:16px;text-align:left;position:relative}
+.chat-item:hover,.chat-item.active{background:var(--soft)}
+.avatar{width:46px;height:46px;flex:0 0 46px;border-radius:50%;background:linear-gradient(135deg,var(--navy2),var(--navy));color:var(--gold2);display:grid;place-items:center;font-weight:800;font-size:16px;overflow:hidden;border:2px solid var(--gold)}
+.avatar img{width:100%;height:100%;object-fit:cover}
+.chat-meta{min-width:0;flex:1}.chat-top{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.chat-name{font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-time{font-size:10px;color:var(--muted);white-space:nowrap}
+.chat-preview{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px}
+.chat-preview.unread{color:var(--ink);font-weight:700}
+.badge{background:var(--gold);color:#101b2d;font-size:11px;font-weight:800;border-radius:999px;padding:1px 7px;flex:0 0 auto}
+.pin-ico{color:var(--gold);font-size:11px}
+.row-menu-btn{opacity:0;width:28px;height:28px;border-radius:8px;color:var(--muted);flex:0 0 28px}
+.chat-item:hover .row-menu-btn,.row-menu-btn:focus-visible{opacity:1}
+.side-foot{padding:13px 16px;border-top:1px solid var(--line);display:flex;align-items:center;gap:10px}
+.me-info{min-width:0;flex:1}.me-name{font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.me-id{font-size:11px;color:var(--muted)}
+.main{display:flex;flex-direction:column;min-width:0;position:relative;background:var(--panel)}
+.topbar{min-height:70px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:8px 20px;gap:12px}
+.top-person{display:flex;align-items:center;gap:12px;min-width:0}.top-person .avatar{width:42px;height:42px;flex-basis:42px}
+.top-name{font-weight:800;font-size:15px}.top-status{font-size:11px;color:var(--muted)}
+.top-actions{display:flex;gap:8px}
+.welcome{margin:auto;text-align:center;padding:36px;max-width:440px}
+.welcome-icon{width:84px;height:84px;margin:0 auto 20px;border-radius:50%;background:linear-gradient(135deg,var(--navy2),var(--navy));color:var(--gold2);display:grid;place-items:center;font-size:36px;border:2px solid var(--gold)}
+.welcome h2{margin:0 0 10px;font-size:24px}.welcome p{margin:0;color:var(--muted);font-size:14px}
+.messages{flex:1;overflow:auto;padding:20px clamp(14px,5vw,52px);display:flex;flex-direction:column;gap:3px}
+.day-label{align-self:center;background:var(--soft);color:var(--muted);font-size:11px;font-weight:700;padding:3px 12px;border-radius:999px;margin:14px 0 10px}
+.load-older{align-self:center;border:1px solid var(--line);background:var(--panel2);border-radius:999px;padding:6px 16px;font-size:12px;margin-bottom:10px}
+.bubble-row{display:flex;align-items:flex-end;gap:7px;margin-top:7px}.bubble-row.mine{justify-content:flex-end}
+.bubble-row.grouped{margin-top:2px}
+.row-avatar{width:28px;height:28px;flex:0 0 28px;border-radius:50%;background:var(--navy2);color:var(--gold2);display:grid;place-items:center;font-size:11px;font-weight:800;overflow:hidden}
+.row-avatar img{width:100%;height:100%;object-fit:cover}.row-avatar.spacer{background:transparent}
+.bubble-wrap{max-width:min(74%,540px);position:relative}
+.bubble{padding:10px 14px;border-radius:18px 18px 18px 6px;background:var(--bubble);font-size:14px;overflow-wrap:anywhere;white-space:pre-wrap}
+.mine .bubble{background:linear-gradient(135deg,var(--navy2),var(--navy));color:#f5efdd;border-radius:18px 18px 6px 18px}
+.sender-name{font-size:11px;font-weight:800;color:var(--gold);margin-bottom:2px}
+.reply-quote{border-left:3px solid var(--gold);background:#00000014;border-radius:8px;padding:5px 9px;font-size:12px;opacity:.85;margin-bottom:6px;white-space:pre-wrap;overflow-wrap:anywhere}
+.mine .reply-quote{background:#ffffff1c}
+.bubble-time{font-size:10px;opacity:.65;margin-top:4px;text-align:right}
+.receipt{font-size:10px;color:var(--muted);text-align:right;margin-top:2px}
+.reactions{display:flex;gap:4px;margin-top:3px;flex-wrap:wrap}.mine .reactions{justify-content:flex-end}
+.react-chip{background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:1px 8px;font-size:12px}
+.react-chip.me{border-color:var(--gold);background:var(--soft)}
+.msg-actions{position:absolute;top:-14px;display:none;gap:2px;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:2px;box-shadow:var(--shadow);z-index:3}
+.bubble-row:not(.mine) .msg-actions{left:8px}.mine .msg-actions{right:8px}
+.bubble-wrap:hover .msg-actions,.bubble-wrap:focus-within .msg-actions{display:flex}
+.msg-actions button{width:30px;height:28px;border-radius:999px;font-size:13px}.msg-actions button:hover{background:var(--soft)}
+.emoji-bar{position:absolute;bottom:calc(100% + 6px);display:flex;gap:2px;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:4px 6px;box-shadow:var(--shadow);z-index:4}
+.mine .emoji-bar{right:0}.emoji-bar button{font-size:19px;width:34px;height:34px;border-radius:50%}.emoji-bar button:hover{background:var(--soft)}
+.typing-row{display:flex;gap:7px;align-items:center;color:var(--muted);font-size:12px;padding:8px 4px}
+.typing-dots{display:inline-flex;gap:3px}.typing-dots i{width:6px;height:6px;border-radius:50%;background:var(--gold);animation:blink 1.2s infinite}
+.typing-dots i:nth-child(2){animation-delay:.2s}.typing-dots i:nth-child(3){animation-delay:.4s}
+@keyframes blink{0%,80%,100%{opacity:.25}40%{opacity:1}}
+.composer-wrap{border-top:1px solid var(--line);padding:12px 18px max(14px,env(safe-area-inset-bottom))}
+.composer-banner{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--soft);border-left:3px solid var(--gold);border-radius:10px;padding:7px 12px;font-size:12px;margin-bottom:9px}
+.composer{display:flex;align-items:flex-end;gap:10px}
+.composer textarea{resize:none;max-height:130px;min-height:46px;flex:1;border:1px solid var(--line);background:var(--panel2);border-radius:16px;padding:12px 15px;outline:none}
+.send{height:46px;width:48px;flex:0 0 48px;border-radius:50%;background:linear-gradient(135deg,var(--gold2),var(--gold));color:#101b2d;font-size:18px;font-weight:800}
+.send:disabled{opacity:.5;cursor:wait}
+.auth-page{min-height:100dvh;display:grid;place-items:center;padding:18px}
+.auth-wrap{width:min(430px,100%);background:var(--panel);border:1px solid var(--line);border-radius:26px;padding:32px;box-shadow:var(--shadow)}
+.auth-head{background:linear-gradient(135deg,var(--navy2),var(--navy));border-radius:18px;padding:22px;color:#f5efdd;margin:-8px -8px 24px;text-align:center}
+.auth-head .brand-mark{margin:0 auto 10px;width:52px;height:52px;font-size:24px}
+.auth-head h1{margin:0;font-size:23px}.auth-head p{margin:5px 0 0;color:#c4cde0;font-size:13px}
+.seg{display:flex;background:var(--soft);border-radius:13px;padding:4px;margin-bottom:8px}
+.seg button{flex:1;padding:9px;border-radius:10px;font-weight:700;font-size:14px;color:var(--muted)}
+.seg button.on{background:var(--panel);color:var(--ink);box-shadow:0 2px 8px #0002}
+.field-label{display:block;font-size:12px;font-weight:700;margin:15px 0 7px}
+.field{width:100%;height:48px;border:1px solid var(--line);background:var(--panel2);border-radius:13px;padding:0 14px;outline:none}
+.pw-wrap{position:relative}.pw-wrap button{position:absolute;right:6px;top:6px;height:36px;padding:0 10px;color:var(--muted);font-size:12px;font-weight:700}
+.primary{width:100%;height:50px;border-radius:14px;background:linear-gradient(135deg,var(--gold2),var(--gold));color:#101b2d;font-weight:800;margin-top:22px;font-size:15px}
+.primary:disabled{opacity:.55;cursor:wait}
+.hint{font-size:11px;color:var(--muted);line-height:1.6;margin-top:15px}
+.notice{padding:11px 13px;border-radius:12px;background:var(--soft);font-size:13px;margin-top:14px}
+.error{color:var(--red)}
+.modal-back{position:fixed;inset:0;background:#0b142c99;z-index:20;display:grid;place-items:center;padding:18px}
+.modal{width:min(480px,100%);max-height:88dvh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:24px;box-shadow:var(--shadow)}
+.modal h2{margin:0;font-size:19px}
+.modal-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.people-list{max-height:44vh;overflow:auto;margin-top:8px}
+.check-row{display:flex;align-items:center;gap:12px;padding:10px;border-radius:14px;width:100%;text-align:left}
+.check-row:hover{background:var(--soft)}.check-row input{width:19px;height:19px;accent-color:var(--gold)}
+.menu{position:fixed;z-index:40;background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:6px;min-width:190px}
+.menu button{display:block;width:100%;text-align:left;padding:9px 12px;border-radius:9px;font-size:14px}
+.menu button:hover{background:var(--soft)}
+#toasts{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:60;display:flex;flex-direction:column;gap:8px;align-items:center;width:min(94vw,480px)}
+.toast{background:var(--navy);color:#f5efdd;border:1px solid var(--gold);border-radius:14px;padding:11px 16px;font-size:13px;box-shadow:var(--shadow);width:100%;text-align:left}
+.call-overlay{position:fixed;inset:0;z-index:50;background:linear-gradient(160deg,var(--navy2),#070d18);color:#f5efdd;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center}
+.call-overlay .avatar{width:128px;height:128px;flex-basis:128px;font-size:44px}
+.call-name{font-size:27px;font-weight:800}.call-state{color:#c4cde0;font-size:14px;min-height:22px}
+.call-videos{position:relative;width:min(860px,94vw);aspect-ratio:16/9;background:#000;border-radius:18px;overflow:hidden}
+.call-videos video{width:100%;height:100%;object-fit:cover}
+#localVideo{position:absolute;right:12px;bottom:12px;width:26%;aspect-ratio:4/3;border-radius:12px;border:2px solid var(--gold);object-fit:cover;background:#111}
+.call-controls{display:flex;gap:16px;margin-top:10px;flex-wrap:wrap;justify-content:center}
+.call-btn{width:62px;height:62px;border-radius:50%;background:#ffffff22;color:#fff;font-size:23px;display:grid;place-items:center}
+.call-btn small{font-size:9px;display:block}
+.call-btn.on{background:var(--gold);color:#101b2d}
+.call-btn.accept{background:var(--green);width:70px;height:70px}
+.call-btn.decline{background:var(--red);width:70px;height:70px}
+.mobile-back{display:none}
+@media(max-width:760px){#appPage{padding:0}.shell{width:100%;height:100dvh;border:0;border-radius:0;grid-template-columns:1fr}
+.sidebar{border:0}.main{display:none}.shell.room-open .sidebar{display:none}.shell.room-open .main{display:flex}
+.mobile-back{display:grid}.topbar{padding:8px 12px}.messages{padding:16px 12px}.composer-wrap{padding:10px 12px max(12px,env(safe-area-inset-bottom))}
+.bubble-wrap{max-width:86%}.auth-wrap{padding:24px 20px}.call-videos{aspect-ratio:3/4}}
 </style>
 </head>
 <body>
 <div id="authPage" class="auth-page"><section class="auth-wrap">
- <div class="auth-brand"><div class="brand-mark">✦</div><div class="brand">Family Chat</div></div>
- <h1 id="authTitle">Welcome back</h1><p class="sub" id="authSub">Sign in to continue your conversations.</p>
+ <div class="auth-head"><div class="brand-mark">✦</div><h1>Family Chat</h1><p id="authSub">မိသားစုနဲ့ စကားပြောဖို့ ဝင်ရောက်ပါ</p></div>
+ <div class="seg" role="tablist"><button id="tabLogin" class="on" type="button">ဝင်ရောက်ရန်</button><button id="tabRegister" type="button">အကောင့်ဖွင့်ရန်</button></div>
  <form id="authForm">
   <label class="field-label" for="username">Username</label><input class="field" id="username" autocomplete="username" minlength="3" maxlength="24" required placeholder="yourname">
-  <label class="field-label" for="password">Password</label><input class="field" id="password" type="password" autocomplete="current-password" minlength="8" required placeholder="At least 8 characters">
-  <div id="displayField" class="hidden"><label class="field-label" for="displayName">Display name</label><input class="field" id="displayName" maxlength="60" placeholder="How people see you"></div>
-  <button class="primary" id="authSubmit" type="submit">Sign in</button>
+  <div id="displayField" class="hidden"><label class="field-label" for="displayName">ပြသမည့်အမည်</label><input class="field" id="displayName" maxlength="60" placeholder="လူတွေ မြင်ရမည့်အမည်"></div>
+  <label class="field-label" for="password">Password</label>
+  <div class="pw-wrap"><input class="field" id="password" type="password" autocomplete="current-password" minlength="8" required placeholder="အနည်းဆုံး ၈ လုံး"><button type="button" id="pwToggle">ပြရန်</button></div>
+  <button class="primary" id="authSubmit" type="submit">ဝင်ရောက်ရန်</button>
  </form>
- <button class="switch" id="authSwitch" type="button">Create a new account</button>
- <div class="hint">Username နဲ့ Password သုံးပြီး ဝင်ရောက်နိုင်ပါတယ်။ Email mailbox မလိုပါ။</div>
- <div id="authMessage" class="notice hidden"></div>
+ <div class="hint">Username နဲ့ Password ပဲ လိုပါတယ် — Email mailbox မလိုပါ။ Password မေ့ရင် ပြန်ယူ၍ မရပါ၊ မှတ်ထားပေးပါ။ ဖုန်း app နဲ့ အကောင့်တစ်ခုတည်း သုံးလို့ရပါတယ်။</div>
+ <div id="authMessage" class="notice hidden" role="alert"></div>
 </section></div>
-<div id="appPage" class="hidden">
-<div class="shell" id="shell">
+
+<div id="appPage" class="hidden"><div class="shell" id="shell">
  <aside class="sidebar">
-  <div class="side-head"><div class="brand"><div class="brand-mark">✦</div>Family Chat</div><button class="icon-btn" id="newChat" aria-label="New chat">＋</button></div>
-  <div class="side-tools"><input class="search" id="search" placeholder="⌕  Search conversations or people"></div>
-  <div id="usersError" class="notice error hidden" style="margin:0 20px 12px"></div><div class="section-label" id="chatLabel">MESSAGES</div><div class="chat-list" id="chatList"></div>
-  <div class="side-foot"><div class="me-avatar" id="meAvatar">U</div><div class="me-info"><div class="me-name" id="meName">Your profile</div><div class="me-id" id="meUsername">@username</div></div><button class="icon-btn" id="themeBtn" title="Theme">☾</button><button class="icon-btn" id="langBtn" title="Language">MM</button><button class="icon-btn" id="logoutBtn" title="Sign out">↪</button></div>
+  <div class="side-head"><div class="brand"><div class="brand-mark">✦</div>Family Chat</div><button class="icon-btn" id="newChat" aria-label="စကားဝိုင်းအသစ်" title="စကားဝိုင်းအသစ်">＋</button></div>
+  <div class="side-tools"><input class="search" id="search" placeholder="⌕  စကားဝိုင်း / လူ ရှာရန်" aria-label="ရှာရန်"></div>
+  <div id="usersError" class="notice error hidden" style="margin:0 16px 12px"></div>
+  <div class="section-label">စကားဝိုင်းများ</div><div class="chat-list" id="chatList"></div>
+  <div class="side-foot"><button class="avatar" id="meAvatar" style="width:40px;height:40px;flex-basis:40px;font-size:14px" title="ကိုယ်ရေးအချက်အလက်">U</button>
+   <div class="me-info"><div class="me-name" id="meName">—</div><div class="me-id" id="meUsername">@username</div></div>
+   <button class="icon-btn" id="notifyBtn" title="Browser အသိပေးချက်" aria-label="Browser အသိပေးချက်">🔔</button>
+   <button class="icon-btn" id="themeBtn" title="အမှောင်/အလင်း" aria-label="အမှောင် အလင်း ပြောင်းရန်">☾</button>
+   <button class="icon-btn" id="logoutBtn" title="ထွက်ရန်" aria-label="ထွက်ရန်">↪</button></div>
  </aside>
  <main class="main" id="main">
-  <header class="topbar hidden" id="roomHeader"><div class="top-person"><button class="icon-btn mobile-back" id="backBtn">‹</button><div class="avatar" id="roomAvatar">?</div><div><div class="top-name" id="roomName">Conversation</div><div class="top-status" id="roomStatus">Private chat</div></div></div><div class="top-actions"><button class="icon-btn" disabled aria-disabled="true" title="ဖုန်း app မှာ ခေါ်ပါ — Calls: use the phone app" aria-label="Voice calls: use the phone app" id="voiceBtn" style="opacity:.45;cursor:not-allowed">☎</button><button class="icon-btn" disabled aria-disabled="true" title="ဖုန်း app မှာ ခေါ်ပါ — Calls: use the phone app" aria-label="Video calls: use the phone app" id="videoBtn" style="opacity:.45;cursor:not-allowed">▣</button></div></header>
-  <div id="callNote" class="hidden" style="padding:8px 26px;font-size:12px;color:var(--muted);border-bottom:1px solid var(--line)">အသံ/ဗီဒီယို ခေါ်ဆိုမှုများကို ဖုန်း app မှာ သုံးပါ။ Voice/video calls: use the phone app — web calls are disabled.</div>
-  <section class="welcome" id="welcome"><div class="welcome-icon">✉</div><h2>Your conversations, closer.</h2><p>Choose a conversation or start a new chat. Your messages appear here in real time.</p></section>
-  <div class="messages hidden" id="messages"></div>
-  <form class="composer hidden" id="composer"><textarea id="messageInput" rows="1" maxlength="4000" placeholder="Write a message…"></textarea><button class="send" type="submit" aria-label="Send message">➤</button></form>
+  <header class="topbar hidden" id="roomHeader">
+   <div class="top-person"><button class="icon-btn mobile-back" id="backBtn" aria-label="နောက်သို့">‹</button><div class="avatar" id="roomAvatar">?</div>
+   <div style="min-width:0"><div class="top-name" id="roomName">စကားဝိုင်း</div><div class="top-status" id="roomStatus"></div></div></div>
+   <div class="top-actions"><button class="icon-btn" id="voiceBtn" title="အသံ ခေါ်ဆိုရန်" aria-label="အသံ ခေါ်ဆိုရန်">☎</button><button class="icon-btn" id="videoBtn" title="ဗီဒီယို ခေါ်ဆိုရန်" aria-label="ဗီဒီယို ခေါ်ဆိုရန်">▣</button></div>
+  </header>
+  <section class="welcome" id="welcome"><div class="welcome-icon">✉</div><h2>စကားဝိုင်း ရွေးပါ</h2><p>ဘယ်ဘက်က စကားဝိုင်းကို ရွေးပါ၊ ဒါမှမဟုတ် ＋ နှိပ်ပြီး အသစ် စပါ။ Message တွေ real-time ပေါ်ပါမယ်။</p></section>
+  <div class="messages hidden" id="messages" aria-live="polite"></div>
+  <div class="composer-wrap hidden" id="composerWrap">
+   <div class="composer-banner hidden" id="composerBanner"><span id="composerBannerText"></span><button id="composerBannerClose" aria-label="ပိတ်ရန်">✕</button></div>
+   <form class="composer" id="composer"><textarea id="messageInput" rows="1" maxlength="4000" placeholder="Message ရေးပါ… (Enter = ပို့ရန်)" aria-label="Message ရေးရန်"></textarea><button class="send" id="sendBtn" type="submit" aria-label="ပို့ရန်">➤</button></form>
+  </div>
  </main>
 </div></div>
-<div id="modal" class="hidden" style="position:fixed;inset:0;background:#0b142c88;z-index:5;display:grid;place-items:center;padding:20px"><section class="auth-wrap" style="max-width:460px"><div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0;font-size:20px" id="modalTitle">New conversation</h2><button class="icon-btn" id="closeModal">×</button></div><input class="field" id="peopleSearch" placeholder="Search by username or name" style="margin:18px 0 8px"><div id="peopleList" style="max-height:48vh;overflow:auto"></div><div id="modalMessage" class="hint"></div></section></div>
-<div id="incomingCallBanner" class="hidden" role="alert" style="position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:30;max-width:min(92vw,520px);background:#101b2d;color:#fff;border-radius:16px;padding:14px 18px;box-shadow:0 18px 55px #0006;text-align:center"><div style="font-weight:800" id="incomingCallTitle">Incoming call — answer on your phone</div><div style="font-size:13px;color:#c4cde0;margin-top:4px" id="incomingCallDetail">ဖုန်း app မှာ ကိုင်ပါ။ Web မှာ ကိုင်၍ မရပါ။</div></div><script type="module">
+
+<div id="modalBack" class="modal-back hidden"><section class="modal" role="dialog" aria-modal="true">
+ <div class="modal-head"><h2 id="modalTitle">စကားဝိုင်းအသစ်</h2><button class="icon-btn" id="closeModal" aria-label="ပိတ်ရန်">×</button></div>
+ <div id="modalBody"></div><div id="modalMessage" class="hint"></div>
+</section></div>
+<div id="menu" class="menu hidden" role="menu"></div>
+<div id="toasts"></div>
+<div id="callOverlay" class="call-overlay hidden" role="dialog" aria-modal="true">
+ <div class="avatar" id="callAvatar">?</div>
+ <div class="call-name" id="callName">—</div>
+ <div class="call-state" id="callState">ချိတ်ဆက်နေသည်…</div>
+ <div class="call-videos hidden" id="callVideos"><video id="remoteVideo" autoplay playsinline></video><video id="localVideo" autoplay playsinline muted></video></div>
+ <audio id="remoteAudio" autoplay></audio>
+ <div class="call-controls" id="callControls"></div>
+</div>
+<script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-import {getAuth,createUserWithEmailAndPassword,signInWithEmailAndPassword,onAuthStateChanged,signOut,deleteUser} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import {getFirestore,doc,getDoc,setDoc,deleteDoc,runTransaction,collection,query,where,orderBy,limit,onSnapshot,writeBatch,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import {getAuth,createUserWithEmailAndPassword,signInWithEmailAndPassword,onAuthStateChanged,signOut,deleteUser,setPersistence,browserLocalPersistence} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import {getFirestore,doc,getDoc,setDoc,updateDoc,deleteDoc,runTransaction,collection,query,where,orderBy,limit,onSnapshot,writeBatch,serverTimestamp,arrayUnion} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import {getStorage,ref as storageRef,uploadBytes,getDownloadURL} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 const firebaseConfig={apiKey:"AIzaSyD_ZVDzYMDxLXh_ebDlnSp3aqzIeHdM0Rc",authDomain:"chat-a447e.firebaseapp.com",projectId:"chat-a447e",storageBucket:"chat-a447e.firebasestorage.app",messagingSenderId:"376540218631",appId:"1:376540218631:web:ebb9f6914c63235decb1a2",measurementId:"G-YPBM12CC6L"};
-const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app);
-// Same Cloudflare Worker URL as the Android FCM_WORKER_URL build variable.
-// It is not stored in this repository, so set it here before deploying the
-// web companion; while empty, web sends still work but phones get no push
-// for web-sent messages. The Worker allows CORS only from this Pages origin.
+const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app),storage=getStorage(app);
+setPersistence(auth,browserLocalPersistence).catch(()=>{});
+// Same Cloudflare Worker as Android. CORS allows only this Pages origin.
+// Used for: message push to phones, incoming-call push, LiveKit tokens.
 const WORKER_URL="https://family-chat-fcm.yanlinnaunginfo.workers.dev/";
-const $=id=>document.getElementById(id);let registerMode=false,currentUser=null,profile=null,activeChat=null,users=[],chats=[],unsubs=[],messageUnsub=null,lang=localStorage.getItem("fc-lang")||"en";
-let incomingCallUnsub=null;
+const $=id=>document.getElementById(id);
+let registerMode=false,currentUser=null,profile=null,activeChat=null,users=[],chats=[];
+let unsubs=[],messageUnsub=null,typingUnsub=null,incomingCallUnsub=null;
+let hiddenMap=new Map(),pinnedSet=new Set(),mutedSet=new Set(),unreadMap=new Map(),unreadUnsubs=new Map();
+let messages=[],msgLimit=100,replyTo=null,editing=null,typingTimer=null,lastTypingWrite=0,emojiFor=null;
 const alias=u=>u.trim().toLowerCase()+"@chat-a447e.firebaseapp.com";
 const validUsername=u=>/^[a-z0-9_.-]{3,24}$/.test(u);
-function clean(s=""){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
-function initials(s="U"){return s.trim().split(/\s+/).slice(0,2).map(x=>x[0]||"").join("").toUpperCase()||"U"}
-function timeLabel(ts){if(!ts?.toDate)return "";return ts.toDate().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}
-function showMessage(text,error=false){$("authMessage").textContent=text;$("authMessage").classList.remove("hidden");$("authMessage").classList.toggle("error",error)}
-function setAuthMode(reg){registerMode=reg;$("authTitle").textContent=reg?"Create your account":"Welcome back";$("authSub").textContent=reg?"Join your people and start chatting.":"Sign in to continue your conversations.";$("displayField").classList.toggle("hidden",!reg);$("displayName").required=reg;$("authSubmit").textContent=reg?"Create account":"Sign in";$("authSwitch").textContent=reg?"Already have an account? Sign in":"Create a new account";$("password").autocomplete=reg?"new-password":"current-password";$("authMessage").classList.add("hidden")}
-$("authSwitch").onclick=()=>setAuthMode(!registerMode);
-$("authForm").addEventListener("submit",async e=>{e.preventDefault();const username=$("username").value.trim().toLowerCase(),password=$("password").value,displayName=$("displayName").value.trim();if(!validUsername(username))return showMessage("Username must be 3–24 characters: a-z, 0-9, underscore, dot or hyphen.",true);if(password.length<8)return showMessage("Password must be at least 8 characters.",true);if(registerMode&&(!displayName||displayName.length>60))return showMessage("Display name must be 1–60 characters.",true);$("authSubmit").disabled=true;$("authSubmit").textContent="Please wait…";try{if(registerMode){try{const pre=await getDoc(doc(db,"usernames",username));if(pre.exists())throw Error("That username is already taken.")}catch(preErr){if(preErr&&preErr.message==="That username is already taken.")throw preErr}const credential=await createUserWithEmailAndPassword(auth,alias(username),password);const uid=credential.user.uid;const uref=doc(db,"usernames",username),pref=doc(db,"users",uid);try{await runTransaction(db,async tx=>{const us=await tx.get(uref),ps=await tx.get(pref);if(us.exists()&&us.data().uid!==uid)throw Error("That username is already taken.");if(ps.exists()&&ps.data().username!==username)throw Error("This account is already linked to another username.");if(!ps.exists())tx.set(pref,{uid,username,displayName,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});if(!us.exists())tx.set(uref,{uid,createdAt:serverTimestamp()})})}catch(txErr){try{await deleteUser(credential.user)}catch(_){/* leave for support recovery */}throw txErr}}else{await signInWithEmailAndPassword(auth,alias(username),password)}}catch(err){showMessage(friendlyError(err),true)}finally{$("authSubmit").disabled=false;$("authSubmit").textContent=registerMode?"Create account":"Sign in"}});
-function friendlyError(e){const c=e?.code||"";if(c.includes("email-already-in-use"))return"That username is already registered.";if(c.includes("invalid-credential")||c.includes("wrong-password")||c.includes("user-not-found"))return"Username or password is incorrect.";if(c.includes("weak-password"))return"Please use a stronger password (at least 8 characters).";if(c.includes("permission-denied"))return"Firebase permission denied. Check that the latest Firestore rules are deployed.";if(c.includes("network-request-failed"))return"Network error. Check your connection and try again.";return e?.message||"Something went wrong."}
-onAuthStateChanged(auth,async user=>{stopListeners();currentUser=user;if(!user){profile=null;$("appPage").classList.add("hidden");$("authPage").classList.remove("hidden");return}try{let snap=await getDoc(doc(db,"users",user.uid));if(!snap.exists()){const email=(user.email||"").toLowerCase(),username=email.endsWith("@chat-a447e.firebaseapp.com")?email.split("@")[0]:"";if(!validUsername(username))throw new Error("Your account has no Family Chat profile. Please contact support; do not create another account.");const userRef=doc(db,"users",user.uid),usernameRef=doc(db,"usernames",username);await runTransaction(db,async tx=>{const mapping=await tx.get(usernameRef);if(mapping.exists()&&mapping.data().uid!==user.uid)throw new Error("This username is linked to a different account. Contact support before proceeding.");tx.set(userRef,{uid:user.uid,username,displayName:username,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});if(!mapping.exists())tx.set(usernameRef,{uid:user.uid,createdAt:serverTimestamp()})});snap=await getDoc(userRef);if(!snap.exists())throw new Error("Profile recovery did not complete. Please try again and share this message with support.")}profile=snap.data();$("authPage").classList.add("hidden");$("appPage").classList.remove("hidden");$("meName").textContent=profile.displayName||profile.username;$("meUsername").textContent="@"+profile.username;$("meAvatar").textContent=initials(profile.displayName||profile.username);startListeners();applyTheme()}catch(e){showMessage(friendlyError(e),true);await signOut(auth)}});
-function stopListeners(){unsubs.forEach(f=>f());unsubs=[];if(messageUnsub)messageUnsub();messageUnsub=null;if(incomingCallUnsub)incomingCallUnsub();incomingCallUnsub=null;hideIncomingCallBanner();activeChat=null}
-function startListeners(){const uid=currentUser.uid;unsubs.push(onSnapshot(query(collection(db,"users"),orderBy("displayName")),s=>{users=s.docs.map(d=>({uid:d.id,...d.data()}));renderChats();if(!$("modal").classList.contains("hidden"))renderPeople($("peopleSearch").value)} ,e=>{console.error(e);const el=$("usersError");el.textContent="Could not load the member list. Check your connection and Firestore rules, then reload. / အဖွဲ့ဝင်စာရင်း မရပါ။";el.classList.remove("hidden")}));unsubs.push(onSnapshot(query(collection(db,"chats"),where("memberIds","array-contains",uid),orderBy("lastMessageAt","desc")),s=>{chats=s.docs.map(d=>({id:d.id,...d.data()}));renderChats()},e=>{console.error(e);$("chatList").innerHTML='<div class="notice">Could not load chats. Check Firestore indexes and rules.</div>'}));listenForIncomingCalls()}
-function peerFor(chat){const peer=(chat.memberIds||[]).find(id=>id!==currentUser.uid);return users.find(u=>u.uid===peer)}
-function titleFor(chat){if(chat.type==="group")return chat.title||"Group chat";const p=peerFor(chat);return p?.displayName||p?.username||"New conversation"}
-function renderChats(){const q=$("search").value.toLowerCase();const filtered=chats.filter(c=>(titleFor(c)+" "+(c.lastMessage||"")).toLowerCase().includes(q));$("chatList").innerHTML=filtered.length?filtered.map(c=>{const p=peerFor(c),name=titleFor(c),selected=activeChat?.id===c.id;return '<button class="chat-item '+(selected?"active":"")+'" data-chat="'+clean(c.id)+'"><div class="avatar">'+clean(initials(name))+'</div><div class="chat-meta"><div class="chat-top"><span class="chat-name">'+clean(name)+'</span><span class="chat-time">'+timeLabel(c.lastMessageAt)+'</span></div><div class="chat-preview">'+clean(c.lastMessage||"Start a conversation")+'</div></div></button>'}).join(""):'<div style="padding:20px;color:var(--muted);font-size:13px;line-height:1.6">No conversations yet.<br>Tap ＋ to start a chat.</div>';document.querySelectorAll("[data-chat]").forEach(b=>b.onclick=()=>openChat(b.dataset.chat))}
-async function openChat(id){const chat=chats.find(c=>c.id===id);if(!chat)return;activeChat=chat;$("messageInput").value="";$("callNote").classList.remove("hidden");const name=titleFor(chat);$("welcome").classList.add("hidden");$("roomHeader").classList.remove("hidden");$("messages").classList.remove("hidden");$("composer").classList.remove("hidden");$("roomName").textContent=name;$("roomAvatar").textContent=initials(name);$("roomStatus").textContent=chat.type==="group"?"Group conversation":"Private conversation";$("shell").classList.add("room-open");renderChats();if(messageUnsub)messageUnsub();messageUnsub=onSnapshot(query(collection(db,"chats",id,"messages"),orderBy("createdAt","desc"),limit(100)),s=>{const box=$("messages");box.innerHTML=s.docs.slice().reverse().map(d=>{const m=d.data(),mine=m.senderId===currentUser.uid;const sender=(!mine&&chat.type==="group")?users.find(u=>u.uid===m.senderId):null;const senderLabel=sender?'<div style="font-size:11px;font-weight:800;color:var(--brand);margin-bottom:3px">'+clean(sender.displayName||sender.username||"Member")+"</div>":"";const shown=m.deletedAt?"ဖျက်ထားသော message":m.text;const edited=m.editedAt&&!m.deletedAt?' <span style="opacity:.65;font-size:11px">(edited)</span>':"";return '<div class="bubble-row '+(mine?"mine":"")+'"><div class="bubble">'+senderLabel+clean(shown)+edited+'<div class="bubble-time">'+timeLabel(m.createdAt)+'</div></div></div>'}).join("");box.scrollTop=box.scrollHeight},e=>{console.error(e);$("messages").innerHTML='<div class="notice">Unable to load messages. Check chat membership rules.</div>'})}
-function closeChat(){activeChat=null;$("messageInput").value="";$("callNote").classList.add("hidden");if(messageUnsub)messageUnsub();messageUnsub=null;$("shell").classList.remove("room-open");$("roomHeader").classList.add("hidden");$("messages").classList.add("hidden");$("composer").classList.add("hidden");$("welcome").classList.remove("hidden");renderChats()}
-$("backBtn").onclick=closeChat;
-$("composer").addEventListener("submit",async e=>{e.preventDefault();const text=$("messageInput").value.trim();if(!text||!activeChat)return;$("messageInput").disabled=true;try{const chatRef=doc(db,"chats",activeChat.id),messageRef=doc(collection(db,"chats",activeChat.id,"messages")),batch=writeBatch(db);batch.set(messageRef,{senderId:currentUser.uid,text,type:"text",createdAt:serverTimestamp(),deliveredTo:[currentUser.uid],seenBy:[currentUser.uid]});batch.update(chatRef,{lastMessage:text,lastMessageAt:serverTimestamp(),lastMessageSenderId:currentUser.uid});await batch.commit();$("messageInput").value="";notifyWorkerMessage(activeChat.id,messageRef.id)}catch(err){alert(friendlyError(err))}finally{$("messageInput").disabled=false;$("messageInput").focus()}});
-$("messageInput").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("composer").requestSubmit()}});
-// Best-effort push for web-sent messages, mirroring Android: the message is
-// already saved, so a Worker/CORS failure must never surface as a send error.
-async function notifyWorkerMessage(chatId,messageId){if(!WORKER_URL.startsWith("https://")||!currentUser)return;try{const idToken=await currentUser.getIdToken();await fetch(WORKER_URL,{method:"POST",headers:{"Authorization":"Bearer "+idToken,"Content-Type":"application/json"},body:JSON.stringify({action:"message-notification",chatId,messageId})})}catch(e){console.warn("Message notification failed",e)}}
-$("newChat").onclick=()=>{$("modal").classList.remove("hidden");$("peopleSearch").value="";renderPeople("")};$("closeModal").onclick=()=>$("modal").classList.add("hidden");$("modal").addEventListener("click",e=>{if(e.target===$("modal"))$("modal").classList.add("hidden")});$("peopleSearch").oninput=()=>renderPeople($("peopleSearch").value);
-function renderPeople(term){const q=term.toLowerCase(),list=users.filter(u=>u.uid!==currentUser.uid&&((u.username||"").includes(q)||(u.displayName||"").toLowerCase().includes(q)));$("peopleList").innerHTML=list.length?list.map(u=>'<button class="chat-item" style="width:100%" data-person="'+clean(u.uid)+'"><div class="avatar">'+clean(initials(u.displayName||u.username))+'</div><div class="chat-meta"><div class="chat-name">'+clean(u.displayName||u.username)+'</div><div class="chat-preview">@'+clean(u.username)+'</div></div><span style="color:var(--brand);font-size:12px">Message →</span></button>').join(""):'<div class="hint">No other members found yet.</div>';document.querySelectorAll("[data-person]").forEach(b=>b.onclick=()=>createDirect(b.dataset.person))}
-async function createDirect(otherUid){$("modalMessage").textContent="Opening chat…";try{const pair=[currentUser.uid,otherUid].sort();const duplicates=chats.filter(c=>c.type==="direct"&&new Set(c.memberIds||[]).size===2&&(c.memberIds||[]).includes(otherUid));duplicates.sort((a,b)=>((b.lastMessage?1:0)-(a.lastMessage?1:0))||(((b.lastMessageAt?.toMillis?.()||0)-(a.lastMessageAt?.toMillis?.()||0))));let chat=duplicates[0];if(!chat){const chatId="direct_"+pair.join("_");const ref=doc(db,"chats",chatId);await runTransaction(db,async tx=>{const snap=await tx.get(ref);if(snap.exists()){const members=snap.data().memberIds||[];if(members.length!==2||!pair.every(id=>members.includes(id)))throw Error("That conversation ID is already in use.");return}tx.set(ref,{memberIds:pair,createdBy:currentUser.uid,createdAt:serverTimestamp(),type:"direct",lastMessage:"",lastMessageAt:serverTimestamp(),lastMessageSenderId:""})});chat={id:chatId,type:"direct",memberIds:pair,lastMessage:""};if(!chats.some(c=>c.id===chatId))chats=[chat,...chats]}const unhide=writeBatch(db);[...duplicates.map(c=>c.id),chat.id].filter((id,i,a)=>a.indexOf(id)===i).forEach(id=>unhide.delete(doc(db,"users",currentUser.uid,"hiddenChats",id)));await unhide.commit();$("modal").classList.add("hidden");openChat(chat.id)}catch(e){$("modalMessage").textContent=friendlyError(e)}}
-$("search").oninput=renderChats;$("logoutBtn").onclick=()=>signOut(auth);
-$("themeBtn").onclick=()=>{document.body.classList.toggle("dark");localStorage.setItem("fc-theme",document.body.classList.contains("dark")?"dark":"light");$("themeBtn").textContent=document.body.classList.contains("dark")?"☀":"☾"};
-function applyTheme(){const dark=localStorage.getItem("fc-theme")==="dark";document.body.classList.toggle("dark",dark);$("themeBtn").textContent=dark?"☀":"☾"}
-const strings={en:{messages:"MESSAGES"},mm:{messages:"စာများ"}};$("langBtn").onclick=()=>{lang=lang==="en"?"mm":"en";localStorage.setItem("fc-lang",lang);$("chatLabel").textContent=strings[lang].messages;$("langBtn").textContent=lang==="en"?"MM":"EN"};$("langBtn").textContent=lang==="en"?"MM":"EN";$("chatLabel").textContent=strings[lang].messages;
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const initials=s=>(String(s||"U").trim().split(/\s+/).slice(0,2).map(x=>x[0]||"").join("").toUpperCase()||"U");
+const tsMs=t=>t?.toDate?t.toDate().getTime():(t?.seconds?t.seconds*1000:0);
+function safePhoto(u){return typeof u==="string"&&/^https:\/\/firebasestorage\.googleapis\.com\/v0\/b\/chat-a447e\.(firebasestorage\.app|appspot\.com)\/o\/users%2F[A-Za-z0-9_-]+%2Fprofile\.jpg(\?.*)?$/.test(u)?u:""}
+function avatarHtml(name,photoUrl,cls="avatar"){const p=safePhoto(photoUrl);return `<div class="${cls}">${p?`<img src="${esc(p)}" alt="">`:esc(initials(name))}</div>`}
+function timeLabel(ms){if(!ms)return "";const d=new Date(ms),now=new Date();const sameDay=d.toDateString()===now.toDateString();
+ const yest=new Date(now);yest.setDate(now.getDate()-1);
+ if(sameDay)return d.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});
+ if(d.toDateString()===yest.toDateString())return "မနေ့က";
+ return d.toLocaleDateString([],{day:"numeric",month:"short"})}
+function dayLabel(ms){const d=new Date(ms),now=new Date();if(d.toDateString()===now.toDateString())return "ယနေ့";
+ const y=new Date(now);y.setDate(now.getDate()-1);if(d.toDateString()===y.toDateString())return "မနေ့က";
+ return d.toLocaleDateString([],{weekday:"short",day:"numeric",month:"short",year:"numeric"})}
+function toast(text,onClick){const t=document.createElement("button");t.className="toast";t.textContent=text;
+ t.onclick=()=>{t.remove();if(onClick)onClick()};$("toasts").appendChild(t);setTimeout(()=>t.remove(),6000)}
+function friendlyError(e){const c=e?.code||"";
+ if(c.includes("email-already-in-use"))return "ဒီ username ကို သုံးပြီးသားပါ။";
+ if(c.includes("invalid-credential")||c.includes("wrong-password")||c.includes("user-not-found"))return "Username သို့မဟုတ် Password မှားနေပါတယ်။";
+ if(c.includes("weak-password"))return "Password ပိုခိုင်မာတာ သုံးပါ (အနည်းဆုံး ၈ လုံး)။";
+ if(c.includes("permission-denied"))return "ခွင့်ပြုချက် မရပါ။ Firebase rules publish လုပ်ပြီးပြီလား စစ်ပေးပါ။";
+ if(c.includes("network-request-failed")||c.includes("unavailable"))return "အင်တာနက် ချိတ်ဆက်မှု ပြတ်နေပါတယ်။ ပြန်စမ်းပါ။";
+ if(c.includes("too-many-requests"))return "အကြိမ်များများ စမ်းမိလို့ ခဏစောင့်ပြီးမှ ပြန်ဝင်ပါ။";
+ return e?.message||"တစ်ခုခု မှားသွားပါတယ်။ ပြန်စမ်းပါ။"}
 
-// Web calls are disabled: Android calls use LiveKit, which this page cannot
-// join. The web page must never offer Accept/Decline for a phone call (that
-// would kill the Android call), so a fresh ringing call only shows an
-// informative banner telling the user to answer on their phone.
-let incomingCallExpiryTimer=null;
-function hideIncomingCallBanner(){$("incomingCallBanner").classList.add("hidden");if(incomingCallExpiryTimer){clearTimeout(incomingCallExpiryTimer);incomingCallExpiryTimer=null}}
-function listenForIncomingCalls(){
-  if(incomingCallUnsub)incomingCallUnsub();
-  // Newest ringing call first (needs the calls calleeId+status+createdAt
-  // composite index). Until that index is published the ordered listener
-  // errors, so fall back once to the unordered query and sort client-side,
-  // mirroring the Android incoming-call listener.
-  let fellBack=false;
-  const listen=ordered=>{
-    let q=query(collection(db,"calls"),where("calleeId","==",currentUser.uid),where("status","==","ringing"));
-    if(ordered)q=query(q,orderBy("createdAt","desc"));
-    incomingCallUnsub=onSnapshot(query(q,limit(5)),
-    snap=>{
-      const now=Date.now();
-      const fresh=snap.docs.map(d=>d.data()).filter(d=>{
-        const t=d.createdAt&&d.createdAt.toDate?d.createdAt.toDate().getTime():null;
-        return t===null||(now-t>=0&&now-t<120000);
-      }).sort((a,b)=>((b.createdAt?.toMillis?.()||now)-(a.createdAt?.toMillis?.()||now)));
-      if(!fresh.length){hideIncomingCallBanner();return}
-      const d=fresh[0];
-      const caller=users.find(u=>u.uid===d.callerId);
-      const name=caller?(caller.displayName||caller.username):"Family member";
-      const mode=d.mode==="video"?"Video call":"Voice call";
-      $("incomingCallTitle").textContent="Incoming call — answer on your phone";
-      $("incomingCallDetail").textContent=mode+" from "+name+" · ဖုန်း app မှာ ကိုင်ပါ။ Web မှာ ကိုင်၍ မရပါ။";
-      $("incomingCallBanner").classList.remove("hidden");
-      // Firestore only emits on change, so a call nobody answers would
-      // otherwise leave the banner up past its 120s ringing window.
-      if(incomingCallExpiryTimer)clearTimeout(incomingCallExpiryTimer);
-      const createdMs=d.createdAt&&d.createdAt.toDate?d.createdAt.toDate().getTime():now;
-      incomingCallExpiryTimer=setTimeout(hideIncomingCallBanner,Math.max(0,createdMs+120000-Date.now()));
-    },
-    e=>{console.error("Incoming call listener",e);if(ordered&&!fellBack){fellBack=true;if(incomingCallUnsub)incomingCallUnsub();listen(false)}else hideIncomingCallBanner()});
-  };
-  listen(true);
+/* ---------- Auth ---------- */
+function showAuthMessage(text,error=false){const el=$("authMessage");el.textContent=text;el.classList.remove("hidden");el.classList.toggle("error",error)}
+function setAuthMode(reg){registerMode=reg;$("tabLogin").classList.toggle("on",!reg);$("tabRegister").classList.toggle("on",reg);
+ $("authSub").textContent=reg?"အကောင့်အသစ် ဖွင့်ပြီး စတင်ပါ":"မိသားစုနဲ့ စကားပြောဖို့ ဝင်ရောက်ပါ";
+ $("displayField").classList.toggle("hidden",!reg);$("displayName").required=reg;
+ $("authSubmit").textContent=reg?"အကောင့်ဖွင့်ရန်":"ဝင်ရောက်ရန်";
+ $("password").autocomplete=reg?"new-password":"current-password";$("authMessage").classList.add("hidden")}
+$("tabLogin").onclick=()=>setAuthMode(false);$("tabRegister").onclick=()=>setAuthMode(true);
+$("pwToggle").onclick=()=>{const p=$("password");p.type=p.type==="password"?"text":"password";$("pwToggle").textContent=p.type==="password"?"ပြရန်":"ဖျောက်ရန်"};
+$("authForm").addEventListener("submit",async e=>{e.preventDefault();
+ const username=$("username").value.trim().toLowerCase(),password=$("password").value,displayName=$("displayName").value.trim();
+ if(!validUsername(username))return showAuthMessage("Username က ၃–၂၄ လုံး၊ a-z 0-9 _ . - ပဲ ရပါတယ်။",true);
+ if(password.length<8)return showAuthMessage("Password အနည်းဆုံး ၈ လုံး ရှိရပါမယ်။",true);
+ if(registerMode&&(!displayName||displayName.length>60))return showAuthMessage("ပြသမည့်အမည် ၁–၆၀ လုံး ထည့်ပါ။",true);
+ $("authSubmit").disabled=true;$("authSubmit").textContent="ခဏစောင့်ပါ…";
+ try{
+  if(registerMode){
+   try{const pre=await getDoc(doc(db,"usernames",username));if(pre.exists())throw Error("ဒီ username ကို သုံးပြီးသားပါ။")}
+   catch(preErr){if(preErr?.message?.includes("သုံးပြီးသား"))throw preErr}
+   const credential=await createUserWithEmailAndPassword(auth,alias(username),password);
+   const uid=credential.user.uid,uref=doc(db,"usernames",username),pref=doc(db,"users",uid);
+   try{await runTransaction(db,async tx=>{const us=await tx.get(uref),ps=await tx.get(pref);
+     if(us.exists()&&us.data().uid!==uid)throw Error("ဒီ username ကို သုံးပြီးသားပါ။");
+     if(ps.exists()&&ps.data().username!==username)throw Error("ဒီအကောင့်က အခြား username နဲ့ ချိတ်ပြီးသားပါ။");
+     if(!ps.exists())tx.set(pref,{uid,username,displayName,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
+     if(!us.exists())tx.set(uref,{uid,createdAt:serverTimestamp()})})}
+   catch(txErr){try{await deleteUser(credential.user)}catch(_){}throw txErr}
+  }else await signInWithEmailAndPassword(auth,alias(username),password);
+ }catch(err){showAuthMessage(friendlyError(err),true)}
+ finally{$("authSubmit").disabled=false;$("authSubmit").textContent=registerMode?"အကောင့်ဖွင့်ရန်":"ဝင်ရောက်ရန်"}});
+
+onAuthStateChanged(auth,async user=>{stopListeners();currentUser=user;
+ if(!user){profile=null;$("appPage").classList.add("hidden");$("authPage").classList.remove("hidden");document.title="Family Chat";return}
+ try{
+  let snap=await getDoc(doc(db,"users",user.uid));
+  if(!snap.exists()){
+   const email=(user.email||"").toLowerCase(),username=email.endsWith("@chat-a447e.firebaseapp.com")?email.split("@")[0]:"";
+   if(!validUsername(username))throw new Error("ဒီအကောင့်မှာ Family Chat profile မရှိပါ။ အကောင့်အသစ် မဖွင့်ဘဲ အကူအညီ တောင်းပါ။");
+   const userRef=doc(db,"users",user.uid),usernameRef=doc(db,"usernames",username);
+   await runTransaction(db,async tx=>{const mapping=await tx.get(usernameRef);
+    if(mapping.exists()&&mapping.data().uid!==user.uid)throw new Error("ဒီ username က အခြားအကောင့်နဲ့ ချိတ်ထားပါတယ်။");
+    tx.set(userRef,{uid:user.uid,username,displayName:username,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
+    if(!mapping.exists())tx.set(usernameRef,{uid:user.uid,createdAt:serverTimestamp()})});
+   snap=await getDoc(userRef);
+  }
+  profile=snap.data();
+  $("authPage").classList.add("hidden");$("appPage").classList.remove("hidden");
+  renderMe();applyTheme();startListeners();
+ }catch(e){showAuthMessage(friendlyError(e),true);await signOut(auth).catch(()=>{})}});
+
+function renderMe(){if(!profile)return;$("meName").textContent=profile.displayName||profile.username;
+ $("meUsername").textContent="@"+profile.username;
+ const p=safePhoto(profile.photoUrl);$("meAvatar").innerHTML=p?`<img src="${esc(p)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`:esc(initials(profile.displayName||profile.username))}
+
+function stopListeners(){unsubs.forEach(f=>{try{f()}catch(_){}});unsubs=[];
+ unreadUnsubs.forEach(f=>{try{f()}catch(_){}});unreadUnsubs.clear();unreadMap.clear();
+ if(messageUnsub)messageUnsub();messageUnsub=null;
+ if(typingUnsub)typingUnsub();typingUnsub=null;
+ if(incomingCallUnsub)incomingCallUnsub();incomingCallUnsub=null;
+ activeChat=null;messages=[];chats=[];users=[]}
+
+function startListeners(){const uid=currentUser.uid;
+ unsubs.push(onSnapshot(query(collection(db,"users"),orderBy("displayName")),
+  s=>{users=s.docs.map(d=>({uid:d.id,...d.data()}));
+      const me=users.find(u=>u.uid===uid);if(me){profile={...profile,...me};renderMe()}
+      renderChats();refreshRoomHeader()},
+  e=>{console.error(e);const el=$("usersError");el.textContent="အဖွဲ့ဝင်စာရင်း မရပါ။ အင်တာနက်နဲ့ Firestore rules စစ်ပြီး reload လုပ်ပါ။";el.classList.remove("hidden")}));
+ unsubs.push(onSnapshot(query(collection(db,"chats"),where("memberIds","array-contains",uid),orderBy("lastMessageAt","desc")),
+  s=>{chats=s.docs.map(d=>({id:d.id,...d.data()}));syncUnreadListeners();renderChats();
+      if(activeChat){const fresh=chats.find(c=>c.id===activeChat.id);if(fresh){activeChat=fresh;refreshRoomHeader()}}},
+  e=>{console.error(e);$("chatList").innerHTML='<div class="notice">စကားဝိုင်းတွေ မရပါ။ Firestore index/rules စစ်ပေးပါ။</div>'}));
+ const watchSet=(name,apply)=>unsubs.push(onSnapshot(collection(db,"users",uid,name),
+  s=>{apply(s);renderChats()},e=>console.warn(name,e)));
+ watchSet("hiddenChats",s=>{hiddenMap=new Map(s.docs.map(d=>[d.id,tsMs(d.data().hiddenAt)||Number.MAX_SAFE_INTEGER]))});
+ watchSet("pinnedChats",s=>{pinnedSet=new Set(s.docs.map(d=>d.id))});
+ watchSet("mutedChats",s=>{mutedSet=new Set(s.docs.map(d=>d.id))});
+ listenForIncomingCalls();
 }
+
+/* Unread counts from each chat's recent-40 window (same as Android).
+   Also marks delivered and raises in-page/browser alerts for new arrivals. */
+function syncUnreadListeners(){const ids=new Set(chats.map(c=>c.id));
+ for(const [id,unsub] of unreadUnsubs){if(!ids.has(id)){unsub();unreadUnsubs.delete(id);unreadMap.delete(id)}}
+ for(const chat of chats){if(unreadUnsubs.has(chat.id)||unreadUnsubs.size>=40)continue;
+  let first=true;
+  const unsub=onSnapshot(query(collection(db,"chats",chat.id,"messages"),orderBy("createdAt","desc"),limit(40)),
+   s=>{const mine=currentUser.uid;let unread=0;const toDeliver=[];
+    for(const d of s.docs){const m=d.data();if(m.senderId===mine)continue;
+     if(!(m.seenBy||[]).includes(mine)&&!m.deletedAt)unread++;
+     if(!(m.deliveredTo||[]).includes(mine))toDeliver.push(d.id)}
+    unreadMap.set(chat.id,unread);updateTitleBadge();renderChats();
+    if(toDeliver.length)markReceipt(chat.id,toDeliver,"deliveredTo");
+    if(!first){for(const ch of s.docChanges()){if(ch.type!=="added")continue;const m=ch.doc.data();
+      if(m.senderId!==mine&&!m.deletedAt)maybeNotify(chat,m)}}
+    first=false},
+   e=>console.warn("unread",chat.id,e));
+  unreadUnsubs.set(chat.id,unsub)}}
+async function markReceipt(chatId,ids,field){if(!ids.length||!currentUser)return;
+ try{const batch=writeBatch(db);
+  for(const id of ids.slice(0,450)){const upd={[field]:arrayUnion(currentUser.uid)};
+   if(field==="seenBy")upd.deliveredTo=arrayUnion(currentUser.uid);
+   batch.update(doc(db,"chats",chatId,"messages",id),upd)}
+  await batch.commit()}catch(e){console.warn("receipt",e)}}
+function updateTitleBadge(){let total=0;for(const [id,n] of unreadMap)if(!mutedSet.has(id))total+=n;
+ document.title=total>0?`(${total>99?"99+":total}) Family Chat`:"Family Chat"}
+function maybeNotify(chat,m){const isActive=activeChat?.id===chat.id&&!document.hidden;
+ if(isActive||mutedSet.has(chat.id))return;
+ const sender=users.find(u=>u.uid===m.senderId);
+ const name=chat.type==="group"?(chat.title||"Group"):(sender?.displayName||sender?.username||"Family Chat");
+ const body=(chat.type==="group"&&sender?`${sender.displayName||sender.username}: `:"")+(m.text||"").slice(0,120);
+ toast(`${name} — ${body}`,()=>openChat(chat.id));
+ if("Notification" in window&&Notification.permission==="granted"){
+  try{const n=new Notification(name,{body,tag:"fc-"+chat.id});n.onclick=()=>{window.focus();openChat(chat.id);n.close()}}catch(_){}}}
+$("notifyBtn").onclick=async()=>{if(!("Notification" in window))return toast("ဒီ browser မှာ အသိပေးချက် မရပါ။");
+ if(Notification.permission==="granted")return toast("Browser အသိပေးချက် ဖွင့်ပြီးသားပါ။");
+ const r=await Notification.requestPermission().catch(()=>"denied");
+ toast(r==="granted"?"အသိပေးချက် ဖွင့်ပြီးပါပြီ။":"အသိပေးချက် ခွင့်မပြုထားပါ။ Browser settings မှာ ဖွင့်နိုင်ပါတယ်။")};
+
+/* ---------- Chat list ---------- */
+const peerFor=chat=>users.find(u=>u.uid===(chat.memberIds||[]).find(id=>id!==currentUser.uid));
+function titleFor(chat){if(chat.type==="group")return chat.title||"Group စကားဝိုင်း";
+ const p=peerFor(chat);return p?.displayName||p?.username||"စကားဝိုင်း"}
+function photoFor(chat){return chat.type==="group"?"":(peerFor(chat)?.photoUrl||"")}
+function visibleChats(){return chats.filter(c=>{const h=hiddenMap.get(c.id);
+  return h===undefined||tsMs(c.lastMessageAt)>h})}
+function renderChats(){if(!currentUser)return;
+ const q=$("search").value.trim().toLowerCase();
+ let list=visibleChats().filter(c=>(titleFor(c)+" "+(c.lastMessage||"")).toLowerCase().includes(q));
+ list.sort((a,b)=>((pinnedSet.has(b.id)?1:0)-(pinnedSet.has(a.id)?1:0))||(tsMs(b.lastMessageAt)-tsMs(a.lastMessageAt)));
+ $("chatList").innerHTML=list.length?list.map(c=>{const name=titleFor(c),unread=unreadMap.get(c.id)||0;
+  const preview=c.lastMessageSenderId===currentUser.uid&&c.lastMessage?"သင်: "+c.lastMessage:(c.lastMessage||"စကားစပြောပါ");
+  return `<div class="chat-item ${activeChat?.id===c.id?"active":""}" data-chat="${esc(c.id)}" role="button" tabindex="0" aria-label="${esc(name)}">
+   ${avatarHtml(name,photoFor(c))}
+   <div class="chat-meta"><div class="chat-top"><span class="chat-name">${pinnedSet.has(c.id)?'<span class="pin-ico">📌</span> ':""}${esc(name)}${mutedSet.has(c.id)?' <span title="အသံပိတ်ထား">🔕</span>':""}</span><span class="chat-time">${timeLabel(tsMs(c.lastMessageAt))}</span></div>
+   <div class="chat-top"><span class="chat-preview ${unread?"unread":""}">${esc(preview)}</span>${unread?`<span class="badge">${unread>99?"99+":unread}</span>`:""}</div></div>
+   <button class="row-menu-btn" data-menu="${esc(c.id)}" aria-label="ရွေးချယ်စရာများ">⋯</button></div>`}).join("")
+  :'<div style="padding:20px;color:var(--muted);font-size:13px">စကားဝိုင်း မရှိသေးပါ။<br>＋ နှိပ်ပြီး စတင်ပါ။</div>';
+ document.querySelectorAll("[data-chat]").forEach(el=>{
+  el.onclick=e=>{if(e.target.closest("[data-menu]"))return;openChat(el.dataset.chat)};
+  el.onkeydown=e=>{if(e.key==="Enter")openChat(el.dataset.chat)}});
+ document.querySelectorAll("[data-menu]").forEach(b=>b.onclick=e=>{e.stopPropagation();showChatMenu(b.dataset.menu,b)});}
+$("search").oninput=renderChats;
+
+function showMenu(anchor,items){const menu=$("menu");menu.innerHTML=items.map((it,i)=>`<button data-i="${i}">${esc(it.label)}</button>`).join("");
+ const r=anchor.getBoundingClientRect();menu.classList.remove("hidden");
+ menu.style.left=Math.min(r.left,innerWidth-210)+"px";menu.style.top=Math.min(r.bottom+4,innerHeight-items.length*42-16)+"px";
+ menu.querySelectorAll("button").forEach(b=>b.onclick=()=>{hideMenu();items[+b.dataset.i].fn()});
+ setTimeout(()=>document.addEventListener("click",hideMenu,{once:true}),0)}
+function hideMenu(){$("menu").classList.add("hidden")}
+function showChatMenu(chatId,anchor){const uid=currentUser.uid;
+ showMenu(anchor,[
+  {label:pinnedSet.has(chatId)?"📌 Pin ဖြုတ်ရန်":"📌 Pin လုပ်ရန်",fn:async()=>{
+    try{pinnedSet.has(chatId)?await deleteDoc(doc(db,"users",uid,"pinnedChats",chatId))
+      :await setDoc(doc(db,"users",uid,"pinnedChats",chatId),{pinnedAt:serverTimestamp()})}
+    catch(e){toast(friendlyError(e))}}},
+  {label:mutedSet.has(chatId)?"🔔 အသံပြန်ဖွင့်ရန်":"🔕 အသံပိတ်ရန်",fn:async()=>{
+    try{mutedSet.has(chatId)?await deleteDoc(doc(db,"users",uid,"mutedChats",chatId))
+      :await setDoc(doc(db,"users",uid,"mutedChats",chatId),{mutedAt:serverTimestamp()})}
+    catch(e){toast(friendlyError(e))}}},
+  {label:"🙈 ဖျောက်ထားရန်",fn:async()=>{
+    try{await setDoc(doc(db,"users",uid,"hiddenChats",chatId),{hiddenAt:serverTimestamp()});
+     if(activeChat?.id===chatId)closeChat();
+     toast("ဖျောက်ထားပါပြီ။ Message အသစ်ဝင်ရင် ပြန်ပေါ်ပါမယ်။",async()=>{
+       await deleteDoc(doc(db,"users",uid,"hiddenChats",chatId)).catch(()=>{})})}
+    catch(e){toast(friendlyError(e))}}}])}
+
+
+/* ---------- Chat room ---------- */
+function refreshRoomHeader(){if(!activeChat)return;const name=titleFor(activeChat);
+ $("roomName").textContent=name;
+ const p=safePhoto(photoFor(activeChat));
+ $("roomAvatar").innerHTML=p?`<img src="${esc(p)}" alt="">`:esc(initials(name));
+ const isGroup=activeChat.type==="group";
+ $("voiceBtn").style.display=isGroup?"none":"";$("videoBtn").style.display=isGroup?"none":"";
+ if(!$("roomStatus").dataset.typing)
+  $("roomStatus").textContent=isGroup?`အဖွဲ့ဝင် ${(activeChat.memberIds||[]).length} ယောက်`:"တစ်ဦးချင်း စကားဝိုင်း"}
+function openChat(id){const chat=chats.find(c=>c.id===id);if(!chat)return;
+ saveDraft();activeChat=chat;msgLimit=100;replyTo=null;editing=null;emojiFor=null;updateComposerBanner();
+ $("welcome").classList.add("hidden");$("roomHeader").classList.remove("hidden");
+ $("messages").classList.remove("hidden");$("composerWrap").classList.remove("hidden");
+ $("shell").classList.add("room-open");refreshRoomHeader();renderChats();
+ $("messageInput").value=localStorage.getItem("fc-draft-"+id)||"";autoGrow();
+ listenMessages();listenTyping();
+ if(innerWidth>760)$("messageInput").focus()}
+function closeChat(){saveDraft();setTyping(false);activeChat=null;messages=[];
+ if(messageUnsub)messageUnsub();messageUnsub=null;
+ if(typingUnsub)typingUnsub();typingUnsub=null;
+ $("shell").classList.remove("room-open");$("roomHeader").classList.add("hidden");
+ $("messages").classList.add("hidden");$("composerWrap").classList.add("hidden");
+ $("welcome").classList.remove("hidden");renderChats()}
+$("backBtn").onclick=closeChat;
+function saveDraft(){if(activeChat)localStorage.setItem("fc-draft-"+activeChat.id,$("messageInput").value)}
+
+function listenMessages(){if(messageUnsub)messageUnsub();const chatId=activeChat.id;
+ messageUnsub=onSnapshot(query(collection(db,"chats",chatId,"messages"),orderBy("createdAt","desc"),limit(msgLimit)),
+  s=>{if(activeChat?.id!==chatId)return;
+   messages=s.docs.map(d=>({id:d.id,...d.data()})).reverse();
+   renderMessages(s.docs.length>=msgLimit);
+   if(!document.hidden){const unseen=messages.filter(m=>m.senderId!==currentUser.uid&&!(m.seenBy||[]).includes(currentUser.uid)).map(m=>m.id);
+    if(unseen.length)markReceipt(chatId,unseen,"seenBy")}},
+  e=>{console.error(e);$("messages").innerHTML='<div class="notice">Message တွေ မရပါ။ အင်တာနက်/rules စစ်ပေးပါ။</div>'})}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&activeChat){
+ const unseen=messages.filter(m=>m.senderId!==currentUser.uid&&!(m.seenBy||[]).includes(currentUser.uid)).map(m=>m.id);
+ if(unseen.length)markReceipt(activeChat.id,unseen,"seenBy")}});
+
+const EMOJIS=["❤️","😂","😮","😢","😡","👍"];
+function renderMessages(hasMore){const box=$("messages");if(!activeChat)return;
+ const nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<160;
+ const prevHeight=box.scrollHeight,prevTop=box.scrollTop;
+ let html=hasMore?'<button class="load-older" id="loadOlder">အဟောင်းများ ထပ်ကြည့်ရန်</button>':"";
+ let lastDay="",lastSender="",lastMs=0;
+ const lastMineIdx=[...messages].map((m,i)=>m.senderId===currentUser.uid?i:-1).filter(i=>i>=0).pop();
+ messages.forEach((m,i)=>{const ms=tsMs(m.createdAt)||Date.now();
+  const day=dayLabel(ms);if(day!==lastDay){html+=`<div class="day-label">${esc(day)}</div>`;lastDay=day;lastSender=""}
+  const mine=m.senderId===currentUser.uid;
+  const grouped=m.senderId===lastSender&&ms-lastMs<5*60000;
+  lastSender=m.senderId;lastMs=ms;
+  const sender=users.find(u=>u.uid===m.senderId);
+  const senderName=sender?.displayName||sender?.username||"အဖွဲ့ဝင်";
+  const deleted=!!m.deletedAt;
+  const shown=deleted?"ဖျက်ထားသော message":(m.text||"");
+  const reactions=m.reactions||{};
+  const counts={};for(const [uid,em] of Object.entries(reactions))counts[em]=(counts[em]||0)+1;
+  const chips=Object.entries(counts).map(([em,n])=>
+   `<button class="react-chip ${reactions[currentUser.uid]===em?"me":""}" data-react="${esc(m.id)}" data-emoji="${esc(em)}">${esc(em)} ${n>1?n:""}</button>`).join("");
+  let receipt="";
+  if(mine&&i===lastMineIdx&&!deleted){const others=(activeChat.memberIds||[]).filter(id=>id!==currentUser.uid);
+   const seen=others.filter(id=>(m.seenBy||[]).includes(id)).length;
+   const delivered=others.filter(id=>(m.deliveredTo||[]).includes(id)).length;
+   receipt=seen===others.length&&others.length?"✓✓ မြင်ပြီးသား":seen>0?`✓✓ ${seen} ယောက် မြင်ပြီး`:delivered>0?"✓✓ ပို့ပြီး":"✓ ပို့နေသည်"}
+  html+=`<div class="bubble-row ${mine?"mine":""} ${grouped?"grouped":""}">
+   ${!mine?(grouped?'<div class="row-avatar spacer"></div>':avatarHtml(senderName,sender?.photoUrl,"row-avatar")):""}
+   <div class="bubble-wrap" data-wrap="${esc(m.id)}">
+    ${!deleted?`<div class="msg-actions">
+      <button data-act="reply" data-id="${esc(m.id)}" title="ပြန်ဖြေရန်">↩</button>
+      <button data-act="emoji" data-id="${esc(m.id)}" title="Reaction">😊</button>
+      <button data-act="copy" data-id="${esc(m.id)}" title="ကူးယူရန်">⧉</button>
+      ${mine?`<button data-act="edit" data-id="${esc(m.id)}" title="ပြင်ရန်">✎</button>
+      <button data-act="delete" data-id="${esc(m.id)}" title="ဖျက်ရန်">🗑</button>`:""}
+     </div>`:""}
+    ${emojiFor===m.id?`<div class="emoji-bar">${EMOJIS.map(em=>`<button data-pick="${esc(m.id)}" data-emoji="${em}">${em}</button>`).join("")}</div>`:""}
+    <div class="bubble">
+     ${!mine&&activeChat.type==="group"&&!grouped?`<div class="sender-name">${esc(senderName)}</div>`:""}
+     ${m.replyToText&&!deleted?`<div class="reply-quote">${esc(m.replyToText)}</div>`:""}
+     <span${deleted?' style="opacity:.65;font-style:italic"':""}>${esc(shown)}</span>${m.editedAt&&!deleted?' <span style="opacity:.6;font-size:11px">(ပြင်ပြီး)</span>':""}
+     <div class="bubble-time">${new Date(ms).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}</div>
+    </div>
+    ${chips?`<div class="reactions">${chips}</div>`:""}
+    ${receipt?`<div class="receipt">${receipt}</div>`:""}
+   </div></div>`});
+ if(!messages.length)html+='<div style="margin:auto;color:var(--muted);font-size:13px;text-align:center;padding:30px">Message မရှိသေးပါ။<br>ပထမဆုံး message ပို့လိုက်ပါ။</div>';
+ box.innerHTML=html;
+ const older=$("loadOlder");if(older)older.onclick=()=>{msgLimit+=100;listenMessages()};
+ box.querySelectorAll("[data-act]").forEach(b=>b.onclick=()=>messageAction(b.dataset.act,b.dataset.id));
+ box.querySelectorAll("[data-pick]").forEach(b=>b.onclick=()=>setReaction(b.dataset.pick,b.dataset.emoji));
+ box.querySelectorAll("[data-react]").forEach(b=>b.onclick=()=>setReaction(b.dataset.react,b.dataset.emoji));
+ if(nearBottom||prevTop===0)box.scrollTop=box.scrollHeight;
+ else box.scrollTop=prevTop+(box.scrollHeight-prevHeight)}
+function messageAction(act,id){const m=messages.find(x=>x.id===id);if(!m)return;
+ if(act==="reply"){replyTo=m;editing=null;updateComposerBanner();$("messageInput").focus()}
+ else if(act==="emoji"){emojiFor=emojiFor===id?null:id;renderMessages(messages.length>=msgLimit)}
+ else if(act==="copy"){navigator.clipboard?.writeText(m.text||"").then(()=>toast("ကူးယူပြီးပါပြီ။")).catch(()=>toast("ကူးယူ၍ မရပါ။"))}
+ else if(act==="edit"){editing=m;replyTo=null;$("messageInput").value=m.text||"";autoGrow();updateComposerBanner();$("messageInput").focus()}
+ else if(act==="delete"){confirmModal("Message ဖျက်မလား?","ဖျက်ပြီးရင် ပြန်ယူ၍ မရပါ။",async()=>{
+   try{await updateDoc(doc(db,"chats",activeChat.id,"messages",id),
+     {text:"ဖျက်ထားသော message",deletedAt:serverTimestamp(),deletedBy:currentUser.uid})}
+   catch(e){toast(friendlyError(e))}})}}
+async function setReaction(id,emoji){emojiFor=null;const m=messages.find(x=>x.id===id);
+ const current=m?.reactions?.[currentUser.uid];
+ try{const {deleteField}=await import("https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js");
+  await updateDoc(doc(db,"chats",activeChat.id,"messages",id),
+   {[`reactions.${currentUser.uid}`]:current===emoji?deleteField():emoji})}
+ catch(e){toast(friendlyError(e))}}
+function updateComposerBanner(){const b=$("composerBanner");
+ if(editing){$("composerBannerText").textContent="✎ Message ပြင်နေသည်";b.classList.remove("hidden")}
+ else if(replyTo){$("composerBannerText").textContent="↩ ပြန်ဖြေနေသည်: "+(replyTo.text||"").slice(0,80);b.classList.remove("hidden")}
+ else b.classList.add("hidden")}
+$("composerBannerClose").onclick=()=>{replyTo=null;editing=null;updateComposerBanner()};
+
+function autoGrow(){const t=$("messageInput");t.style.height="auto";t.style.height=Math.min(t.scrollHeight,130)+"px"}
+$("messageInput").addEventListener("input",()=>{autoGrow();saveDraft();
+ const now=Date.now();if(now-lastTypingWrite>3000){lastTypingWrite=now;setTyping(true)}
+ clearTimeout(typingTimer);typingTimer=setTimeout(()=>setTyping(false),3500)});
+$("messageInput").addEventListener("keydown",e=>{
+ if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("composer").requestSubmit()}});
+async function setTyping(on){if(!activeChat||!currentUser)return;
+ try{await setDoc(doc(db,"chats",activeChat.id,"typing",currentUser.uid),
+  {uid:currentUser.uid,isTyping:on,updatedAt:serverTimestamp()})}catch(_){}}
+function listenTyping(){if(typingUnsub)typingUnsub();const chatId=activeChat.id;
+ typingUnsub=onSnapshot(query(collection(db,"chats",chatId,"typing"),where("isTyping","==",true)),
+  s=>{if(activeChat?.id!==chatId)return;const now=Date.now();
+   const names=s.docs.filter(d=>d.id!==currentUser.uid&&now-tsMs(d.data().updatedAt)<10000)
+    .map(d=>{const u=users.find(x=>x.uid===d.id);return u?.displayName||u?.username||"တစ်ယောက်"});
+   const st=$("roomStatus");
+   if(names.length){st.dataset.typing="1";st.textContent=names.join(", ")+" စာရိုက်နေသည်…"}
+   else{delete st.dataset.typing;refreshRoomHeader()}},
+  e=>console.warn("typing",e))}
+
+$("composer").addEventListener("submit",async e=>{e.preventDefault();
+ const text=$("messageInput").value.trim();if(!text||!activeChat)return;
+ $("sendBtn").disabled=true;
+ try{
+  if(editing){await updateDoc(doc(db,"chats",activeChat.id,"messages",editing.id),
+    {text,editedAt:serverTimestamp()});editing=null}
+  else{const chatId=activeChat.id;
+   const messageRef=doc(collection(db,"chats",chatId,"messages"));
+   const data={senderId:currentUser.uid,text,type:"text",createdAt:serverTimestamp(),
+    deliveredTo:[currentUser.uid],seenBy:[currentUser.uid]};
+   if(replyTo){data.replyToMessageId=replyTo.id;data.replyToText=(replyTo.text||"").slice(0,500)}
+   const batch=writeBatch(db);batch.set(messageRef,data);
+   batch.update(doc(db,"chats",chatId),{lastMessage:text,lastMessageAt:serverTimestamp(),lastMessageSenderId:currentUser.uid});
+   await batch.commit();replyTo=null;notifyWorker("message-notification",{chatId,messageId:messageRef.id})}
+  $("messageInput").value="";saveDraft();autoGrow();updateComposerBanner();setTyping(false);
+ }catch(err){toast(friendlyError(err))}
+ finally{$("sendBtn").disabled=false;$("messageInput").focus()}});
+
+async function notifyWorker(action,extra){if(!currentUser)return null;
+ try{const idToken=await currentUser.getIdToken();
+  const res=await fetch(WORKER_URL,{method:"POST",
+   headers:{"Authorization":"Bearer "+idToken,"Content-Type":"application/json"},
+   body:JSON.stringify({action,...extra})});
+  return res}catch(e){console.warn(action,e);return null}}
+
+/* ---------- People / group / profile ---------- */
+function openModal(title,bodyHtml){$("modalTitle").textContent=title;$("modalBody").innerHTML=bodyHtml;
+ $("modalMessage").textContent="";$("modalBack").classList.remove("hidden")}
+function closeModal(){$("modalBack").classList.add("hidden")}
+$("closeModal").onclick=closeModal;
+$("modalBack").addEventListener("click",e=>{if(e.target===$("modalBack"))closeModal()});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"){closeModal();hideMenu()}});
+function confirmModal(title,text,fn){openModal(title,`<p style="color:var(--muted);font-size:14px">${esc(text)}</p>
+ <div style="display:flex;gap:10px;margin-top:18px"><button class="primary" id="confirmYes" style="margin:0;background:var(--red);color:#fff">ဖျက်ရန်</button>
+ <button class="primary" id="confirmNo" style="margin:0;background:var(--soft);color:var(--ink)">မလုပ်တော့ပါ</button></div>`);
+ $("confirmNo").onclick=closeModal;
+ $("confirmYes").onclick=async()=>{closeModal();await fn()}}
+
+$("newChat").onclick=()=>{openModal("စကားဝိုင်းအသစ်",`
+ <div class="seg"><button id="segDirect" class="on" type="button">တစ်ဦးချင်း</button><button id="segGroup" type="button">Group ဖွဲ့ရန်</button></div>
+ <input class="field" id="peopleSearch" placeholder="အမည် / username ရှာရန်" style="margin-top:10px">
+ <div id="groupFields" class="hidden"><label class="field-label" for="groupTitle">Group အမည်</label>
+ <input class="field" id="groupTitle" maxlength="60" placeholder="ဥပမာ — မိသားစု">
+ <div class="hint">အဖွဲ့ဝင် ရွေးပါ (ကိုယ်အပါအဝင် ၂–၁၀ ယောက်)</div></div>
+ <div class="people-list" id="peopleList"></div>
+ <button class="primary hidden" id="createGroupBtn" type="button">Group ဖွဲ့ရန်</button>`);
+ let groupMode=false;const selected=new Set();
+ const render=()=>{const q=$("peopleSearch").value.trim().toLowerCase();
+  const list=users.filter(u=>u.uid!==currentUser.uid&&((u.username||"").includes(q)||(u.displayName||"").toLowerCase().includes(q)));
+  $("peopleList").innerHTML=list.length?list.map(u=>groupMode
+   ?`<label class="check-row"><input type="checkbox" data-check="${esc(u.uid)}" ${selected.has(u.uid)?"checked":""}>${avatarHtml(u.displayName||u.username,u.photoUrl)}<div class="chat-meta"><div class="chat-name">${esc(u.displayName||u.username)}</div><div class="chat-preview">@${esc(u.username)}</div></div></label>`
+   :`<button class="check-row" data-person="${esc(u.uid)}">${avatarHtml(u.displayName||u.username,u.photoUrl)}<div class="chat-meta"><div class="chat-name">${esc(u.displayName||u.username)}</div><div class="chat-preview">@${esc(u.username)}${u.bio?" · "+esc(u.bio):""}</div></div><span style="color:var(--gold);font-weight:700;font-size:12px">Message →</span></button>`).join("")
+   :'<div class="hint">အခြားအဖွဲ့ဝင် မတွေ့ပါ။</div>';
+  document.querySelectorAll("[data-person]").forEach(b=>b.onclick=()=>createDirect(b.dataset.person));
+  document.querySelectorAll("[data-check]").forEach(c=>c.onchange=()=>c.checked?selected.add(c.dataset.check):selected.delete(c.dataset.check))};
+ $("peopleSearch").oninput=render;render();
+ const setMode=g=>{groupMode=g;$("segDirect").classList.toggle("on",!g);$("segGroup").classList.toggle("on",g);
+  $("groupFields").classList.toggle("hidden",!g);$("createGroupBtn").classList.toggle("hidden",!g);render()};
+ $("segDirect").onclick=()=>setMode(false);$("segGroup").onclick=()=>setMode(true);
+ $("createGroupBtn").onclick=async()=>{const title=$("groupTitle").value.trim();
+  const members=[...new Set([currentUser.uid,...selected])];
+  if(!title)return $("modalMessage").textContent="Group အမည် ထည့်ပါ။";
+  if(members.length<2||members.length>10)return $("modalMessage").textContent="အဖွဲ့ဝင် ၂–၁၀ ယောက် ရွေးပါ။";
+  $("createGroupBtn").disabled=true;
+  try{const ref=doc(collection(db,"chats"));
+   await setDoc(ref,{memberIds:members,createdBy:currentUser.uid,createdAt:serverTimestamp(),
+    type:"group",title,lastMessage:"",lastMessageAt:serverTimestamp(),lastMessageSenderId:""});
+   closeModal();toast("Group ဖွဲ့ပြီးပါပြီ။");
+   const wait=setInterval(()=>{if(chats.some(c=>c.id===ref.id)){clearInterval(wait);openChat(ref.id)}},300);
+   setTimeout(()=>clearInterval(wait),6000);
+  }catch(e){$("modalMessage").textContent=friendlyError(e)}
+  finally{$("createGroupBtn").disabled=false}}};
+
+async function createDirect(otherUid){$("modalMessage").textContent="ဖွင့်နေသည်…";
+ try{const pair=[currentUser.uid,otherUid].sort();
+  const duplicates=chats.filter(c=>c.type==="direct"&&new Set(c.memberIds||[]).size===2&&(c.memberIds||[]).includes(otherUid));
+  duplicates.sort((a,b)=>((b.lastMessage?1:0)-(a.lastMessage?1:0))||(tsMs(b.lastMessageAt)-tsMs(a.lastMessageAt)));
+  let chat=duplicates[0];
+  if(!chat){const chatId="direct_"+pair.join("_");const ref=doc(db,"chats",chatId);
+   await runTransaction(db,async tx=>{const snap=await tx.get(ref);
+    if(snap.exists()){const members=snap.data().memberIds||[];
+     if(members.length!==2||!pair.every(id=>members.includes(id)))throw Error("ဒီ conversation ID ကို သုံးပြီးသားပါ။");return}
+    tx.set(ref,{memberIds:pair,createdBy:currentUser.uid,createdAt:serverTimestamp(),type:"direct",
+     lastMessage:"",lastMessageAt:serverTimestamp(),lastMessageSenderId:""})});
+   chat={id:chatId,type:"direct",memberIds:pair,lastMessage:""};
+   if(!chats.some(c=>c.id===chatId))chats=[chat,...chats]}
+  const unhide=writeBatch(db);
+  [...duplicates.map(c=>c.id),chat.id].filter((id,i,a)=>a.indexOf(id)===i)
+   .forEach(id=>unhide.delete(doc(db,"users",currentUser.uid,"hiddenChats",id)));
+  await unhide.commit();closeModal();openChat(chat.id);
+ }catch(e){$("modalMessage").textContent=friendlyError(e)}}
+
+$("meAvatar").onclick=()=>{if(!profile)return;
+ openModal("ကိုယ်ရေးအချက်အလက်",`
+  <div style="text-align:center;margin-bottom:6px"><div id="profileAvatar" style="display:inline-block">${avatarHtml(profile.displayName||profile.username,profile.photoUrl)}</div>
+  <div><label class="hint" style="cursor:pointer;color:var(--gold);font-weight:700">📷 ဓာတ်ပုံ ပြောင်းရန်<input type="file" id="photoInput" accept="image/*" class="hidden"></label></div>
+  <div class="me-id">@${esc(profile.username)}</div></div>
+  <label class="field-label" for="profileName">ပြသမည့်အမည်</label>
+  <input class="field" id="profileName" maxlength="60" value="${esc(profile.displayName||"")}">
+  <label class="field-label" for="profileBio">Bio</label>
+  <input class="field" id="profileBio" maxlength="160" value="${esc(profile.bio||"")}" placeholder="ကိုယ့်အကြောင်း တိုတို">
+  <button class="primary" id="profileSave" type="button">သိမ်းရန်</button>`);
+ $("profileAvatar").firstElementChild.style.width="84px";$("profileAvatar").firstElementChild.style.height="84px";
+ $("profileAvatar").firstElementChild.style.fontSize="30px";
+ let pendingPhoto=null;
+ $("photoInput").onchange=async e=>{const file=e.target.files[0];if(!file)return;
+  try{pendingPhoto=await resizePhoto(file);
+   $("profileAvatar").innerHTML=`<img src="${URL.createObjectURL(pendingPhoto)}" style="width:84px;height:84px;border-radius:50%;object-fit:cover;border:2px solid var(--gold)">`}
+  catch(_){$("modalMessage").textContent="ဓာတ်ပုံ ဖတ်၍ မရပါ။ အခြားပုံ ရွေးပါ။"}};
+ $("profileSave").onclick=async()=>{const name=$("profileName").value.trim(),bio=$("profileBio").value.trim();
+  if(!name||name.length>60)return $("modalMessage").textContent="အမည် ၁–၆၀ လုံး ထည့်ပါ။";
+  $("profileSave").disabled=true;$("profileSave").textContent="သိမ်းနေသည်…";
+  try{let photoUrl=profile.photoUrl||"";
+   if(pendingPhoto){const r=storageRef(storage,`users/${currentUser.uid}/profile.jpg`);
+    await uploadBytes(r,pendingPhoto,{contentType:"image/jpeg"});
+    photoUrl=await getDownloadURL(r)}
+   await updateDoc(doc(db,"users",currentUser.uid),
+    {displayName:name,bio,photoUrl,updatedAt:serverTimestamp()});
+   profile={...profile,displayName:name,bio,photoUrl};renderMe();closeModal();toast("သိမ်းပြီးပါပြီ။");
+  }catch(e){$("modalMessage").textContent=friendlyError(e)}
+  finally{$("profileSave").disabled=false;$("profileSave").textContent="သိမ်းရန်"}}};
+function resizePhoto(file){return new Promise((resolve,reject)=>{
+ const img=new Image();const url=URL.createObjectURL(file);
+ img.onload=()=>{const size=Math.min(512,Math.max(img.width,img.height));
+  const scale=size/Math.max(img.width,img.height);
+  const c=document.createElement("canvas");
+  c.width=Math.round(img.width*scale);c.height=Math.round(img.height*scale);
+  c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+  URL.revokeObjectURL(url);
+  c.toBlob(b=>b?resolve(b):reject(new Error("blob")),"image/jpeg",0.85)};
+ img.onerror=reject;img.src=url})}
+
+$("logoutBtn").onclick=async()=>{saveDraft();setTyping(false);
+ if(callState)await endCall("ended").catch(()=>{});
+ await signOut(auth)};
+function applyTheme(){const dark=localStorage.getItem("fc-theme")==="dark";
+ document.body.classList.toggle("dark",dark);$("themeBtn").textContent=dark?"☀":"☾"}
+$("themeBtn").onclick=()=>{document.body.classList.toggle("dark");
+ localStorage.setItem("fc-theme",document.body.classList.contains("dark")?"dark":"light");applyTheme()};
+applyTheme();
+
+/* ---------- Calls (LiveKit web client, same call docs as Android) ----------
+   Caller: create calls/{id} ringing -> Worker incoming-call push -> token
+   (Worker allows caller while ringing) -> connect + publish.
+   Callee: accept = status active first (Worker requires it), then token. */
+let callState=null; // {callId,mode,role,peerName,peerPhoto,room,unsub,timer,startedAt,micOn,camOn}
+const CALL_TIMEOUT_MS=45000;
+async function loadLiveKit(){return import("https://cdn.jsdelivr.net/npm/livekit-client@2.9.8/+esm")}
+function peerUidOf(chat){return (chat.memberIds||[]).find(id=>id!==currentUser.uid)}
+$("voiceBtn").onclick=()=>startCall("audio");
+$("videoBtn").onclick=()=>startCall("video");
+
+async function startCall(mode){if(callState||!activeChat||activeChat.type!=="direct")return;
+ const calleeId=peerUidOf(activeChat);if(!calleeId)return;
+ const peer=peerFor(activeChat);
+ const callRef=doc(collection(db,"calls"));
+ callState={callId:callRef.id,mode,role:"caller",peerName:peer?.displayName||peer?.username||"မိသားစုဝင်",
+  peerPhoto:peer?.photoUrl||"",room:null,unsub:null,timer:null,startedAt:0,micOn:true,camOn:mode==="video",chatId:activeChat.id};
+ showCallOverlay(mode==="video"?"ဗီဒီယို ခေါ်နေသည်…":"အသံ ခေါ်နေသည်…");
+ try{
+  await setDoc(callRef,{chatId:activeChat.id,callerId:currentUser.uid,calleeId,mode,
+   status:"ringing",createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
+ }catch(e){toast(friendlyError(e));cleanupCall();return}
+ notifyWorker("incoming-call",{callId:callRef.id});
+ watchCallDoc();
+ callState.timer=setTimeout(()=>{if(callState&&!callState.startedAt){
+   toast("အဖြေ မရပါ။");endCall("ended")}},CALL_TIMEOUT_MS);
+ connectLiveKit().catch(e=>{if(!callState)return;
+  setCallStateText("ချိတ်ဆက်၍ မရပါ — "+callErrorText(e));
+  setTimeout(()=>endCall("ended"),2500)})}
+
+function listenForIncomingCalls(){if(incomingCallUnsub)incomingCallUnsub();
+ let fellBack=false;
+ const listen=ordered=>{
+  let q=query(collection(db,"calls"),where("calleeId","==",currentUser.uid),where("status","==","ringing"));
+  if(ordered)q=query(q,orderBy("createdAt","desc"));
+  incomingCallUnsub=onSnapshot(query(q,limit(5)),snap=>{
+   const now=Date.now();
+   const fresh=snap.docs.map(d=>({id:d.id,...d.data()}))
+    .filter(d=>{const t=tsMs(d.createdAt);return !t||(now-t>=0&&now-t<120000)})
+    .sort((a,b)=>tsMs(b.createdAt)-tsMs(a.createdAt));
+   if(!fresh.length)return;
+   const d=fresh[0];
+   if(callState){if(callState.callId!==d.id){
+     updateDoc(doc(db,"calls",d.id),{status:"rejected",endedBy:currentUser.uid,updatedAt:serverTimestamp()}).catch(()=>{})}
+    return}
+   const caller=users.find(u=>u.uid===d.callerId);
+   callState={callId:d.id,mode:d.mode==="video"?"video":"audio",role:"callee",
+    peerName:caller?.displayName||caller?.username||"မိသားစုဝင်",peerPhoto:caller?.photoUrl||"",
+    room:null,unsub:null,timer:null,startedAt:0,micOn:true,camOn:d.mode==="video",chatId:d.chatId,incoming:true};
+   showCallOverlay(callState.mode==="video"?"ဗီဒီယို ခေါ်ဆိုမှု ဝင်လာသည်":"အသံ ခေါ်ဆိုမှု ဝင်လာသည်");
+   watchCallDoc();
+   if("Notification" in window&&Notification.permission==="granted"&&document.hidden){
+    try{new Notification("Family Chat — ခေါ်ဆိုမှု",{body:callState.peerName+" ခေါ်နေသည်",tag:"fc-call"})}catch(_){}}
+   callState.timer=setTimeout(()=>{if(callState?.incoming){toast("ခေါ်ဆိုမှု လွတ်သွားပါပြီ။");cleanupCall()}},CALL_TIMEOUT_MS);
+  },e=>{console.error("incoming calls",e);
+   if(ordered&&!fellBack){fellBack=true;if(incomingCallUnsub)incomingCallUnsub();listen(false)}})};
+ listen(true)}
+
+function watchCallDoc(){if(!callState)return;const id=callState.callId;
+ callState.unsub=onSnapshot(doc(db,"calls",id),snap=>{
+  if(!callState||callState.callId!==id)return;
+  if(!snap.exists()){cleanupCall();return}
+  const d=snap.data();
+  if(d.status==="active"&&callState.role==="caller"&&!callState.startedAt)markConnected();
+  else if(d.status==="rejected"){toast("တစ်ဖက်က ငြင်းလိုက်ပါတယ်။");cleanupCall()}
+  else if(d.status==="ended"){if(callState.startedAt)toast("ခေါ်ဆိုမှု ပြီးပါပြီ။");
+   else if(callState.incoming)toast("ခေါ်ဆိုမှု လွတ်သွားပါပြီ။");cleanupCall()}
+ },e=>console.warn("call doc",e))}
+
+async function acceptCall(){if(!callState?.incoming)return;
+ callState.incoming=false;clearTimeout(callState.timer);
+ setCallStateText("ချိတ်ဆက်နေသည်…");renderCallControls();
+ try{await updateDoc(doc(db,"calls",callState.callId),{status:"active",updatedAt:serverTimestamp()})}
+ catch(e){toast(friendlyError(e));cleanupCall();return}
+ connectLiveKit().then(()=>markConnected()).catch(e=>{if(!callState)return;
+  setCallStateText("ချိတ်ဆက်၍ မရပါ — "+callErrorText(e));
+  setTimeout(()=>endCall("ended"),2500)})}
+async function declineCall(){if(!callState)return;const id=callState.callId;
+ cleanupCall();
+ try{await updateDoc(doc(db,"calls",id),{status:"rejected",endedBy:currentUser.uid,updatedAt:serverTimestamp()})}catch(_){}}
+async function endCall(status="ended"){if(!callState)return;const id=callState.callId;
+ const wasIncoming=callState.incoming;cleanupCall();
+ try{await updateDoc(doc(db,"calls",id),
+  wasIncoming?{status:"rejected",endedBy:currentUser.uid,updatedAt:serverTimestamp()}
+             :{status,endedBy:currentUser.uid,updatedAt:serverTimestamp()})}catch(_){}}
+function cleanupCall(){if(!callState)return;
+ clearTimeout(callState.timer);clearInterval(callState.tick);
+ if(callState.unsub)callState.unsub();
+ if(callState.room){try{callState.room.disconnect()}catch(_){}}
+ for(const el of[$("remoteVideo"),$("localVideo"),$("remoteAudio")]){el.srcObject=null}
+ callState=null;$("callOverlay").classList.add("hidden");$("callVideos").classList.add("hidden")}
+function markConnected(){if(!callState||callState.startedAt)return;
+ callState.startedAt=Date.now();clearTimeout(callState.timer);
+ const tick=()=>{if(!callState)return;const s=Math.floor((Date.now()-callState.startedAt)/1000);
+  setCallStateText(`ချိတ်ဆက်ပြီး · ${String(Math.floor(s/60)).padStart(2,"0")}:${String(s%60).padStart(2,"0")}`)};
+ tick();callState.tick=setInterval(tick,1000);renderCallControls()}
+function setCallStateText(t){$("callState").textContent=t}
+function callErrorText(e){const m=String(e?.message||e||"");
+ if(/permission|notallowed|denied/i.test(m))return "Mic/Camera ခွင့်ပြုချက် လိုပါတယ်။ Browser address bar မှာ ခွင့်ပြုပါ။";
+ if(/401|403/.test(m))return "Server token လက်မခံပါ (LiveKit key စစ်ရန် လိုနိုင်သည်)။";
+ if(/notfound|no device/i.test(m))return "Mic/Camera မတွေ့ပါ။";
+ return m.slice(0,140)||"အင်တာနက် စစ်ပေးပါ။"}
+
+async function connectLiveKit(){const st=callState;if(!st)return;
+ const res=await notifyWorker("livekit-token",{callId:st.callId});
+ if(!res)throw new Error("Server နှင့် ချိတ်၍ မရပါ။");
+ const data=await res.json().catch(()=>({}));
+ if(!res.ok||!data.participantToken)
+  throw new Error((data.error||"token_failed")+(data.missing?" — missing: "+data.missing.join(", "):"")+" ("+res.status+")");
+ const LK=await loadLiveKit();
+ const room=new LK.Room({adaptiveStream:true,dynacast:true});
+ st.room=room;
+ room.on(LK.RoomEvent.TrackSubscribed,track=>{
+   if(track.kind==="video"){$("callVideos").classList.remove("hidden");track.attach($("remoteVideo"))}
+   else track.attach($("remoteAudio"))});
+ room.on(LK.RoomEvent.TrackUnsubscribed,track=>track.detach());
+ room.on(LK.RoomEvent.ParticipantConnected,()=>{if(callState===st)markConnected()});
+ room.on(LK.RoomEvent.ParticipantDisconnected,()=>{if(callState===st){toast("တစ်ဖက်က ထွက်သွားပါပြီ။");endCall("ended")}});
+ room.on(LK.RoomEvent.Disconnected,()=>{if(callState===st&&st.startedAt){toast("ချိတ်ဆက်မှု ပြတ်သွားပါပြီ။");cleanupCall()}});
+ room.on(LK.RoomEvent.Reconnecting,()=>{if(callState===st)setCallStateText("ပြန်ချိတ်ဆက်နေသည်…")});
+ room.on(LK.RoomEvent.Reconnected,()=>{if(callState===st&&st.startedAt)markConnected()});
+ await room.connect(data.serverUrl,data.participantToken);
+ if(callState!==st){room.disconnect();return}
+ await room.localParticipant.setMicrophoneEnabled(true);
+ if(st.mode==="video"){await room.localParticipant.setCameraEnabled(true);
+  $("callVideos").classList.remove("hidden");
+  const pub=room.localParticipant.getTrackPublication(LK.Track.Source.Camera);
+  if(pub?.track)pub.track.attach($("localVideo"))}
+ if(room.remoteParticipants.size>0)markConnected();
+ renderCallControls()}
+
+function showCallOverlay(stateText){const st=callState;if(!st)return;
+ $("callName").textContent=st.peerName;
+ const p=safePhoto(st.peerPhoto);
+ $("callAvatar").innerHTML=p?`<img src="${esc(p)}" alt="">`:esc(initials(st.peerName));
+ setCallStateText(stateText);
+ $("callVideos").classList.toggle("hidden",st.mode!=="video"||!!st.incoming);
+ $("callOverlay").classList.remove("hidden");renderCallControls()}
+function renderCallControls(){const st=callState;if(!st)return;const box=$("callControls");
+ if(st.incoming){box.innerHTML=`
+  <button class="call-btn decline" id="declineBtn" aria-label="ငြင်းရန်">✕</button>
+  <button class="call-btn accept" id="acceptBtn" aria-label="ကိုင်ရန်">☎</button>`;
+  $("acceptBtn").onclick=acceptCall;$("declineBtn").onclick=declineCall;return}
+ box.innerHTML=`
+  <button class="call-btn ${st.micOn?"on":""}" id="micBtn" aria-label="Mic ဖွင့်/ပိတ်">${st.micOn?"🎙":"🔇"}</button>
+  ${st.mode==="video"?`<button class="call-btn ${st.camOn?"on":""}" id="camBtn" aria-label="Camera ဖွင့်/ပိတ်">${st.camOn?"📷":"🚫"}</button>`:""}
+  <button class="call-btn decline" id="hangBtn" aria-label="ချရန်">✕</button>`;
+ $("hangBtn").onclick=()=>endCall("ended");
+ $("micBtn").onclick=async()=>{st.micOn=!st.micOn;renderCallControls();
+  try{await st.room?.localParticipant.setMicrophoneEnabled(st.micOn)}
+  catch(e){toast(callErrorText(e));st.micOn=!st.micOn;renderCallControls()}};
+ const cam=$("camBtn");if(cam)cam.onclick=async()=>{st.camOn=!st.camOn;renderCallControls();
+  try{await st.room?.localParticipant.setCameraEnabled(st.camOn);
+   if(st.camOn){const LK=await loadLiveKit();
+    const pub=st.room?.localParticipant.getTrackPublication(LK.Track.Source.Camera);
+    if(pub?.track)pub.track.attach($("localVideo"))}}
+  catch(e){toast(callErrorText(e));st.camOn=!st.camOn;renderCallControls()}}}
+window.addEventListener("beforeunload",()=>{if(activeChat)saveDraft()});
 </script>
 </body></html>

@@ -60,7 +60,7 @@ Current version: **0.4.0** (versionCode 5). Production setup checklist: see `FAM
 - LiveKit call connectivity has not yet passed two-physical-device acceptance tests. TURN relay fallback and network changes must be tested.
 - Firebase Functions source still contains an incoming-call notification trigger. If that legacy function is deployed alongside the Cloudflare Worker, duplicate incoming-call notifications may occur; verify deployed Functions before enabling both paths.
 - Legacy admin-panel files remain in the repository but are not part of the current product scope or GitHub Pages deployment. Do not deploy or use them; deletion awaits a decision (see `PROJECT_AUDIT.md`).
-- Web companion calls are disabled by design (Android calls use LiveKit; the old web WebRTC path was removed). Web text chat loads the latest 100 messages per chat.
+- Web companion (GitHub Pages, `web/`): full Burmese UI matching Android v0.4.0 — login/register, 1:1 + group chat, reply/reaction/edit/delete, typing, delivered/seen, pin/mute/hide, search, profile photo, in-page + browser notifications, and LiveKit voice/video calls (same `calls` docs + Worker token as Android; callee accepts before token issue). Web↔Android call still needs Yan's live test; browser mic/camera permission required.
 
 ## Validation
 
