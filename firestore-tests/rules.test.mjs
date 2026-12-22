@@ -194,10 +194,11 @@ test("accept may record answeredAt, end/reject may record endedAt", async () => 
 test("call-log timestamps must be server time and on the right transition", async () => {
   await seedBase();
   await seedCall();
-  // Client-supplied answeredAt is not request.time.
+  // Client-supplied answeredAt is not request.time. (Explicitly stale,
+  // not Timestamp.now(), so it can never coincide with request.time.)
   await assertFails(updateDoc(doc(dbFor("callee"), "calls/call-1"), {
     status: "active",
-    answeredAt: Timestamp.now(),
+    answeredAt: Timestamp.fromMillis(Date.now() - 60_000),
     updatedAt: serverTimestamp()
   }));
   // endedAt does not belong on the accept transition.
@@ -711,8 +712,11 @@ test("group add respects the 10-member cap", async () => {
 test("only the creator can remove another member", async () => {
   await seedGroup();
   const ref = (db) => doc(db, "chats/group-1");
+  // Non-creators removing someone else (here: the creator, then a peer)
+  // are rejected. Removing themself would be a leave, which is allowed
+  // and covered by the leave test below.
   await assertFails(updateDoc(ref(dbFor("member")), {
-    memberIds: ["caller", "callee"]
+    memberIds: ["callee", "member"]
   }));
   await assertFails(updateDoc(ref(dbFor("callee")), {
     memberIds: ["caller", "member"]
@@ -767,8 +771,10 @@ test("a member can leave; creator leave transfers createdBy atomically", async (
 test("group management keeps createdAt and type immutable", async () => {
   await seedGroup();
   const ref = (db) => doc(db, "chats/group-1");
+  // Explicitly different from the seeded createdAt (serverTimestamp()
+  // could theoretically land in the same millisecond as the seed).
   await assertFails(updateDoc(ref(dbFor("member")), {
-    title: "New", createdAt: serverTimestamp()
+    title: "New", createdAt: Timestamp.fromMillis(Date.now() - 60_000)
   }));
   await assertFails(updateDoc(ref(dbFor("member")), {
     title: "New", type: "direct"
