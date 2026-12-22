@@ -718,9 +718,11 @@ test("only the creator can remove another member", async () => {
   await assertFails(updateDoc(ref(dbFor("member")), {
     memberIds: ["callee", "member"]
   }));
+  await seedGroup();
   await assertFails(updateDoc(ref(dbFor("callee")), {
     memberIds: ["caller", "member"]
   }));
+  await seedGroup();
   await assertSucceeds(updateDoc(ref(dbFor("caller")), {
     memberIds: ["caller", "callee"]
   }));
@@ -730,6 +732,7 @@ test("only the creator can remove another member", async () => {
   await assertFails(updateDoc(ref(dbFor("caller")), {
     memberIds: ["callee", "member"]
   }));
+  await seedGroup();
   await assertFails(updateDoc(ref(dbFor("caller")), { memberIds: ["caller"] }));
   await seedGroup({ memberIds: ["caller", "callee"] });
   await assertSucceeds(updateDoc(ref(dbFor("caller")), { memberIds: ["caller"] }));
