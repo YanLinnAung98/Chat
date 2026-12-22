@@ -83,7 +83,7 @@ internal object WorkerPushClient {
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty("Accept", "application/json")
             }
-            connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+            connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
             return connection.responseCode
         } finally {
             connection?.disconnect()
