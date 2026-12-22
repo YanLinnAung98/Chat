@@ -38,6 +38,12 @@ class FirebaseCallRepository(
     ): String {
         require(mode == "audio" || mode == "video")
         require(callerId != calleeId)
+        // Rules only allow a call whose chatId points at a direct chat with
+        // exactly these two members. A legacy duplicate chat doc (missing
+        // type, duplicated/extra memberIds) makes the create fail with
+        // PERMISSION_DENIED even though messaging that chat works, so
+        // resolve a canonical direct chat first and call through it.
+        val resolvedChatId = resolveDirectChatId(chatId, callerId, calleeId)
         // A caller-supplied id (kept in rememberSaveable by the call screen)
         // makes creation idempotent across rotation/process recreation: the
         // same document is reused instead of ringing the peer twice.
@@ -48,7 +54,7 @@ class FirebaseCallRepository(
         }
         ref.set(
             mapOf(
-                "chatId" to chatId,
+                "chatId" to resolvedChatId,
                 "callerId" to callerId,
                 "calleeId" to calleeId,
                 "mode" to mode,
@@ -58,6 +64,44 @@ class FirebaseCallRepository(
             )
         ).await()
         return ref.id
+    }
+
+    private suspend fun resolveDirectChatId(chatId: String, callerId: String, calleeId: String): String {
+        val pair = setOf(callerId, calleeId)
+        fun isCanonical(data: Map<String, Any?>?): Boolean {
+            if (data == null || data["type"] != "direct") return false
+            val members = (data["memberIds"] as? List<*>)?.filterIsInstance<String>() ?: return false
+            return members.size == 2 && members.toSet() == pair
+        }
+        val current = runCatching {
+            db.collection("chats").document(chatId).get().await()
+        }.getOrNull()
+        if (current != null && current.exists() && isCanonical(current.data)) return chatId
+        // Look for another existing canonical direct chat for this pair.
+        val existing = runCatching {
+            db.collection("chats").whereArrayContains("memberIds", callerId).get().await()
+                .documents.firstOrNull { isCanonical(it.data) }
+        }.getOrNull()
+        if (existing != null) return existing.id
+        // Create the deterministic direct chat (same shape as
+        // createDirectConversation) so the call create passes rules.
+        val canonicalId = "direct_" + listOf(callerId, calleeId).sorted().joinToString("_")
+        val ref = db.collection("chats").document(canonicalId)
+        db.runTransaction { tx ->
+            val snapshot = tx.get(ref)
+            if (!snapshot.exists()) {
+                tx.set(ref, mapOf(
+                    "memberIds" to listOf(callerId, calleeId).sorted(),
+                    "createdBy" to callerId,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "type" to "direct",
+                    "lastMessage" to "",
+                    "lastMessageAt" to FieldValue.serverTimestamp(),
+                    "lastMessageSenderId" to ""
+                ))
+            }
+        }.await()
+        return canonicalId
     }
 
     fun observeIncomingCalls(uid: String): Flow<List<FamilyCall>> = callbackFlow {

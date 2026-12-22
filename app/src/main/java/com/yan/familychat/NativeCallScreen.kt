@@ -231,12 +231,14 @@ fun NativeCallScreen(
     LaunchedEffect(permissionsGranted, callSessionKey) {
         if (!permissionsGranted || localUid.isBlank() || localTerminal) return@LaunchedEffect
         var createdRoom: Room? = null
+        var stage = "prepare_call"
         try {
             CallForegroundService.start(context, mode)
             status = "ပြင်ဆင်နေသည်…"
             val id = if (isIncoming) {
                 incomingCall!!.id.also {
                     if (!callCreated) {
+                        stage = "accept_call"
                         repository.acceptCall(it)
                         callCreated = true
                     }
@@ -247,6 +249,7 @@ fun NativeCallScreen(
                 if (callCreated && callId != null) {
                     callId!!
                 } else {
+                    stage = "create_call"
                     repository.createOutgoingCall(chatId, callerId, calleeId, mode, outgoingCallId).also {
                         callId = it
                         callCreated = true
@@ -261,12 +264,14 @@ fun NativeCallScreen(
             }
 
             status = "ချိတ်ဆက်နေသည်…"
+            stage = "fetch_token"
             val credentials = LiveKitTokenRepository.fetch(id)
             val liveRoom = LiveKit.create(appContext = context.applicationContext)
             createdRoom = liveRoom
             room = liveRoom
 
             status = "ချိတ်ဆက်နေသည်…"
+            stage = "connect_room"
             liveRoom.connect(credentials.serverUrl, credentials.participantToken)
             roomConnected = true
             liveRoom.localParticipant.setMicrophoneEnabled(micEnabled)
@@ -286,7 +291,8 @@ fun NativeCallScreen(
             // shared Firestore call just because this screen/effect is recreated.
             throw e
         } catch (e: Exception) {
-            error = e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+            error = (e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName) +
+                " [stage: " + stage + "]"
             roomConnected = false
             status = "ချိတ်ဆက်၍မရပါ"
             localTerminal = true

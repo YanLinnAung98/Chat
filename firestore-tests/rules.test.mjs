@@ -95,6 +95,27 @@ test("a non-member cannot create a call using someone else's direct chat", async
   }));
 });
 
+test("a member can create a call through a legacy chat doc without type", async () => {
+  await seedBase();
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "chats/legacy-1"), {
+      memberIds: ["caller", "callee", "callee"],
+      createdBy: "caller",
+      createdAt: Timestamp.now()
+    });
+  });
+  const db = dbFor("caller");
+  await assertSucceeds(setDoc(doc(db, "calls/legacy-call"), {
+    chatId: "legacy-1",
+    callerId: "caller",
+    calleeId: "callee",
+    mode: "audio",
+    status: "ringing",
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  }));
+});
+
 test("only the callee can accept a ringing call", async () => {
   await seedBase();
   await seedCall();

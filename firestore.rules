@@ -289,10 +289,13 @@ service cloud.firestore {
       }
       function validCallChat() {
         let chatPath = /databases/$(database)/documents/chats/$(request.resource.data.chatId);
+        // Membership-based, not type/size-based: legacy direct-chat docs
+        // may lack type='direct' or carry duplicated memberIds, which made
+        // call create fail with PERMISSION_DENIED while messaging worked.
+        // Caller and callee must both be members of the referenced chat.
         return exists(chatPath)
-          && get(chatPath).data.type == 'direct'
           && get(chatPath).data.memberIds is list
-          && get(chatPath).data.memberIds.size() == 2
+          && get(chatPath).data.memberIds.size() >= 2
           && request.auth.uid in get(chatPath).data.memberIds
           && request.resource.data.calleeId in get(chatPath).data.memberIds;
       }

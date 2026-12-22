@@ -689,9 +689,23 @@ async function startCall(mode){if(callState||!activeChat||activeChat.type!=="dir
   peerPhoto:peer?.photoUrl||"",room:null,unsub:null,timer:null,startedAt:0,micOn:true,camOn:mode==="video",chatId:activeChat.id};
  showCallOverlay(mode==="video"?"ဗီဒီယို ခေါ်နေသည်…":"အသံ ခေါ်နေသည်…");
  try{
-  await setDoc(callRef,{chatId:activeChat.id,callerId:currentUser.uid,calleeId,mode,
+  // Rules require the call's chat to be a direct chat with exactly this
+  // pair; a legacy duplicate doc makes create fail PERMISSION_DENIED.
+  const pair=[currentUser.uid,calleeId].sort();
+  const canonical=c=>c.type==="direct"&&Array.isArray(c.memberIds)&&c.memberIds.length===2&&pair.every(id=>c.memberIds.includes(id));
+  let callChatId=activeChat.id;
+  if(!canonical(activeChat)){
+   const snapAll=await getDocs(query(collection(db,"chats"),where("memberIds","array-contains",currentUser.uid)));
+   const found=snapAll.docs.map(d=>({id:d.id,...d.data()})).find(canonical);
+   if(found)callChatId=found.id;
+   else{callChatId="direct_"+pair.join("_");const ref=doc(db,"chats",callChatId);
+    await runTransaction(db,async tx=>{const snap=await tx.get(ref);
+     if(!snap.exists())tx.set(ref,{memberIds:pair,createdBy:currentUser.uid,createdAt:serverTimestamp(),
+      type:"direct",lastMessage:"",lastMessageAt:serverTimestamp(),lastMessageSenderId:""})})}
+   callState.chatId=callChatId}
+  await setDoc(callRef,{chatId:callChatId,callerId:currentUser.uid,calleeId,mode,
    status:"ringing",createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
- }catch(e){toast(friendlyError(e));cleanupCall();return}
+ }catch(e){toast(friendlyError(e)+" [stage: create_call]");cleanupCall();return}
  notifyWorker("incoming-call",{callId:callRef.id});
  watchCallDoc();
  callState.timer=setTimeout(()=>{if(callState&&!callState.startedAt){
@@ -743,7 +757,7 @@ async function acceptCall(){if(!callState?.incoming)return;
  callState.incoming=false;clearTimeout(callState.timer);
  setCallStateText("ချိတ်ဆက်နေသည်…");renderCallControls();
  try{await updateDoc(doc(db,"calls",callState.callId),{status:"active",updatedAt:serverTimestamp()})}
- catch(e){toast(friendlyError(e));cleanupCall();return}
+ catch(e){toast(friendlyError(e)+" [stage: accept_call]");cleanupCall();return}
  connectLiveKit().then(()=>markConnected()).catch(e=>{if(!callState)return;
   setCallStateText("ချိတ်ဆက်၍ မရပါ — "+callErrorText(e));
   setTimeout(()=>endCall("ended"),2500)})}
