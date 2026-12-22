@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#234B73"/><stop offset=".45" stop-color="#142F4C"/><stop offset="1" stop-color="#081627"/>
+    </linearGradient>
+    <radialGradient id="glow" cx=".5" cy=".44" r=".5">
+      <stop offset="0" stop-color="#E3B341" stop-opacity=".35"/><stop offset="1" stop-color="#E3B341" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFE9A8"/><stop offset=".5" stop-color="#EFC04E"/><stop offset="1" stop-color="#C98A1B"/>
+    </linearGradient>
+  </defs>
+  <rect width="108" height="108" rx="24" fill="url(#bg)"/>
+  <circle cx="54" cy="52" r="42" fill="url(#glow)"/>
+  <circle cx="54" cy="54" r="42" fill="none" stroke="#E3B341" stroke-opacity=".45" stroke-width="1.6"/>
+  <ellipse cx="54" cy="86" rx="24" ry="4.6" fill="#000" opacity=".4"/>
+  <path transform="translate(0,4)" fill="#7A4E0C" d="M35,30h38a11,11 0 0 1 11,11v17a11,11 0 0 1-11,11H52L38,80V69h-3a11,11 0 0 1-11,-11V41a11,11 0 0 1 11,-11z"/>
+  <path transform="translate(0,2)" fill="#A66E14" d="M35,30h38a11,11 0 0 1 11,11v17a11,11 0 0 1-11,11H52L38,80V69h-3a11,11 0 0 1-11,-11V41a11,11 0 0 1 11,-11z"/>
+  <path fill="url(#gold)" stroke="#FFF3C4" stroke-opacity=".7" d="M35,30h38a11,11 0 0 1 11,11v17a11,11 0 0 1-11,11H52L38,80V69h-3a11,11 0 0 1-11,-11V41a11,11 0 0 1 11,-11z"/>
+  <path fill="#fff" opacity=".55" d="M36,33h34a9,9 0 0 1 9,9v3c-14-5-34-5-52,1v-4a9,9 0 0 1 9,-9z"/>
+  <g fill="#10283F"><circle cx="41" cy="50" r="4.6"/><circle cx="54" cy="50" r="4.6"/><circle cx="67" cy="50" r="4.6"/></g>
+  <g fill="#fff" opacity=".8"><circle cx="39.4" cy="48.2" r="1.5"/><circle cx="52.4" cy="48.2" r="1.5"/><circle cx="65.4" cy="48.2" r="1.5"/></g>
+  <path fill="#FFF3C4" d="M80,24l1.8,4.6 4.6,1.8-4.6,1.8L80,36.8l-1.8-4.6-4.6-1.8 4.6-1.8z"/>
+</svg>
