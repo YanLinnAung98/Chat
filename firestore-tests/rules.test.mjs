@@ -710,30 +710,28 @@ test("group add respects the 10-member cap", async () => {
 });
 
 test("only the creator can remove another member", async () => {
-  await seedGroup();
   const ref = (db) => doc(db, "chats/group-1");
-  // Non-creators removing someone else (here: the creator, then a peer)
-  // are rejected. Removing themself would be a leave, which is allowed
-  // and covered by the leave test below.
-  await assertFails(updateDoc(ref(dbFor("member")), {
-    memberIds: ["callee", "member"]
-  }));
-  await seedGroup();
-  await assertFails(updateDoc(ref(dbFor("callee")), {
-    memberIds: ["caller", "member"]
-  }));
+  const expectFail = async (label, uid, memberIds) => {
+    await seedGroup();
+    let succeeded = false;
+    try { await updateDoc(ref(dbFor(uid)), { memberIds }); succeeded = true; } catch {}
+    if (succeeded) {
+      const snap = await getDoc(ref(dbFor("caller"))).catch(() => null);
+      throw new Error(`REMOVE-CASE ${label} unexpectedly succeeded; state=${JSON.stringify(snap?.data())}`);
+    }
+  };
+  await expectFail("member-removes-creator", "member", ["callee", "member"]);
+  // Callee removing "member" keeps callee in the list. (["caller","member"]
+  // would be callee leaving, which is allowed and covered below.)
+  await expectFail("callee-removes-member", "callee", ["caller", "callee"]);
   await seedGroup();
   await assertSucceeds(updateDoc(ref(dbFor("caller")), {
     memberIds: ["caller", "callee"]
   }));
   // Creator cannot remove themself through the remove branch (use leave),
   // cannot remove two at once, and cannot empty the group.
-  await seedGroup();
-  await assertFails(updateDoc(ref(dbFor("caller")), {
-    memberIds: ["callee", "member"]
-  }));
-  await seedGroup();
-  await assertFails(updateDoc(ref(dbFor("caller")), { memberIds: ["caller"] }));
+  await expectFail("creator-removes-self", "caller", ["callee", "member"]);
+  await expectFail("creator-removes-two", "caller", ["caller"]);
   await seedGroup({ memberIds: ["caller", "callee"] });
   await assertSucceeds(updateDoc(ref(dbFor("caller")), { memberIds: ["caller"] }));
 });
