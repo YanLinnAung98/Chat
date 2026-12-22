@@ -2,9 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker, {
   buildAndroidConfig, claimFields, clearGoogleAccessTokenCache,
-  isCallExpiredForToken, isSafeDocumentId, isStaleTokenError, isValidFcmToken,
-  isAllowedWebOrigin, isValidLiveKitUrl, messageRateLimitDecision, missingSecrets,
-  normalizeLiveKitUrl, normalizePrivateKey, parseFcmErrorStatus, selectFcmTokenDocs,
+  CALL_PAIR_RATE_LIMIT_MS, FANOUT_CONCURRENCY,
+  isCallExpiredForToken, isRetryableFcmError, isSafeDocumentId, isStaleTokenError,
+  isValidFcmToken, isAllowedWebOrigin, isValidLiveKitUrl, mapWithConcurrency,
+  messagePreviewFor, messageRateLimitDecision, missingSecrets, normalizeLiveKitUrl,
+  normalizePrivateKey, parseFcmErrorStatus, selectFcmTokenDocs,
   selectFcmTokens, selectRecipientIds
 } from "../src/index.js";
 
@@ -210,6 +212,10 @@ async function runWorker(body, routes) {
     const href = String(url);
     calls.push({ url: href, options });
     if (href.includes("identitytoolkit.googleapis.com")) {
+      if (routes.identityThrows) throw new Error("identity unreachable");
+      if (routes.identityStatus) {
+        return jsonResponse({ error: { status: "UNAVAILABLE" } }, routes.identityStatus);
+      }
       return jsonResponse({ users: [{ localId: routes.uid || "caller" }] });
     }
     if (href.includes("oauth2.googleapis.com")) {
@@ -572,4 +578,156 @@ test("INVALID_ARGUMENT from FCM does not delete the token document", async () =>
     } });
   assert.equal(response.status, 502);
   assert.equal(deleted.filter(u => u.includes("/fcmTokens/")).length, 0);
+});
+
+// ---- v0.5.0 batch C: pair rate limit, identity 5xx, fan-out, FCM retry ----
+
+test("identity upstream 5xx/network failure is 503 verify stage, bad token stays 401", async () => {
+  const body = { action: "message-notification", chatId: "chat1", messageId: "msg1" };
+  const outage = await runWorker(body, { identityStatus: 503, handler: () => null });
+  assert.equal(outage.response.status, 503);
+  assert.equal(outage.body.stage, "verify_firebase_identity");
+  const unreachable = await runWorker(body, { identityThrows: true, handler: () => null });
+  assert.equal(unreachable.response.status, 503);
+  assert.equal(unreachable.body.stage, "verify_firebase_identity");
+  const badToken = await runWorker(body, { identityStatus: 400, handler: () => null });
+  assert.equal(badToken.response.status, 401);
+});
+
+test("incoming-call rate limit is per caller+callee pair, 10s window", async () => {
+  assert.equal(CALL_PAIR_RATE_LIMIT_MS, 10_000);
+  const make = (lastSentAgoMs) => runWorker(
+    { action: "incoming-call", callId: "call1" },
+    { handler: (url, options) => {
+      if (url.includes("/documents/calls/call1") && !url.includes("serverNotifications")) {
+        return jsonResponse(fsDoc({ chatId: "chat1", callerId: "caller", calleeId: "callee", mode: "audio", status: "ringing", createdAt: isoAgo(1000) }));
+      }
+      if (url.includes("/documents/chats/chat1")) {
+        return jsonResponse(fsDoc({ type: "direct", memberIds: ["caller", "callee"] }));
+      }
+      if (url.includes("/documents/users/caller") && !url.includes("serverRateLimits")) {
+        return jsonResponse(fsDoc({ displayName: "Caller" }));
+      }
+      if (url.includes("/fcmTokens")) {
+        return jsonResponse({ documents: [tokenDoc("tokdoc1", "a".repeat(30), isoAgo(1000))] });
+      }
+      if (url.includes("serverRateLimits")) {
+        return jsonResponse(fsDoc({ createdAt: isoAgo(lastSentAgoMs), kind: "incoming_call" }));
+      }
+      if (url.includes(":commit")) return jsonResponse({});
+      if (url.includes("fcm.googleapis.com")) return jsonResponse({ name: "projects/x/messages/1" });
+      if (options.method === "DELETE") return jsonResponse({});
+      return null;
+    } });
+  const limited = await make(5_000);
+  assert.equal(limited.response.status, 429);
+  assert.equal(limited.body.error, "duplicate_or_rate_limited");
+  // The claim doc is keyed by the pair, not by the caller alone.
+  assert.ok(limited.calls.some(c =>
+    c.url.includes("/users/caller/serverRateLimits/incomingCall_callee")));
+  const allowed = await make(11_000);
+  assert.equal(allowed.response.status, 200);
+  assert.equal(allowed.body.sent, 1);
+});
+
+test("mapWithConcurrency caps parallelism and preserves order", async () => {
+  assert.equal(FANOUT_CONCURRENCY, 10);
+  let active = 0;
+  let maxActive = 0;
+  const items = Array.from({ length: 25 }, (_, i) => i);
+  const results = await mapWithConcurrency(items, FANOUT_CONCURRENCY, async (item) => {
+    active++;
+    maxActive = Math.max(maxActive, active);
+    await new Promise(resolve => setTimeout(resolve, 5));
+    active--;
+    return item * 2;
+  });
+  assert.ok(maxActive <= FANOUT_CONCURRENCY, `maxActive=${maxActive}`);
+  assert.deepEqual(results, items.map(i => i * 2));
+  assert.deepEqual(await mapWithConcurrency([], 10, async () => 1), []);
+});
+
+test("retryable FCM error classification", () => {
+  assert.equal(isRetryableFcmError({ ok: false, status: 503, errorStatus: "UNAVAILABLE" }), true);
+  assert.equal(isRetryableFcmError({ ok: false, status: 429, errorStatus: "QUOTA_EXCEEDED" }), true);
+  assert.equal(isRetryableFcmError({ ok: false, status: 429, errorStatus: "RESOURCE_EXHAUSTED" }), true);
+  assert.equal(isRetryableFcmError({ ok: false, status: 503, errorStatus: null }), true);
+  assert.equal(isRetryableFcmError({ ok: false, status: 404, errorStatus: "UNREGISTERED" }), false);
+  assert.equal(isRetryableFcmError({ ok: false, status: 400, errorStatus: "INVALID_ARGUMENT" }), false);
+  assert.equal(isRetryableFcmError({ ok: true, status: 200, errorStatus: null }), false);
+});
+
+test("message FCM UNAVAILABLE is retried once and then succeeds", async () => {
+  let fcmCount = 0;
+  const { response, body } = await runWorker(
+    { action: "message-notification", chatId: "chat1", messageId: "msg1" },
+    { handler: (url, options) => {
+      if (url.includes("/documents/chats/chat1/messages/msg1")) {
+        return jsonResponse(fsDoc({ senderId: "caller", type: "text", text: "hi", createdAt: isoAgo(1000) }));
+      }
+      if (url.includes("/documents/chats/chat1")) {
+        return jsonResponse(fsDoc({ type: "direct", memberIds: ["caller", "callee"] }));
+      }
+      if (url.includes("/documents/users/caller")) return jsonResponse(fsDoc({ displayName: "Caller" }));
+      if (url.includes("/fcmTokens")) {
+        return jsonResponse({ documents: [tokenDoc("tokdoc1", "a".repeat(30), isoAgo(1000))] });
+      }
+      if (url.includes(":commit")) return jsonResponse({});
+      if (url.includes("fcm.googleapis.com")) {
+        fcmCount++;
+        return fcmCount === 1
+          ? jsonResponse({ error: { status: "UNAVAILABLE" } }, 503)
+          : jsonResponse({ name: "projects/x/messages/1" });
+      }
+      if (options.method === "DELETE") return jsonResponse({});
+      return null;
+    } });
+  assert.equal(response.status, 200);
+  assert.equal(body.sent, 1);
+  assert.equal(body.failed, 0);
+  assert.equal(fcmCount, 2);
+});
+
+test("photo message preview: caption prefix and placeholder fallback", () => {
+  assert.equal(messagePreviewFor({ type: "image", text: "မွေးနေ့" }), "📷 မွေးနေ့");
+  assert.equal(messagePreviewFor({ type: "image", text: "📷 ဓာတ်ပုံ" }), "📷 ဓာတ်ပုံ");
+  assert.equal(messagePreviewFor({ type: "image", text: "" }), "📷 ဓာတ်ပုံ");
+  assert.equal(messagePreviewFor({ type: "image" }), "📷 ဓာတ်ပုံ");
+  assert.equal(messagePreviewFor({ type: "text", text: "  hi   there " }), "hi there");
+  assert.equal(messagePreviewFor({ type: "text", text: "" }), "New message");
+  assert.equal(messagePreviewFor(null), "New message");
+});
+
+test("photo message notification is accepted with caption preview", async () => {
+  const { response, body, calls } = await runWorker(
+    { action: "message-notification", chatId: "chat1", messageId: "msg1" },
+    { handler: (url, options) => {
+      if (url.includes("/documents/chats/chat1/messages/msg1")) {
+        return jsonResponse(fsDoc({
+          senderId: "caller", type: "image", text: "မွေးနေ့ကိတ်",
+          createdAt: isoAgo(1000)
+        }));
+      }
+      if (url.includes("/documents/chats/chat1")) {
+        return jsonResponse(fsDoc({ type: "direct", memberIds: ["caller", "callee"] }));
+      }
+      if (url.includes("serverRateLimits")) return jsonResponse({}, 404);
+      if (url.includes("/documents/users/caller")) {
+        return jsonResponse(fsDoc({ displayName: "Caller" }));
+      }
+      if (url.includes("/fcmTokens")) {
+        return jsonResponse({ documents: [tokenDoc("tokdoc1", "a".repeat(30), isoAgo(1000))] });
+      }
+      if (url.includes(":commit")) return jsonResponse({});
+      if (url.includes("fcm.googleapis.com")) {
+        return jsonResponse({ name: "projects/x/messages/1" });
+      }
+      if (options.method === "DELETE") return jsonResponse({});
+      return null;
+    } });
+  assert.equal(response.status, 200);
+  assert.equal(body.sent, 1);
+  const fcmCall = calls.find(c => c.url.includes("fcm.googleapis.com"));
+  const payload = JSON.parse(fcmCall.options.body);
+  assert.equal(payload.message.data.messagePreview, "📷 မွေးနေ့ကိတ်");
 });

@@ -2,7 +2,7 @@
 
 Native Android messaging app built with Kotlin, Jetpack Compose, Firebase Authentication, Cloud Firestore, Firebase Storage and LiveKit.
 
-Current version: **0.4.0** (versionCode 5). Production setup checklist: see `FAMILY_SETUP.md`.
+Current version: **0.5.0** (versionCode 8). Production setup checklist: see `FAMILY_SETUP.md`.
 
 ## Product decisions
 
@@ -32,12 +32,14 @@ Current version: **0.4.0** (versionCode 5). Production setup checklist: see `FAM
 - Reuse of direct conversations for the same two users.
 - Per-user chat hiding (does not delete shared messages).
 - Reply, animated long-press emoji reaction picker, quick reaction button, typing indicators and delivered/seen markers.
+- Photo messages with captions, in-chat search (loaded window), linkified URLs/phone numbers, draft indicators, mark-as-read, and `lastMessageId`-based preview correction on edit/delete (Android + web).
 - Profile name, bio, status and profile-photo upload.
 - Dark/light theme and chat bubble color preferences.
 - Call notification/token Worker integration and LiveKit voice/video call UI.
 - Incoming-call and new-message FCM notification channels with configurable sound/vibration; local sent-message sound controls.
 - Authenticated Cloudflare Worker message-push delivery after a message is written.
 - Firestore and Storage rules.
+- v0.5.0 (notifications/Worker/reliability + docs): message/call push retries once on Worker 502/503 or network failure (never on 429) and message push is fire-and-forget off the send path; FCM token sync/save retry with backoff, sign-out token cleanup no longer blocks the main thread and is serialized against re-sync; missed-call launch sweep (stale ringing incoming calls alert once and are ended); Settings surfaces Android-blocked notification channels; Worker incoming-call rate limit is per caller+callee pair (10s), identity-service 5xx returns 503 `verify_firebase_identity` instead of 401, message fan-out is capped at 10 concurrent recipients under one deadline threaded into upstream calls, and transient FCM `UNAVAILABLE`/quota errors get one retry; unused `chats` composite index removed (three `calls` indexes remain — see `FAMILY_SETUP.md` for publish order, TTL policies, and post-publish verification).
 - v0.4.0: per-user pin/mute chat markers, sender message edit + soft-delete (placeholder text for older clients), hidden chats reappear on a newer message; Firestore rules for pin/mute/edit/delete and Storage profile-photo content types restricted to jpeg/png/webp; calls composite index; Worker CORS for the GitHub Pages web origin, chat-mute push suppression (calls never muted), 30/min per-sender message-notification rate limit, stale FCM tokens deleted only on UNREGISTERED, per-phase error stages; web deterministic direct-chat IDs with unhide, web-sent message push via the Worker, incoming-call banner ordering + 120s expiry. **Publish the new Firestore/Storage rules and indexes before or with the v0.4.0 app** — pin/mute/edit/delete are denied until then. LiveKit JWT stays 15 minutes (no client token refresh yet).
 - v0.3.0: professional audit round in progress (Android, rules, Worker, web, docs/build). Web voice/video calls disabled — web shows an "answer on your phone" banner for incoming Android LiveKit calls and never an Accept button; release build minifies/shrinks with optional env-configured signing (unsigned by default). See `PROJECT_AUDIT.md`.
 - v0.2.0: notification tap opens the chat (deep link), sign-out clears the device FCM token, scrollable Settings/Profile, chat/sender names, message timestamps, unread badges, Back returns to the chat list, draft survives rotation, message history pages in (latest 100, load older), app icon. Source only — production rules/Worker deployment and two-device verification are still required.
@@ -49,7 +51,7 @@ Current version: **0.4.0** (versionCode 5). Production setup checklist: see `FAM
 - The current Android workflow creates a **debug APK**, not a signed release APK. Release builds minify/shrink resources and sign only when `FAMILY_CHAT_KEYSTORE_*` environment variables (or `familyChat.*` Gradle properties) are provided; otherwise the release build is unsigned. The release keystore is Yan's to create and safeguard — never commit it.
 - CI build success proves compilation and packaging only.
 - Firestore Emulator tests run in CI for call participant access/state transitions and private message membership; the latest PR test run passed. Production rules still need to be published manually.
-- Chat photo/file attachments are not implemented. Profile-photo upload is separate.
+- Photo messages are implemented (Android + web, ~1280px JPEG, caption, full view); other file attachments are not. **Publish the updated Firestore + Storage rules before/with this build** — photo send is denied until then, and the Worker must be redeployed for photo push previews. Search-in-chat covers only the loaded message window (labelled in the UI).
 - New-message FCM delivery is implemented in source through the Cloudflare Worker, but the updated Worker must be deployed and verified on two physical devices in foreground, background and screen-off states. Android notification permission, per-channel settings and battery restrictions still apply.
 - Online/last-seen presence is not implemented.
 - The language preference is stored, but complete Burmese/English localization is not implemented.
@@ -60,7 +62,8 @@ Current version: **0.4.0** (versionCode 5). Production setup checklist: see `FAM
 - LiveKit call connectivity has not yet passed two-physical-device acceptance tests. TURN relay fallback and network changes must be tested.
 - Firebase Functions source still contains an incoming-call notification trigger. If that legacy function is deployed alongside the Cloudflare Worker, duplicate incoming-call notifications may occur; verify deployed Functions before enabling both paths.
 - Legacy admin-panel files remain in the repository but are not part of the current product scope or GitHub Pages deployment. Do not deploy or use them; deletion awaits a decision (see `PROJECT_AUDIT.md`).
-- Web companion (GitHub Pages, `web/`): full Burmese UI matching Android v0.4.0 — login/register, 1:1 + group chat, reply/reaction/edit/delete, typing, delivered/seen, pin/mute/hide, search, profile photo, in-page + browser notifications, and LiveKit voice/video calls (same `calls` docs + Worker token as Android; callee accepts before token issue). Web↔Android call still needs Yan's live test; browser mic/camera permission required.
+- Web companion (GitHub Pages, `web/`): full Burmese UI matching Android v0.5.0 — login/register, 1:1 + group chat, reply/reaction/edit/delete, typing, delivered/seen, pin/mute/hide, search, profile photo, in-page + browser notifications, and LiveKit voice/video calls (same `calls` docs + Worker token as Android; callee accepts before token issue). Web↔Android call still needs Yan's live test; browser mic/camera permission required. The web `WORKER_URL` is hardcoded in `web/index.html`; **with the tab closed there is no web push** (browser notifications need the open tab) — closed-tab alerts require the Android app.
+- Push device cap: at most 5 registered Android devices per account; a sixth sign-in prunes the oldest token registration and the Worker sends to at most 5 devices per recipient.
 
 ## Validation
 
@@ -71,11 +74,21 @@ Current version: **0.4.0** (versionCode 5). Production setup checklist: see `FAM
 
 ## Firebase setup
 
+Publish order for every release (full checklist in `FAMILY_SETUP.md`):
+**Firestore rules + indexes + Storage rules → Cloudflare Worker → app/web**,
+waiting for all indexes to show **Enabled** before shipping the app.
+
 1. Enable Firebase Authentication → Email/Password.
 2. Enable Cloud Firestore and Firebase Storage.
-3. Keep `app/google-services.json` local and uncommitted.
-4. Configure `GOOGLE_SERVICES_JSON` or `GOOGLE_SERVICES_JSON_BASE64` in GitHub Actions secrets.
-5. Keep Cloudflare Worker service-account and LiveKit secrets in Cloudflare encrypted secrets only.
-6. Review and test Firestore/Storage rules before publishing them in Firebase Console.
+3. Publish rules/indexes/storage, e.g.
+   `firebase deploy --only firestore:rules,firestore:indexes,storage --project chat-a447e`.
+   Indexes are the three `calls` composites only (incoming-call ordering +
+   both call-log directions); there is no `chats` composite index.
+4. Enable Firestore TTL policies on collection groups `serverNotifications`
+   and `serverRateLimits`, timestamp field `expireAt`.
+5. Keep `app/google-services.json` local and uncommitted.
+6. Configure `GOOGLE_SERVICES_JSON` or `GOOGLE_SERVICES_JSON_BASE64` in GitHub Actions secrets.
+7. Keep Cloudflare Worker service-account and LiveKit secrets in Cloudflare encrypted secrets only.
+8. Review and test Firestore/Storage rules before publishing them in Firebase Console.
 
 Do not enable paid infrastructure without explicit approval. Monitor Firebase and LiveKit quotas/costs.

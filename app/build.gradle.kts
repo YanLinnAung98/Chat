@@ -16,8 +16,8 @@ android {
         applicationId = "com.yan.familychat"
         minSdk = 24
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.4.2"
+        versionCode = 8
+        versionName = "0.5.0"
         buildConfigField("String", "FCM_WORKER_URL", "\"$escapedFcmWorkerUrl\"")
     }
 
@@ -83,7 +83,26 @@ android {
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
+
+    sourceSets {
+        getByName("main") {
+            res.srcDir(layout.buildDirectory.dir("generated/tones/res"))
+        }
+    }
 }
+
+// Original tones are synthesized at build time (tools/generate_tones.py,
+// Python stdlib only) so no binary audio lives in the repository.
+val generateTones = tasks.register<Exec>("generateTones") {
+    val outDir = layout.buildDirectory.dir("generated/tones/res/raw")
+    inputs.file(rootProject.file("tools/generate_tones.py"))
+    outputs.dir(outDir)
+    commandLine(
+        "python3", rootProject.file("tools/generate_tones.py").absolutePath,
+        "--format", "wav", "--out-dir", outDir.get().asFile.absolutePath
+    )
+}
+tasks.named("preBuild") { dependsOn(generateTones) }
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))

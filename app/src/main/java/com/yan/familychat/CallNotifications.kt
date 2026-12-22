@@ -5,7 +5,6 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.media.RingtoneManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -52,7 +51,10 @@ object CallNotifications {
     fun showIncoming(context: Context, callId: String, mode: String, callerName: String) {
         val appContext = context.applicationContext
         val title = if (mode == "video") "Incoming video call" else "Incoming voice call"
-        val body = "$callerName is calling you"
+        // Privacy setting: hide the caller name when preview is off.
+        val showPreview = context.getSharedPreferences("family_chat_settings", Context.MODE_PRIVATE)
+            .getBoolean("notification_preview", true)
+        val body = if (showPreview) "$callerName is calling you" else "ဖုန်းခေါ်ဆိုမှု ရောက်လာသည်"
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -124,14 +126,11 @@ object CallNotifications {
             .apply {
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
                     val prefs = context.getSharedPreferences("family_chat_settings", Context.MODE_PRIVATE)
-                    setSound(
-                        if (prefs.getBoolean("call_sound", true)) {
-                            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-                        } else null
-                    )
+                    // Selected original ringtone (null when muted/silent choice).
+                    setSound(AppSounds.ringtoneSoundUri(context))
                     setVibrate(
                         if (prefs.getBoolean("call_vibration", true)) {
-                            longArrayOf(0, 250, 150, 250)
+                            AppSounds.vibrationPattern(context)
                         } else longArrayOf(0)
                     )
                 }
@@ -182,6 +181,9 @@ object CallNotifications {
 
     fun cancelIncoming(context: Context, callId: String?) {
         if (callId.isNullOrBlank()) return
+        // Stop the in-app ringtone loop for this call too (answer/decline/
+        // caller-cancelled); a loop for a different call is untouched.
+        AppSounds.stopLoopForCall(context, callId)
         synchronized(watchers) { watchers.remove(callId)?.remove() }
         handler.removeCallbacksAndMessages(callId)
         runCatching {
@@ -199,17 +201,20 @@ object CallNotifications {
             context, missedNotificationId(callId), openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val body = if (mode == "video") {
-            "$callerName ၏ video call ကို မဖြေလိုက်ရပါ။"
-        } else {
-            "$callerName ၏ ဖုန်းခေါ်ဆိုမှုကို မဖြေလိုက်ရပါ။"
+        val showPreview = context.getSharedPreferences("family_chat_settings", Context.MODE_PRIVATE)
+            .getBoolean("notification_preview", true)
+        val body = when {
+            !showPreview -> "ဖုန်းခေါ်ဆိုမှုတစ်ခုကို မဖြေလိုက်ရပါ။"
+            mode == "video" -> "$callerName ၏ video call ကို မဖြေလိုက်ရပါ။"
+            else -> "$callerName ၏ ဖုန်းခေါ်ဆိုမှုကို မဖြေလိုက်ရပါ။"
         }
-        val publicVersion = NotificationCompat.Builder(context, CallNotificationChannels.MISSED)
+        val missedChannelId = CallNotificationChannels.missedChannelId(context)
+        val publicVersion = NotificationCompat.Builder(context, missedChannelId)
             .setSmallIcon(android.R.drawable.sym_call_missed)
             .setContentTitle("ဖုန်းခေါ်ဆိုမှု")
             .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
             .build()
-        val notification = NotificationCompat.Builder(context, CallNotificationChannels.MISSED)
+        val notification = NotificationCompat.Builder(context, missedChannelId)
             .setSmallIcon(android.R.drawable.sym_call_missed)
             .setContentTitle("လွတ်သွားသော ဖုန်းခေါ်ဆိုမှု")
             .setContentText(body)
@@ -220,6 +225,11 @@ object CallNotifications {
             .setPublicVersion(publicVersion)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
+            .apply {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                    setSound(AppSounds.missedSoundUri(context))
+                }
+            }
             .build()
         val manager = NotificationManagerCompat.from(context)
         if (manager.areNotificationsEnabled()) {

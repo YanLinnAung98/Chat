@@ -7,7 +7,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
-import android.media.RingtoneManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -17,6 +16,9 @@ import com.google.firebase.messaging.RemoteMessage
 
 class FamilyChatMessagingService : FirebaseMessagingService() {
     override fun onNewToken(token: String) {
+        // Serialized with sign-in sync / sign-out clear and retried with
+        // backoff inside the repository; a rotation while signed out is
+        // picked up by the next sign-in sync instead.
         FcmTokenRepository.saveTokenForSignedInUser(token)
     }
 
@@ -68,9 +70,16 @@ class FamilyChatMessagingService : FirebaseMessagingService() {
                     putExtra("open_chat_id", chatId)
                 }
                 val notificationId = (chatId + senderId).hashCode()
-                val title = data["senderName"]?.take(60)?.ifBlank { "New message" } ?: "New message"
-                val body = data["messagePreview"]?.take(120)?.ifBlank { "You received a message" }
-                    ?: "You received a message"
+                // Privacy setting: hide sender + message text on the
+                // lock screen / shade when preview is turned off.
+                val showPreview = prefs.getBoolean("notification_preview", true)
+                val title = if (showPreview) {
+                    data["senderName"]?.take(60)?.ifBlank { "New message" } ?: "New message"
+                } else "Family Chat"
+                val body = if (showPreview) {
+                    data["messagePreview"]?.take(120)?.ifBlank { "You received a message" }
+                        ?: "You received a message"
+                } else "message အသစ် ရောက်လာသည်"
                 val pendingIntent = PendingIntent.getActivity(
                     this, notificationId, openApp,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -91,14 +100,10 @@ class FamilyChatMessagingService : FirebaseMessagingService() {
                         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
                             // Pre-Oreo there are no channels; apply the
                             // message sound/vibration prefs per notification.
-                            setSound(
-                                if (prefs.getBoolean("message_sound", true)) {
-                                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                                } else null
-                            )
+                            setSound(AppSounds.messageSoundUri(this@FamilyChatMessagingService))
                             setVibrate(
                                 if (prefs.getBoolean("message_vibration", true)) {
-                                    longArrayOf(0, 250, 150, 250)
+                                    AppSounds.vibrationPattern(this@FamilyChatMessagingService)
                                 } else longArrayOf(0)
                             )
                         }
@@ -117,77 +122,143 @@ class FamilyChatMessagingService : FirebaseMessagingService() {
 /**
  * Notification channels.
  *
- * Sound/vibration are channel properties on Android 8+, and Android
- * resurrects a deleted channel's OLD settings when the same ID is recreated,
- * so the old delete-and-recreate refresh made the in-app sound/vibration
- * toggles dead. Instead each sound/vibration combination gets its own
- * versioned channel ID, selected from the preferences at notify time. A
- * recreated combination channel can only resurrect that combination's own
- * settings, so the toggles always take effect. Legacy single-ID channels are
- * deleted on sight.
+ * Sound/vibration are channel properties on Android 8+, immutable after
+ * creation, and Android resurrects a deleted channel's OLD settings when
+ * the same ID is recreated. So every combination that changes the alert
+ * behaviour -- sound on/off, vibration on/off, vibration pattern, and the
+ * selected ringtone / message tone -- gets its own versioned channel ID,
+ * selected from the preferences at notify time. Changing a setting in the
+ * app therefore really changes the next notification's sound: it posts to
+ * the channel created for the new combination (Settings deletes the other
+ * combinations so Android's settings show a single entry; switching back
+ * to a previous combination may resurrect any manual edits the user made
+ * to that channel in Android settings, which is platform behaviour).
+ * Legacy IDs from older versions are deleted on sight so their frozen
+ * system-default sounds can never be reused.
  */
 object CallNotificationChannels {
-    /** Legacy incoming-call channel ID (pre-v0.4.0); deleted by [ensure]. */
-    const val INCOMING = "family_chat_calls_v2"
-
-    /** Legacy message channel ID (pre-v0.4.0); deleted by [ensure]. */
-    const val MESSAGES = "family_chat_messages_v1"
+    /** Legacy channel IDs (pre-custom-tones); deleted by [ensure]. */
+    private const val LEGACY_INCOMING = "family_chat_calls_v2"
+    private const val LEGACY_MESSAGES = "family_chat_messages_v1"
+    private const val LEGACY_MISSED = "family_chat_missed_calls"
 
     const val ACTIVE = "family_chat_active_call"
-    const val MISSED = "family_chat_missed_calls"
 
     private const val PREFS = "family_chat_settings"
-    private val VIBRATION_PATTERN = longArrayOf(0, 250, 150, 250)
 
-    private fun incomingId(sound: Boolean, vibration: Boolean): String =
-        "family_chat_calls_v3_s${if (sound) 1 else 0}_v${if (vibration) 1 else 0}"
+    private fun patternKey(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString("vibration_pattern", "standard") ?: "standard"
 
-    private fun messageId(sound: Boolean, vibration: Boolean): String =
-        "family_chat_messages_v2_s${if (sound) 1 else 0}_v${if (vibration) 1 else 0}"
+    private fun incomingId(ringtoneKey: String, sound: Boolean, vibration: Boolean, pattern: String): String =
+        "family_chat_calls_v4_${ringtoneKey}_s${if (sound) 1 else 0}_v${if (vibration) 1 else 0}_p$pattern"
 
+    private fun messageId(toneKey: String, sound: Boolean, vibration: Boolean, pattern: String): String =
+        "family_chat_messages_v3_${toneKey}_s${if (sound) 1 else 0}_v${if (vibration) 1 else 0}_p$pattern"
+
+    private fun missedId(sound: Boolean): String =
+        "family_chat_missed_calls_v2_s${if (sound) 1 else 0}"
+
+    // Every combination ID, for Settings refresh cleanup. Only the selected
+    // combination is ever created; the rest are delete targets.
     private val allIncomingIds: List<String>
-        get() = listOf(true, false).flatMap { s -> listOf(true, false).map { v -> incomingId(s, v) } }
+        get() = AppSounds.ringtoneOptions.flatMap { tone ->
+            listOf(true, false).flatMap { s ->
+                listOf(true, false).flatMap { v ->
+                    listOf("gentle", "standard", "strong").map { p -> incomingId(tone.key, s, v, p) }
+                }
+            }
+        }
 
     private val allMessageIds: List<String>
-        get() = listOf(true, false).flatMap { s -> listOf(true, false).map { v -> messageId(s, v) } }
+        get() = AppSounds.messageToneOptions.flatMap { tone ->
+            listOf(true, false).flatMap { s ->
+                listOf(true, false).flatMap { v ->
+                    listOf("gentle", "standard", "strong").map { p -> messageId(tone.key, s, v, p) }
+                }
+            }
+        }
 
-    /** Channel for the currently selected call sound/vibration combination. */
-    fun incomingChannelId(context: Context): String {
+    private fun selectedIncomingId(context: Context): String {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val id = incomingId(
+        return incomingId(
+            AppSounds.selectedRingtone(context).key,
             prefs.getBoolean("call_sound", true),
-            prefs.getBoolean("call_vibration", true)
+            prefs.getBoolean("call_vibration", true),
+            patternKey(context)
         )
-        ensure(context)
-        return id
     }
 
-    /** Channel for the currently selected message sound/vibration combination. */
-    fun messageChannelId(context: Context): String {
+    private fun selectedMessageId(context: Context): String {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val id = messageId(
+        return messageId(
+            AppSounds.selectedMessageTone(context).key,
             prefs.getBoolean("message_sound", true),
-            prefs.getBoolean("message_vibration", true)
+            prefs.getBoolean("message_vibration", true),
+            patternKey(context)
         )
+    }
+
+    /** Channel for the currently selected call sound/vibration/tone. */
+    fun incomingChannelId(context: Context): String {
         ensure(context)
-        return id
+        return selectedIncomingId(context)
+    }
+
+    /** Channel for the currently selected message sound/vibration/tone. */
+    fun messageChannelId(context: Context): String {
+        ensure(context)
+        return selectedMessageId(context)
+    }
+
+    /** Missed-call channel; plays the missed-call tone unless call sound off. */
+    fun missedChannelId(context: Context): String {
+        ensure(context)
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return missedId(prefs.getBoolean("call_sound", true))
     }
 
     /**
-     * Called by Settings after a call sound/vibration toggle: create the newly
-     * selected combination channel and remove the other combinations so
-     * Android's notification settings show a single "Incoming calls" entry.
+     * Labels of the currently selected channels the user has blocked in
+     * Android settings (importance NONE), e.g. ["Incoming calls"]. The
+     * in-app toggles cannot override a blocked channel, so Settings
+     * surfaces this instead of letting alerts silently never arrive.
+     * Empty on Android < 8 (no channels) or when nothing is blocked.
+     */
+    fun blockedChannelLabels(context: Context): List<String> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return emptyList()
+        ensure(context)
+        val manager = context.getSystemService(NotificationManager::class.java)
+            ?: return emptyList()
+        val selected = listOf(
+            selectedIncomingId(context) to "Incoming calls",
+            selectedMessageId(context) to "New messages",
+            missedChannelId(context) to "Missed calls"
+        )
+        return selected
+            .filter { (id, _) ->
+                manager.getNotificationChannel(id)?.importance ==
+                    NotificationManager.IMPORTANCE_NONE
+            }
+            .map { it.second }
+    }
+
+    /**
+     * Called by Settings after a call sound/vibration/tone change: create
+     * the newly selected combination channel and remove the other
+     * combinations so Android's notification settings show a single
+     * "Incoming calls" entry.
      */
     fun refreshIncoming(context: Context) {
         ensure(context)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val selected = incomingId(
-            prefs.getBoolean("call_sound", true),
-            prefs.getBoolean("call_vibration", true)
-        )
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val selected = selectedIncomingId(context)
         allIncomingIds.filter { it != selected }
+            .forEach { runCatching { manager.deleteNotificationChannel(it) } }
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val selectedMissed = missedId(prefs.getBoolean("call_sound", true))
+        listOf(true, false).map { missedId(it) }.filter { it != selectedMissed }
             .forEach { runCatching { manager.deleteNotificationChannel(it) } }
     }
 
@@ -195,12 +266,8 @@ object CallNotificationChannels {
     fun refreshMessages(context: Context) {
         ensure(context)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val selected = messageId(
-            prefs.getBoolean("message_sound", true),
-            prefs.getBoolean("message_vibration", true)
-        )
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val selected = selectedMessageId(context)
         allMessageIds.filter { it != selected }
             .forEach { runCatching { manager.deleteNotificationChannel(it) } }
     }
@@ -209,26 +276,44 @@ object CallNotificationChannels {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        // Remove the legacy channels whose resurrected settings ignored the
-        // in-app toggles.
-        runCatching { manager.deleteNotificationChannel(INCOMING) }
-        runCatching { manager.deleteNotificationChannel(MESSAGES) }
+        // Remove legacy channels whose frozen settings (system-default
+        // sounds) would ignore the in-app toggles and tone choices.
+        runCatching { manager.deleteNotificationChannel(LEGACY_INCOMING) }
+        runCatching { manager.deleteNotificationChannel(LEGACY_MESSAGES) }
+        runCatching { manager.deleteNotificationChannel(LEGACY_MISSED) }
+        listOf(true, false).forEach { s ->
+            listOf(true, false).forEach { v ->
+                runCatching {
+                    manager.deleteNotificationChannel(
+                        "family_chat_calls_v3_s${if (s) 1 else 0}_v${if (v) 1 else 0}"
+                    )
+                }
+                runCatching {
+                    manager.deleteNotificationChannel(
+                        "family_chat_messages_v2_s${if (s) 1 else 0}_v${if (v) 1 else 0}"
+                    )
+                }
+            }
+        }
 
         val callSound = prefs.getBoolean("call_sound", true)
         val callVibration = prefs.getBoolean("call_vibration", true)
-        val incoming = incomingId(callSound, callVibration)
+        val incoming = selectedIncomingId(context)
         if (manager.getNotificationChannel(incoming) == null) {
             manager.createNotificationChannel(
                 NotificationChannel(incoming, "Incoming calls", NotificationManager.IMPORTANCE_HIGH).apply {
                     description = "Alerts for incoming Family Chat voice and video calls"
                     lockscreenVisibility = Notification.VISIBILITY_PRIVATE
                     enableVibration(callVibration)
-                    if (callVibration) vibrationPattern = VIBRATION_PATTERN
-                    if (callSound) {
+                    if (callVibration) vibrationPattern = AppSounds.vibrationPattern(context)
+                    val uri = AppSounds.ringtoneSoundUri(context)
+                    if (uri != null) {
                         setSound(
-                            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
+                            uri,
                             AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build()
+                                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                .build()
                         )
                     } else setSound(null, null)
                 }
@@ -237,32 +322,45 @@ object CallNotificationChannels {
 
         val messageSound = prefs.getBoolean("message_sound", true)
         val messageVibration = prefs.getBoolean("message_vibration", true)
-        val messages = messageId(messageSound, messageVibration)
+        val messages = selectedMessageId(context)
         if (manager.getNotificationChannel(messages) == null) {
             manager.createNotificationChannel(
                 NotificationChannel(messages, "New messages", NotificationManager.IMPORTANCE_HIGH).apply {
                     description = "Alerts when a new Family Chat message arrives"
                     lockscreenVisibility = Notification.VISIBILITY_PRIVATE
                     enableVibration(messageVibration)
-                    if (messageVibration) vibrationPattern = VIBRATION_PATTERN
-                    if (messageSound) {
+                    if (messageVibration) vibrationPattern = AppSounds.vibrationPattern(context)
+                    val uri = AppSounds.messageSoundUri(context)
+                    if (uri != null) {
                         setSound(
-                            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+                            uri,
                             AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_NOTIFICATION).build()
+                                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                .build()
                         )
                     } else setSound(null, null)
                 }
             )
         }
 
-        if (manager.getNotificationChannel(MISSED) == null) {
+        val missed = missedId(callSound)
+        if (manager.getNotificationChannel(missed) == null) {
             manager.createNotificationChannel(
-                NotificationChannel(MISSED, "Missed calls", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                NotificationChannel(missed, "Missed calls", NotificationManager.IMPORTANCE_DEFAULT).apply {
                     description = "Alerts for Family Chat calls you did not answer"
                     lockscreenVisibility = Notification.VISIBILITY_PRIVATE
-                    setSound(null, null)
                     enableVibration(false)
+                    val uri = AppSounds.missedSoundUri(context)
+                    if (uri != null) {
+                        setSound(
+                            uri,
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                .build()
+                        )
+                    } else setSound(null, null)
                 }
             )
         }

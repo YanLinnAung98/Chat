@@ -7,8 +7,10 @@ import {
   initializeTestEnvironment
 } from "@firebase/rules-unit-testing";
 import {
+  deleteDoc,
   doc,
   getDoc,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -160,6 +162,56 @@ test("either participant can end an active call", async () => {
   await assertSucceeds(updateDoc(doc(dbFor("callee"), "calls/call-1"), {
     status: "ended",
     endedBy: "callee",
+    updatedAt: serverTimestamp()
+  }));
+});
+
+test("accept may record answeredAt, end/reject may record endedAt", async () => {
+  await seedBase();
+  await seedCall();
+  // Newer clients write the call-log timestamps as server time.
+  await assertSucceeds(updateDoc(doc(dbFor("callee"), "calls/call-1"), {
+    status: "active",
+    answeredAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  }));
+  await assertSucceeds(updateDoc(doc(dbFor("caller"), "calls/call-1"), {
+    status: "ended",
+    endedBy: "caller",
+    endedAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  }));
+  // Reject with endedAt.
+  await seedCall();
+  await assertSucceeds(updateDoc(doc(dbFor("callee"), "calls/call-1"), {
+    status: "rejected",
+    endedBy: "callee",
+    endedAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  }));
+});
+
+test("call-log timestamps must be server time and on the right transition", async () => {
+  await seedBase();
+  await seedCall();
+  // Client-supplied answeredAt is not request.time.
+  await assertFails(updateDoc(doc(dbFor("callee"), "calls/call-1"), {
+    status: "active",
+    answeredAt: Timestamp.now(),
+    updatedAt: serverTimestamp()
+  }));
+  // endedAt does not belong on the accept transition.
+  await assertFails(updateDoc(doc(dbFor("callee"), "calls/call-1"), {
+    status: "active",
+    endedAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  }));
+  // answeredAt does not belong on the end transition.
+  await seedCall("active");
+  await assertFails(updateDoc(doc(dbFor("caller"), "calls/call-1"), {
+    status: "ended",
+    endedBy: "caller",
+    answeredAt: serverTimestamp(),
     updatedAt: serverTimestamp()
   }));
 });
@@ -564,4 +616,426 @@ test("storage rules restrict profile photos to jpeg/png/webp (static check)", as
   const rules = await readFile(new URL("../storage.rules", import.meta.url), "utf8");
   assert.match(rules, /contentType\.matches\('image\/\(jpeg\|png\|webp\)'\)/);
   assert.doesNotMatch(rules, /image\/\.\*/);
+});
+
+// ---- v0.5.0 Batch A: group management + presence ----
+
+async function seedGroup(overrides = {}) {
+  await seedBase();
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await Promise.all([
+      setDoc(doc(db, "users/member"), { uid: "member" }),
+      setDoc(doc(db, "users/newcomer"), { uid: "newcomer" }),
+      setDoc(doc(db, "chats/group-1"), {
+        type: "group",
+        title: "Family",
+        memberIds: ["caller", "callee", "member"],
+        createdBy: "caller",
+        createdAt: Timestamp.now(),
+        lastMessage: "",
+        lastMessageAt: Timestamp.now(),
+        lastMessageSenderId: "",
+        ...overrides
+      })
+    ]);
+  });
+}
+
+test("any group member can rename, within title limits, nothing else changes", async () => {
+  await seedGroup();
+  const ref = (db) => doc(db, "chats/group-1");
+  await assertSucceeds(updateDoc(ref(dbFor("member")), { title: "Renamed" }));
+  await assertFails(updateDoc(ref(dbFor("outsider")), { title: "Hijack" }));
+  await assertFails(updateDoc(ref(dbFor("member")), { title: "" }));
+  await assertFails(updateDoc(ref(dbFor("member")), { title: "x".repeat(61) }));
+  // Rename cannot smuggle a membership or creator change.
+  await assertFails(updateDoc(ref(dbFor("member")), {
+    title: "Sneaky", memberIds: ["caller", "callee", "member", "outsider"]
+  }));
+  await assertFails(updateDoc(ref(dbFor("member")), {
+    title: "Sneaky", createdBy: "member"
+  }));
+});
+
+test("group rename/add/remove/leave do not apply to direct chats", async () => {
+  await seedGroup();
+  await assertFails(updateDoc(doc(dbFor("caller"), "chats/direct-1"), { title: "Nope" }));
+  await assertFails(updateDoc(doc(dbFor("caller"), "chats/direct-1"), {
+    memberIds: ["caller", "callee", "member"]
+  }));
+  await assertFails(updateDoc(doc(dbFor("callee"), "chats/direct-1"), {
+    memberIds: ["caller"]
+  }));
+});
+
+test("any group member can add one existing account, nobody else changes", async () => {
+  await seedGroup();
+  const ref = (db) => doc(db, "chats/group-1");
+  await assertSucceeds(updateDoc(ref(dbFor("member")), {
+    memberIds: ["caller", "callee", "member", "newcomer"]
+  }));
+  await seedGroup();
+  // Added uid must exist as a family account.
+  await assertFails(updateDoc(ref(dbFor("member")), {
+    memberIds: ["caller", "callee", "member", "ghost"]
+  }));
+  // Two at once, a swap, duplicates, and outsider actors are rejected.
+  await assertFails(updateDoc(ref(dbFor("member")), {
+    memberIds: ["caller", "callee", "member", "newcomer", "outsider"]
+  }));
+  await assertFails(updateDoc(ref(dbFor("member")), {
+    memberIds: ["caller", "callee", "newcomer"]
+  }));
+  await assertFails(updateDoc(ref(dbFor("member")), {
+    memberIds: ["caller", "callee", "member", "member"]
+  }));
+  await assertFails(updateDoc(ref(dbFor("outsider")), {
+    memberIds: ["caller", "callee", "member", "outsider"]
+  }));
+  // Add cannot ride along with a rename or creator change.
+  await assertFails(updateDoc(ref(dbFor("member")), {
+    memberIds: ["caller", "callee", "member", "newcomer"], title: "Sneaky"
+  }));
+});
+
+test("group add respects the 10-member cap", async () => {
+  const ten = ["caller", "callee", "member", "newcomer", "outsider",
+    "u5", "u6", "u7", "u8", "u9"];
+  await seedGroup({ memberIds: ten });
+  await assertFails(updateDoc(doc(dbFor("caller"), "chats/group-1"), {
+    memberIds: [...ten, "u10"]
+  }));
+});
+
+test("only the creator can remove another member", async () => {
+  await seedGroup();
+  const ref = (db) => doc(db, "chats/group-1");
+  await assertFails(updateDoc(ref(dbFor("member")), {
+    memberIds: ["caller", "callee"]
+  }));
+  await assertFails(updateDoc(ref(dbFor("callee")), {
+    memberIds: ["caller", "member"]
+  }));
+  await assertSucceeds(updateDoc(ref(dbFor("caller")), {
+    memberIds: ["caller", "callee"]
+  }));
+  // Creator cannot remove themself through the remove branch (use leave),
+  // cannot remove two at once, and cannot empty the group.
+  await seedGroup();
+  await assertFails(updateDoc(ref(dbFor("caller")), {
+    memberIds: ["callee", "member"]
+  }));
+  await assertFails(updateDoc(ref(dbFor("caller")), { memberIds: ["caller"] }));
+  await seedGroup({ memberIds: ["caller", "callee"] });
+  await assertSucceeds(updateDoc(ref(dbFor("caller")), { memberIds: ["caller"] }));
+});
+
+test("a member can leave; creator leave transfers createdBy atomically", async () => {
+  await seedGroup();
+  const ref = (db) => doc(db, "chats/group-1");
+  // Non-creator leave: createdBy untouched.
+  await assertSucceeds(updateDoc(ref(dbFor("member")), {
+    memberIds: ["caller", "callee"]
+  }));
+  // Nobody can remove someone else by calling it a leave.
+  await seedGroup();
+  await assertFails(updateDoc(ref(dbFor("member")), {
+    memberIds: ["caller", "member"]
+  }));
+  // Creator leave without transfer, or transferring to a non-member /
+  // to themself, is rejected; transferring to a remaining member works.
+  await assertFails(updateDoc(ref(dbFor("caller")), {
+    memberIds: ["callee", "member"]
+  }));
+  await assertFails(updateDoc(ref(dbFor("caller")), {
+    memberIds: ["callee", "member"], createdBy: "outsider"
+  }));
+  await assertFails(updateDoc(ref(dbFor("caller")), {
+    memberIds: ["callee", "member"], createdBy: "caller"
+  }));
+  await assertSucceeds(updateDoc(ref(dbFor("caller")), {
+    memberIds: ["callee", "member"], createdBy: "callee"
+  }));
+  // The last remaining member cannot leave an empty group behind.
+  await seedGroup({ memberIds: ["caller"] });
+  await assertFails(updateDoc(ref(dbFor("caller")), {
+    memberIds: [], createdBy: "callee"
+  }));
+});
+
+test("group management keeps createdAt and type immutable", async () => {
+  await seedGroup();
+  const ref = (db) => doc(db, "chats/group-1");
+  await assertFails(updateDoc(ref(dbFor("member")), {
+    title: "New", createdAt: serverTimestamp()
+  }));
+  await assertFails(updateDoc(ref(dbFor("member")), {
+    title: "New", type: "direct"
+  }));
+  await assertFails(updateDoc(ref(dbFor("caller")), {
+    memberIds: ["caller", "callee"], lastMessage: "spoofed"
+  }));
+});
+
+test("presence is family-readable, own-write exact-key server-time, own-delete", async () => {
+  await seedBase();
+  const callerDb = dbFor("caller");
+  await assertSucceeds(setDoc(doc(callerDb, "presence/caller"), {
+    lastSeenAt: serverTimestamp()
+  }));
+  await assertSucceeds(updateDoc(doc(callerDb, "presence/caller"), {
+    lastSeenAt: serverTimestamp()
+  }));
+  await assertSucceeds(getDoc(doc(dbFor("callee"), "presence/caller")));
+  // Cannot write or delete someone else's presence.
+  await assertFails(setDoc(doc(dbFor("callee"), "presence/caller"), {
+    lastSeenAt: serverTimestamp()
+  }));
+  // Exact keys only, and the timestamp must be the server time.
+  await assertFails(setDoc(doc(callerDb, "presence/caller"), {
+    lastSeenAt: serverTimestamp(), online: true
+  }));
+  await assertFails(setDoc(doc(callerDb, "presence/caller"), {}));
+  await assertFails(setDoc(doc(callerDb, "presence/caller"), {
+    lastSeenAt: Timestamp.fromMillis(Date.now() - 60_000)
+  }));
+  // A signed-in account without a family profile cannot publish presence.
+  await assertFails(setDoc(doc(dbFor("stranger"), "presence/stranger"), {
+    lastSeenAt: serverTimestamp()
+  }));
+  await assertFails(getDoc(doc(dbFor("stranger"), "presence/caller")));
+  // Owner can delete (hide last-seen); another member cannot.
+  await assertFails(deleteDoc(doc(dbFor("callee"), "presence/caller")));
+  await assertSucceeds(deleteDoc(doc(callerDb, "presence/caller")));
+});
+
+// ---- v0.5.0 Batch B: photo messages + lastMessageId preview ----
+
+const imageUrlFor = (chatId, uid, messageId) =>
+  "https://firebasestorage.googleapis.com/v0/b/chat-a447e.firebasestorage.app/o/"
+  + `chats%2F${chatId}%2F${uid}%2F${messageId}.jpg?alt=media&token=test`;
+
+function imagePayload(overrides = {}) {
+  return {
+    senderId: "caller",
+    text: "📷 ဓာတ်ပုံ",
+    type: "image",
+    createdAt: serverTimestamp(),
+    deliveredTo: ["caller"],
+    seenBy: ["caller"],
+    imageUrl: imageUrlFor("direct-1", "caller", "img1"),
+    imagePath: "chats/direct-1/caller/img1.jpg",
+    imageWidth: 1280,
+    imageHeight: 960,
+    ...overrides
+  };
+}
+
+test("photo message create requires exact own-segment path and bucket URL", async () => {
+  await seedBase();
+  const db = dbFor("caller");
+  const ref = (id) => doc(db, `chats/direct-1/messages/${id}`);
+  await assertSucceeds(setDoc(ref("img1"), imagePayload()));
+  // Caption instead of placeholder is fine.
+  await assertSucceeds(setDoc(ref("img2"), imagePayload({
+    text: "မွေးနေ့",
+    imageUrl: imageUrlFor("direct-1", "caller", "img2"),
+    imagePath: "chats/direct-1/caller/img2.jpg"
+  })));
+  // External / hotlinked image.
+  await assertFails(setDoc(ref("img3"), imagePayload({
+    imageUrl: "https://evil.example.com/tracker.jpg",
+    imagePath: "chats/direct-1/caller/img3.jpg"
+  })));
+  // Another member's storage segment.
+  await assertFails(setDoc(ref("img4"), imagePayload({
+    imageUrl: imageUrlFor("direct-1", "callee", "img4"),
+    imagePath: "chats/direct-1/callee/img4.jpg"
+  })));
+  // URL/path pointing at a different message id than the document.
+  await assertFails(setDoc(ref("img5"), imagePayload({
+    imageUrl: imageUrlFor("direct-1", "caller", "other"),
+    imagePath: "chats/direct-1/caller/other.jpg"
+  })));
+  // Missing dimensions / absurd dimensions / non-integer dimensions.
+  const missing = imagePayload({
+    imageUrl: imageUrlFor("direct-1", "caller", "img6"),
+    imagePath: "chats/direct-1/caller/img6.jpg"
+  });
+  delete missing.imageWidth;
+  await assertFails(setDoc(ref("img6"), missing));
+  await assertFails(setDoc(ref("img7"), imagePayload({
+    imageUrl: imageUrlFor("direct-1", "caller", "img7"),
+    imagePath: "chats/direct-1/caller/img7.jpg",
+    imageWidth: 99999
+  })));
+  // Text messages may not smuggle image fields.
+  await assertFails(setDoc(ref("text-img"), {
+    senderId: "caller", text: "hi", type: "text",
+    createdAt: serverTimestamp(), deliveredTo: ["caller"], seenBy: ["caller"],
+    imageUrl: imageUrlFor("direct-1", "caller", "text-img"),
+    imagePath: "chats/direct-1/caller/text-img.jpg",
+    imageWidth: 10, imageHeight: 10
+  }));
+  // Non-members cannot post photos either.
+  await assertFails(setDoc(
+    doc(dbFor("outsider"), "chats/direct-1/messages/img-out"),
+    imagePayload({
+      senderId: "outsider",
+      deliveredTo: ["outsider"], seenBy: ["outsider"],
+      imageUrl: imageUrlFor("direct-1", "outsider", "img-out"),
+      imagePath: "chats/direct-1/outsider/img-out.jpg"
+    })));
+});
+
+test("chat create accepts empty lastMessageId, rejects a spoofed one, old shape still works", async () => {
+  await seedBase();
+  const db = dbFor("caller");
+  await assertSucceeds(setDoc(doc(db, "chats/with-id"),
+    chatPayload({ lastMessageId: "" })));
+  await assertFails(setDoc(doc(db, "chats/spoof-id"),
+    chatPayload({ lastMessageId: "some-message" })));
+  await assertSucceeds(setDoc(doc(db, "chats/old-shape"), chatPayload()));
+});
+
+async function seedPreviewChat(overrides = {}) {
+  await seedBase();
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, "chats/direct-1"), {
+      type: "direct",
+      memberIds: ["caller", "callee"],
+      createdBy: "caller",
+      createdAt: Timestamp.now(),
+      lastMessage: "old text",
+      lastMessageAt: Timestamp.fromMillis(Date.now() - 60_000),
+      lastMessageSenderId: "caller",
+      lastMessageId: "message-1",
+      ...overrides
+    });
+    await setDoc(doc(db, "chats/direct-1/messages/message-1"), {
+      senderId: "caller", text: "old text", type: "text",
+      createdAt: Timestamp.now(),
+      deliveredTo: ["caller"], seenBy: ["caller"]
+    });
+  });
+}
+
+test("send batch sets lastMessageId only for the sender's matching message", async () => {
+  await seedPreviewChat();
+  const db = dbFor("caller");
+  const sendBatch = (messageId, preview, previewId) => {
+    const batch = writeBatch(db);
+    batch.set(doc(db, `chats/direct-1/messages/${messageId}`), {
+      senderId: "caller", text: "hello", type: "text",
+      createdAt: serverTimestamp(),
+      deliveredTo: ["caller"], seenBy: ["caller"]
+    });
+    batch.update(doc(db, "chats/direct-1"), {
+      lastMessage: preview,
+      lastMessageAt: serverTimestamp(),
+      lastMessageSenderId: "caller",
+      lastMessageId: previewId
+    });
+    return batch.commit();
+  };
+  await assertSucceeds(sendBatch("msg-ok", "hello", "msg-ok"));
+  // Preview text does not match the message it points at.
+  await assertFails(sendBatch("msg-bad-text", "spoofed", "msg-bad-text"));
+  // Preview points at a message that does not exist.
+  await assertFails(sendBatch("msg-bad-id", "hello", "no-such-message"));
+  // Old client: preview update without touching lastMessageId.
+  await assertSucceeds(updateDoc(doc(db, "chats/direct-1"), {
+    lastMessage: "from old client",
+    lastMessageAt: serverTimestamp(),
+    lastMessageSenderId: "caller"
+  }));
+  // Call preview clears the id.
+  await assertSucceeds(updateDoc(doc(db, "chats/direct-1"), {
+    lastMessage: "📞 အသံ ခေါ်ဆိုမှု",
+    lastMessageAt: serverTimestamp(),
+    lastMessageSenderId: "caller",
+    lastMessageId: ""
+  }));
+});
+
+test("edit/delete correct the preview only when lastMessageId matches", async () => {
+  await seedPreviewChat();
+  const db = dbFor("caller");
+  const chatRef = doc(db, "chats/direct-1");
+  const before = (await getDoc(chatRef)).data();
+  // Edit transaction: message + preview, lastMessageAt untouched.
+  await assertSucceeds(runTransaction(db, async (tx) => {
+    const chat = await tx.get(chatRef);
+    assert.equal(chat.data().lastMessageId, "message-1");
+    tx.update(doc(db, "chats/direct-1/messages/message-1"), {
+      text: "edited text", editedAt: serverTimestamp()
+    });
+    tx.update(chatRef, { lastMessage: "edited text" });
+  }));
+  const afterEdit = (await getDoc(chatRef)).data();
+  assert.equal(afterEdit.lastMessage, "edited text");
+  assert.equal(afterEdit.lastMessageAt.toMillis(), before.lastMessageAt.toMillis());
+  // Standalone preview rewrite to arbitrary text is denied.
+  await assertFails(updateDoc(chatRef, { lastMessage: "spoofed preview" }));
+  // The other member cannot correct someone else's preview.
+  await assertFails(updateDoc(doc(dbFor("callee"), "chats/direct-1"),
+    { lastMessage: "edited text" }));
+  // Delete transaction: placeholder in both places.
+  await assertSucceeds(runTransaction(db, async (tx) => {
+    await tx.get(chatRef);
+    tx.update(doc(db, "chats/direct-1/messages/message-1"), {
+      text: "ဖျက်ထားသော message",
+      deletedAt: serverTimestamp(),
+      deletedBy: "caller"
+    });
+    tx.update(chatRef, { lastMessage: "ဖျက်ထားသော message" });
+  }));
+  assert.equal((await getDoc(chatRef)).data().lastMessage, "ဖျက်ထားသော message");
+});
+
+test("photo caption edit corrects the prefixed preview; legacy chat without lastMessageId edits fine", async () => {
+  await seedPreviewChat({
+    lastMessage: "📷 old caption",
+    lastMessageId: "img1"
+  });
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "chats/direct-1/messages/img1"), {
+      senderId: "caller", text: "old caption", type: "image",
+      createdAt: Timestamp.now(),
+      deliveredTo: ["caller"], seenBy: ["caller"],
+      imageUrl: imageUrlFor("direct-1", "caller", "img1"),
+      imagePath: "chats/direct-1/caller/img1.jpg",
+      imageWidth: 1280, imageHeight: 960
+    });
+  });
+  const db = dbFor("caller");
+  await assertSucceeds(runTransaction(db, async (tx) => {
+    await tx.get(doc(db, "chats/direct-1"));
+    tx.update(doc(db, "chats/direct-1/messages/img1"), {
+      text: "new caption", editedAt: serverTimestamp()
+    });
+    tx.update(doc(db, "chats/direct-1"), { lastMessage: "📷 new caption" });
+  }));
+  // Legacy chat doc (seedBase shape, no preview fields): plain edit works.
+  await seedBase();
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "chats/direct-1/messages/legacy-1"), {
+      senderId: "caller", text: "legacy", type: "text",
+      createdAt: Timestamp.now(),
+      deliveredTo: ["caller"], seenBy: ["caller"]
+    });
+  });
+  await assertSucceeds(updateDoc(
+    doc(dbFor("caller"), "chats/direct-1/messages/legacy-1"),
+    { text: "legacy edited", editedAt: serverTimestamp() }));
+});
+
+test("storage rules guard chat photos by membership, own segment, 2MB cap (static check)", async () => {
+  const rules = await readFile(new URL("../storage.rules", import.meta.url), "utf8");
+  assert.match(rules, /match \/chats\/\{chatId\}\/\{uid\}\/\{fileName\}/);
+  assert.match(rules, /request\.auth\.uid in firestore\.get\(/);
+  assert.match(rules, /request\.resource\.size < 2 \* 1024 \* 1024/);
+  assert.match(rules, /fileName\.matches\('\^\[A-Za-z0-9_-\]\{1,128\}\[\.\]jpg\$'\)/);
 });

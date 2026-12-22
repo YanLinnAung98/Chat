@@ -11,9 +11,10 @@ service cloud.firestore {
     }
     // memberIds must be unique, non-empty strings. Rules have no loops, so
     // each position (max 10 members) is checked explicitly.
-    function validMemberIds(ids) {
+    function validMemberIds(ids) { return validMemberIdsSized(ids, 2); }
+    function validMemberIdsSized(ids, minSize) {
       return ids is list
-        && ids.size() >= 2
+        && ids.size() >= minSize
         && ids.size() <= 10
         && ids.toSet().size() == ids.size()
         && (ids.size() <= 0 || (ids[0] is string && ids[0].size() >= 1 && ids[0].size() <= 128))
@@ -40,6 +41,17 @@ service cloud.firestore {
         && (url == ''
           || url.matches('^https://firebasestorage[.]googleapis[.]com/v0/b/chat-a447e[.]firebasestorage[.]app/o/users%2F' + uid + '%2Fprofile[.]jpg([?].*)?$')
           || url.matches('^https://firebasestorage[.]googleapis[.]com/v0/b/chat-a447e[.]appspot[.]com/o/users%2F' + uid + '%2Fprofile[.]jpg([?].*)?$'));
+    }
+
+    // Photo messages (v0.5.0 batch B): the stored download URL must point
+    // at exactly chats/{chatId}/{senderUid}/{messageId}.jpg in this
+    // project's bucket (same two hostnames as validPhotoUrl), so a
+    // message cannot hotlink an external or another member's image.
+    function validChatImageUrl(chatId, uid, messageId, url) {
+      return url is string
+        && url.size() <= 2048
+        && (url.matches('^https://firebasestorage[.]googleapis[.]com/v0/b/chat-a447e[.]firebasestorage[.]app/o/chats%2F' + chatId + '%2F' + uid + '%2F' + messageId + '[.]jpg([?].*)?$')
+          || url.matches('^https://firebasestorage[.]googleapis[.]com/v0/b/chat-a447e[.]appspot[.]com/o/chats%2F' + chatId + '%2F' + uid + '%2F' + messageId + '[.]jpg([?].*)?$'));
     }
 
     match /admins/{uid} {
@@ -142,6 +154,20 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // v0.5.0 presence: one doc per user, heartbeat-written while the app
+    // is in the foreground. Family members may read; only the owner may
+    // write (exact single key, server time) or delete (hide last-seen /
+    // sign-out). No other fields are ever stored here.
+    match /presence/{uid} {
+      allow get, list: if familyMember();
+      allow create, update: if familyMember()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['lastSeenAt'])
+        && request.resource.data.keys().hasAll(['lastSeenAt'])
+        && request.resource.data.lastSeenAt == request.time;
+      allow delete: if signedIn() && request.auth.uid == uid;
+    }
+
     match /chats/{chatId} {
       function chatMember() {
         return familyMember() && request.auth.uid in resource.data.memberIds;
@@ -151,7 +177,7 @@ service cloud.firestore {
       allow create: if familyMember()
         && chatId.matches('^[A-Za-z0-9_-]{1,128}$')
         && request.resource.data.keys().hasOnly([
-          'memberIds','createdBy','createdAt','type','lastMessage','lastMessageAt','lastMessageSenderId','title'
+          'memberIds','createdBy','createdAt','type','lastMessage','lastMessageAt','lastMessageSenderId','title','lastMessageId'
         ])
         && request.resource.data.keys().hasAll([
           'memberIds','createdBy','createdAt','type','lastMessage','lastMessageAt','lastMessageSenderId'
@@ -165,6 +191,9 @@ service cloud.firestore {
         && request.resource.data.lastMessage == ''
         && request.resource.data.lastMessageAt == request.time
         && request.resource.data.lastMessageSenderId == ''
+        // Optional for old clients; when present it must start empty
+        // (no message exists yet to point at).
+        && request.resource.data.get('lastMessageId', '') == ''
         && (!request.resource.data.keys().hasAny(['title'])
           || (request.resource.data.title is string
             && request.resource.data.title.size() <= 60))
@@ -172,16 +201,131 @@ service cloud.firestore {
           || (request.resource.data.title is string
             && request.resource.data.title.size() >= 1
             && request.resource.data.title.size() <= 60));
+      // Send / call-preview branch. lastMessageId (v0.5.0 batch B) names
+      // the message the preview came from so a later edit/delete can
+      // prove it is correcting the current preview. It is optional and
+      // may stay unchanged (old clients) or be cleared to '' (call-log
+      // previews, which have no message); when it is set to a new id,
+      // that message must exist after the batch, be the sender's, and
+      // its text must be the preview (photo captions preview with a
+      // '📷 ' prefix; a caption-less photo previews as its placeholder
+      // text exactly).
       allow update: if chatMember()
         && request.resource.data.memberIds == resource.data.memberIds
         && request.resource.data.createdBy == resource.data.createdBy
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['lastMessage','lastMessageAt','lastMessageSenderId'])
+          .hasOnly(['lastMessage','lastMessageAt','lastMessageSenderId','lastMessageId'])
         && request.resource.data.lastMessage is string
         && request.resource.data.lastMessage.size() <= 4000
         && request.resource.data.lastMessageSenderId == request.auth.uid
-        && request.resource.data.lastMessageAt == request.time;
+        && request.resource.data.lastMessageAt == request.time
+        && request.resource.data.get('lastMessageId', '') is string
+        && request.resource.data.get('lastMessageId', '').size() <= 128
+        && (request.resource.data.get('lastMessageId', '') == ''
+          || request.resource.data.get('lastMessageId', '')
+            == resource.data.get('lastMessageId', '')
+          || (existsAfter(/databases/$(database)/documents/chats/$(chatId)/messages/$(request.resource.data.lastMessageId))
+            && getAfter(/databases/$(database)/documents/chats/$(chatId)/messages/$(request.resource.data.lastMessageId)).data.senderId == request.auth.uid
+            && (request.resource.data.lastMessage
+                == getAfter(/databases/$(database)/documents/chats/$(chatId)/messages/$(request.resource.data.lastMessageId)).data.text
+              || (getAfter(/databases/$(database)/documents/chats/$(chatId)/messages/$(request.resource.data.lastMessageId)).data.get('type', 'text') == 'image'
+                && request.resource.data.lastMessage
+                  == '📷 ' + getAfter(/databases/$(database)/documents/chats/$(chatId)/messages/$(request.resource.data.lastMessageId)).data.text))));
+      // Preview-correction branch (edit/delete of the message the
+      // preview points at): only lastMessage may change — the chat
+      // must not jump to the top of the list or look unread again —
+      // and the new preview must equal that message's text after the
+      // transaction (with the same photo-caption prefix rule).
+      allow update: if chatMember()
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['lastMessage'])
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasAll(['lastMessage'])
+        && resource.data.get('lastMessageId', '') is string
+        && resource.data.get('lastMessageId', '').size() >= 1
+        && resource.data.get('lastMessageSenderId', '') == request.auth.uid
+        && request.resource.data.lastMessage is string
+        && request.resource.data.lastMessage.size() <= 4000
+        && existsAfter(/databases/$(database)/documents/chats/$(chatId)/messages/$(resource.data.lastMessageId))
+        && getAfter(/databases/$(database)/documents/chats/$(chatId)/messages/$(resource.data.lastMessageId)).data.senderId == request.auth.uid
+        && (request.resource.data.lastMessage
+            == getAfter(/databases/$(database)/documents/chats/$(chatId)/messages/$(resource.data.lastMessageId)).data.text
+          || (getAfter(/databases/$(database)/documents/chats/$(chatId)/messages/$(resource.data.lastMessageId)).data.get('type', 'text') == 'image'
+            && !getAfter(/databases/$(database)/documents/chats/$(chatId)/messages/$(resource.data.lastMessageId)).data.keys().hasAny(['deletedAt'])
+            && request.resource.data.lastMessage
+              == '📷 ' + getAfter(/databases/$(database)/documents/chats/$(chatId)/messages/$(resource.data.lastMessageId)).data.text));
+      // v0.5.0 group management. Each branch below permits exactly one
+      // concern per write: the chat must stay a group, createdAt is
+      // immutable, and every field outside the branch's concern must be
+      // unchanged (affectedKeys hasOnly enforces that, including the
+      // lastMessage preview fields). Legacy group docs may lack
+      // title/createdBy, so those compare via get() with a default.
+      // Rename: any member.
+      allow update: if chatMember()
+        && resource.data.get('type', '') == 'group'
+        && request.resource.data.get('type', '') == 'group'
+        && request.resource.data.get('createdAt', null) == resource.data.get('createdAt', null)
+        && request.resource.data.memberIds == resource.data.memberIds
+        && request.resource.data.get('createdBy', '') == resource.data.get('createdBy', '')
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasAll(['title'])
+        && request.resource.data.title is string
+        && request.resource.data.title.size() >= 1
+        && request.resource.data.title.size() <= 60;
+      // Add one member: any member. Exactly one uid is added, nobody is
+      // removed, the group stays within 2-10 unique members, and the
+      // added uid must be an existing family account.
+      allow update: if chatMember()
+        && resource.data.get('type', '') == 'group'
+        && request.resource.data.get('type', '') == 'group'
+        && request.resource.data.get('createdAt', null) == resource.data.get('createdAt', null)
+        && request.resource.data.get('createdBy', '') == resource.data.get('createdBy', '')
+        && request.resource.data.get('title', '') == resource.data.get('title', '')
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasAll(['memberIds'])
+        && validMemberIds(request.resource.data.memberIds)
+        && request.resource.data.memberIds.removeAll(resource.data.memberIds).size() == 1
+        && resource.data.memberIds.removeAll(request.resource.data.memberIds).size() == 0
+        && exists(/databases/$(database)/documents/users/$(request.resource.data.memberIds.removeAll(resource.data.memberIds)[0]));
+      // Remove one member: creator only, never the creator themself
+      // (leaving is the branch below), nobody added, at least one
+      // member remains.
+      allow update: if chatMember()
+        && resource.data.get('type', '') == 'group'
+        && request.resource.data.get('type', '') == 'group'
+        && request.resource.data.get('createdAt', null) == resource.data.get('createdAt', null)
+        && resource.data.get('createdBy', '') == request.auth.uid
+        && request.resource.data.get('createdBy', '') == resource.data.get('createdBy', '')
+        && request.resource.data.get('title', '') == resource.data.get('title', '')
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasAll(['memberIds'])
+        && validMemberIdsSized(request.resource.data.memberIds, 1)
+        && request.resource.data.memberIds.removeAll(resource.data.memberIds).size() == 0
+        && resource.data.memberIds.removeAll(request.resource.data.memberIds).size() == 1
+        && resource.data.memberIds.removeAll(request.resource.data.memberIds)[0] != request.auth.uid;
+      // Leave: a member removes exactly themself, nobody is added, at
+      // least one member remains. If the creator leaves, createdBy must
+      // transfer to a remaining member in the same write; otherwise
+      // createdBy is unchanged.
+      allow update: if chatMember()
+        && resource.data.get('type', '') == 'group'
+        && request.resource.data.get('type', '') == 'group'
+        && request.resource.data.get('createdAt', null) == resource.data.get('createdAt', null)
+        && request.resource.data.get('title', '') == resource.data.get('title', '')
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds','createdBy'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasAll(['memberIds'])
+        && validMemberIdsSized(request.resource.data.memberIds, 1)
+        && request.resource.data.memberIds.removeAll(resource.data.memberIds).size() == 0
+        && resource.data.memberIds.removeAll(request.resource.data.memberIds).size() == 1
+        && resource.data.memberIds.removeAll(request.resource.data.memberIds)[0] == request.auth.uid
+        && (
+          (resource.data.get('createdBy', '') != request.auth.uid
+            && request.resource.data.get('createdBy', '') == resource.data.get('createdBy', ''))
+          || (resource.data.get('createdBy', '') == request.auth.uid
+            && request.resource.data.get('createdBy', '') in request.resource.data.memberIds
+            && request.resource.data.get('createdBy', '') != request.auth.uid)
+        );
       allow delete: if false;
 
       match /messages/{messageId} {
@@ -193,14 +337,35 @@ service cloud.firestore {
         allow get, list: if parentChatMember();
         allow create: if parentChatMember()
           && request.resource.data.keys().hasOnly([
-            'senderId','text','type','createdAt','replyToMessageId','replyToText','deliveredTo','seenBy'
+            'senderId','text','type','createdAt','replyToMessageId','replyToText','deliveredTo','seenBy',
+            'imageUrl','imagePath','imageWidth','imageHeight'
           ])
           && request.resource.data.senderId == request.auth.uid
           && request.resource.data.text is string
           && request.resource.data.text.size() >= 1
           && request.resource.data.text.size() <= 4000
-          && request.resource.data.type == 'text'
+          && request.resource.data.type in ['text','image']
           && request.resource.data.createdAt == request.time
+          // Text messages carry no image fields. Photo messages carry
+          // exactly the object at chats/{chatId}/{sender}/{messageId}.jpg
+          // (text holds the caption, or '📷 ဓာတ်ပုံ' when there is none,
+          // so old clients render that text and nothing breaks).
+          && (request.resource.data.type != 'text'
+            || !request.resource.data.keys().hasAny(
+              ['imageUrl','imagePath','imageWidth','imageHeight']))
+          && (request.resource.data.type != 'image'
+            || (request.resource.data.keys().hasAll(
+                  ['imageUrl','imagePath','imageWidth','imageHeight'])
+              && request.resource.data.imagePath
+                == 'chats/' + chatId + '/' + request.auth.uid + '/' + messageId + '.jpg'
+              && validChatImageUrl(chatId, request.auth.uid, messageId,
+                  request.resource.data.imageUrl)
+              && request.resource.data.imageWidth is int
+              && request.resource.data.imageWidth >= 1
+              && request.resource.data.imageWidth <= 8192
+              && request.resource.data.imageHeight is int
+              && request.resource.data.imageHeight >= 1
+              && request.resource.data.imageHeight <= 8192))
           && (!request.resource.data.keys().hasAny(['replyToMessageId'])
             || (request.resource.data.replyToMessageId is string
               && request.resource.data.replyToMessageId.size() >= 1
@@ -312,31 +477,39 @@ service cloud.firestore {
         && validCallChat();
       allow get, list: if familyMember()
         && (request.auth.uid == resource.data.callerId || request.auth.uid == resource.data.calleeId);
+      // answeredAt/endedAt are optional call-log timestamps written by
+      // newer clients; older clients omit them and still pass.
       allow update: if participant()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt','endedBy'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt','endedBy','answeredAt','endedAt'])
         && request.resource.data.updatedAt == request.time
         && (
           (
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt'])
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt','answeredAt'])
             && resource.data.status == 'ringing'
             && request.resource.data.status == 'active'
             && request.auth.uid == resource.data.calleeId
+            && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['answeredAt'])
+              || request.resource.data.answeredAt == request.time)
             && request.time <= resource.data.createdAt + duration.value(120, 's')
           )
           ||
           (
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt','endedBy'])
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt','endedBy','endedAt'])
             && resource.data.status == 'ringing'
             && request.resource.data.status == 'rejected'
             && request.auth.uid == resource.data.calleeId
             && request.resource.data.endedBy == request.auth.uid
+            && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['endedAt'])
+              || request.resource.data.endedAt == request.time)
           )
           ||
           (
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt','endedBy'])
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt','endedBy','endedAt'])
             && resource.data.status in ['ringing','active']
             && request.resource.data.status == 'ended'
             && request.resource.data.endedBy == request.auth.uid
+            && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['endedAt'])
+              || request.resource.data.endedAt == request.time)
           )
         );
       allow delete: if false;

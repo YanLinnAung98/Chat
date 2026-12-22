@@ -9,18 +9,27 @@ One Cloudflare Worker provides three authenticated actions for Family Chat
 
 Firebase Cloud Functions are not used. Firestore Rules still need to be published separately.
 
+Current release: app **v0.5.0**. Publish order for every release:
+**Firestore rules + indexes + Storage rules → this Worker → app/web**
+(wait for all indexes to show **Enabled** first). Full checklist,
+including TTL policies and post-publish verification: `../FAMILY_SETUP.md`.
+
 ## Security model
 
 - Verifies Firebase sign-in through Firebase Authentication `accounts:lookup`; UID is derived from the verified token, never from client-supplied UID.
 - Reads call/chat/profile/FCM token data from Firestore using a service-account OAuth token.
 - Checks exact direct-chat membership and call participants before either notification or LiveKit token issuance.
-- FCM path accepts only fresh ringing calls, validates Android FCM tokens, caps sends at 10 devices, and uses atomic Firestore replay/rate-limit claims.
+- FCM path accepts only fresh ringing calls, validates Android FCM tokens, caps sends at **5 devices per recipient** (the per-account device cap; a sixth sign-in prunes the oldest registration), and uses atomic Firestore replay/rate-limit claims.
 - LiveKit path permits only the caller while ringing; the callee must accept first. Both participants must be members of the same two-person direct chat.
 - LiveKit JWT is scoped to a deterministic room `fc_<callId>`, verified Firebase UID, audio/video publish sources, subscribe permission, and no data publishing. JWT lifetime is 15 minutes, deliberately not shortened: the Android call screen fetches the token once and has no refresh path, so a shorter expiry would break reconnects/long calls. Shorten only together with client token refresh.
 - LiveKit API key and secret stay in Cloudflare encrypted Secrets. They are never sent to Android.
 - Browser CORS is enabled for exactly one origin, `https://yanlinnaung98.github.io` (the GitHub Pages web companion), with `Authorization, Content-Type` allowed headers; other origins get no CORS headers. Android native clients send no Origin and are unaffected.
 - Message push skips recipients who muted the chat (`users/{uid}/mutedChats/{chatId}`); incoming-call push is never suppressed by chat mute.
 - Message notifications are rate-limited per sender to 30/minute (claim-doc counter); excess requests return 429 and release the per-message claim for retry.
+- Incoming-call push is rate-limited per **caller+callee pair** to one ring per 10 seconds (`users/{callerId}/serverRateLimits/incomingCall_{calleeId}`); calling a different person immediately is unaffected. Duplicate/replayed requests return 429.
+- If the Firebase identity lookup (`accounts:lookup`) fails upstream (5xx, 429, timeout, unreachable), the Worker returns **503 with `stage: "verify_firebase_identity"`**, not 401 — clients retry instead of treating the user as signed out. A genuinely invalid token still returns 401.
+- Message fan-out processes at most **10 recipients concurrently** under one 20s deadline that is threaded into the mute/token lookups and FCM sends; recipients past the deadline are reported `skipped`.
+- Transient FCM errors (`UNAVAILABLE`, `QUOTA_EXCEEDED`/`RESOURCE_EXHAUSTED`, or a bare 503/429) get exactly **one retry** after a short jittered pause, deadline permitting. Android clients likewise retry a Worker 502/503 or network failure once, and never retry 429.
 - Stale FCM token documents are deleted only on `UNREGISTERED`; generic `INVALID_ARGUMENT` never deletes a token.
 - 5xx responses carry a `stage` naming the failed phase (`firestore_read`, `firestore_claim`, `fcm_send`, `livekit_jwt_signing`, ...).
 
@@ -76,8 +85,11 @@ Content-Type: application/json
 The Worker verifies the sender's chat membership and derives recipients,
 sender name and FCM tokens from Firestore; message text is not trusted from
 the client. This action must be deployed before new-message push works.
-The web companion calls the same action after sending (set `WORKER_URL` in
-`web/index.html` to this Worker's HTTPS URL before deploying web).
+The web companion calls the same action after sending. Its `WORKER_URL`
+is **hardcoded** in `web/index.html`; if this Worker's URL changes, edit
+that constant and redeploy the web companion. Note the web companion
+receives **no push with its tab closed** — browser notifications require
+the open tab; closed-tab alerts are Android-only.
 
 ## LiveKit token endpoint
 
@@ -102,6 +114,14 @@ Successful response:
 ```
 
 The Worker verifies the Firebase identity and Firestore call/chat membership, then signs the participant token. While the call is ringing only the caller can get a token; the callee gets one after accepting the call. Audio calls may publish microphone only; video calls may publish microphone and camera. Both may subscribe, and data publishing is disabled.
+
+## Firestore TTL policies (required once)
+
+Claim/rate-limit documents (`serverNotifications`, `serverRateLimits`
+collection groups) carry an `expireAt` timestamp 30 days out. Enable TTL
+policies on both collection groups, timestamp field `expireAt`
+(Firebase Console → Firestore Database → TTL), or the documents
+accumulate forever. See `../FAMILY_SETUP.md` §1.
 
 ## Cost and limits
 

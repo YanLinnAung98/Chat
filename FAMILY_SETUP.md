@@ -1,6 +1,6 @@
 # Family Chat — Production setup checklist
 
-Current app version: **0.4.0** (versionCode 5). This is the single checklist
+Current app version: **0.5.0** (versionCode 8). This is the single checklist
 for putting Family Chat into production. Merging code to GitHub does **not**
 deploy Firebase rules, the Cloudflare Worker, or secrets — every step below
 must be done in the relevant console and then verified on two phones.
@@ -27,21 +27,57 @@ must be done in the relevant console and then verified on two phones.
   chat with reply/reaction/edit/delete/typing/seen, pin/mute/hide, profile
   photo, and LiveKit voice/video calls to/from Android (browser mic/camera
   permission required; same Worker + runtime Secrets as Android calls).
+  **Limit:** the web companion has no push when its tab is closed — browser
+  notifications only fire while the tab is open. Closed-tab alerts require
+  the Android app.
+- Push device cap: each account keeps at most **5** registered Android
+  devices (`users/{uid}/fcmTokens`); signing in on a sixth prunes the
+  oldest registration, and the Worker sends to at most 5 devices per
+  recipient.
+
+## Publish order (every release)
+
+1. **Firestore rules + indexes + Storage rules** (§1) — then wait until every
+   index shows **Enabled** in the console (building can take minutes; the
+   app falls back to unordered queries meanwhile, but do not ship on that).
+2. **Cloudflare Worker** (§2), with its Secrets in place.
+3. **App / web** (§3): build and install the APK, deploy the web companion.
+
+Publishing the app first risks features being denied by old rules or
+queries failing on missing indexes; publishing the Worker before the rules
+risks it writing claim documents the rules do not yet describe.
 
 ## 1. Firebase project (`chat-a447e`)
 
 - [ ] Authentication → Sign-in method → **Email/Password enabled**.
 - [ ] Cloud Firestore created; Firebase Storage enabled.
 - [ ] Publish the latest **`firestore.rules`** (Console → Firestore Database →
-      Rules → paste → Publish, or `firebase deploy --only firestore:rules`).
-      **v0.4.0: publish rules + indexes + storage rules BEFORE or WITH the
-      v0.4.0 app** — pin/mute/edit/delete are denied by the old rules.
+      Rules → paste → Publish, or
+      `firebase deploy --only firestore:rules --project chat-a447e`).
 - [ ] Publish **`firestore.indexes.json`** (Console → Firestore → Indexes, or
-      `firebase deploy --only firestore:indexes`). Chat list ordering needs the
-      `memberIds` + `lastMessageAt` composite index; incoming-call ordering
-      (Android + web banner) needs `calleeId` + `status` + `createdAt`.
+      `firebase deploy --only firestore:indexes --project chat-a447e`), then
+      **wait until all three indexes show Enabled**:
+      - `calls`: `calleeId` + `status` + `createdAt` (incoming-call ordering,
+        Android + web banner)
+      - `calls`: `callerId` + `calleeId` + `createdAt` (call log, outgoing)
+      - `calls`: `calleeId` + `callerId` + `createdAt` (call log, incoming)
+
+      There is deliberately **no `chats` composite index**: the chat list is
+      queried by `memberIds` array-contains only and sorted client-side, so
+      the old `memberIds` + `lastMessageAt` index was removed from
+      `firestore.indexes.json` in v0.5.0. If it still exists in the console
+      it is harmless; a CLI deploy may offer to delete it — accepting is
+      safe, declining only leaves an unused index.
 - [ ] Publish **`storage.rules`** (Console → Storage → Rules, or
-      `firebase deploy --only storage`).
+      `firebase deploy --only storage --project chat-a447e`).
+- [ ] Enable **TTL policies** (Console → Firestore Database → TTL → Create
+      policy) so the Worker's claim/rate-limit documents clean themselves
+      up. Two policies, both on timestamp field **`expireAt`**:
+      - collection group `serverNotifications`
+      - collection group `serverRateLimits`
+
+      Claim documents carry `expireAt` 30 days out. Without the policies
+      nothing breaks immediately, but the documents accumulate forever.
 - [ ] Keep `app/google-services.json` local and uncommitted.
 - [ ] **Do NOT deploy the legacy `functions/`** (see §4). If a legacy function
       is already deployed, delete/disable it in Firebase Console → Functions,
@@ -77,11 +113,12 @@ Settings → Variables and Secrets → **Add → Secret**.
       apps → Web app), not a service-account key. Do not add it as a dashboard
       Variable (it would be wiped) and do not move service-account/LiveKit
       secrets into `wrangler.toml`.
-- [ ] Copy the deployed Worker HTTPS URL for §3, and set the same URL as
-      `WORKER_URL` in `web/index.html` before deploying the web companion
-      (it is not stored in the repo; while empty, web-sent messages save but
-      phones receive no push for them). The Worker allows browser CORS only
-      from `https://yanlinnaung98.github.io`.
+- [ ] Copy the deployed Worker HTTPS URL for §3. The web companion's
+      `WORKER_URL` is **hardcoded** as a constant in `web/index.html` (it is
+      a public URL, not a secret); if the Worker URL ever changes, edit that
+      constant and redeploy the web companion, or web-sent messages will
+      save but phones receive no push for them. The Worker allows browser
+      CORS only from `https://yanlinnaung98.github.io`.
 
 ## 3. GitHub Actions (before building the APK)
 
@@ -122,7 +159,20 @@ signed as the same app.
 
 ## 6. Verification (two physical phones)
 
-First, the config check: place a voice call between the two phones. If the
+Post-publish verification, before the two-phone matrix:
+
+- [ ] Firestore → Indexes: all three `calls` indexes show **Enabled**.
+- [ ] Firestore → Rules and Storage → Rules show the new publish time.
+- [ ] Firestore → TTL: policies for `serverNotifications` and
+      `serverRateLimits` on `expireAt` exist (status may show as building
+      at first; that is fine).
+- [ ] Cloudflare → `family-chat-fcm` → Deployments: the latest deployment is
+      the v0.5.0 Worker and its Secrets are bound (no missing-config error
+      on the first call/message below).
+- [ ] Settings screen on each phone shows no notification-permission or
+      blocked-channel banner.
+
+Then the config check: place a voice call between the two phones. If the
 Worker is missing configuration, the app/Worker error names the missing item
 (e.g. `GOOGLE_SERVICE_ACCOUNT_EMAIL`). Add that exact name as a Cloudflare
 **Secret** (§2), redeploy the Worker, and retest. Repeat until no
@@ -143,7 +193,9 @@ Then run the two-phone matrix (both phones signed in, notifications allowed):
 | Incoming-call push when app backgrounded/screen-off (exactly one notification) | ☐ | ☐ |
 | Profile photo upload and display | ☐ | ☐ |
 | Sign out, then no push to the signed-out device | ☐ | ☐ |
-| Web companion open during a phone call: banner only, no Accept button; call still answerable on phone | ☐ | ☐ |
+| Web companion voice/video call to/from phone (browser mic/camera permission) | ☐ | ☐ |
+| Missed call while phone off/app killed: missed-call alert on next launch, once only | ☐ | ☐ |
+| Web companion tab closed: no web push (expected limit); Android push still arrives | ☐ | ☐ |
 
 A green CI build is compilation proof only — production is verified only when
 this matrix passes on real devices with the published rules and deployed

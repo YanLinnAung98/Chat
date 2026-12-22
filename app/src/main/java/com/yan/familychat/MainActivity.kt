@@ -3,10 +3,6 @@ package com.yan.familychat
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.AudioManager
-import android.media.Ringtone
-import android.media.RingtoneManager
-import android.media.ToneGenerator
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -21,11 +17,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.StartOffset
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,7 +33,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -48,6 +46,9 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
+import androidx.compose.material.icons.filled.CallMade
+import androidx.compose.material.icons.filled.CallMissed
+import androidx.compose.material.icons.filled.CallReceived
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Check
@@ -57,6 +58,10 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Person
@@ -83,7 +88,13 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.text.ClickableText
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -230,17 +241,34 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         applyCallWindowFlags(intent)
         pendingDeepLink.value = deepLinkFrom(intent)
+        AppSounds.preload(this)
         setContent {
             val prefs = getSharedPreferences("family_chat_settings", MODE_PRIVATE)
-            var darkMode by remember { mutableStateOf(prefs.getBoolean("dark_mode", false)) }
+            // Theme: "system" / "light" / "dark". Existing installs keep
+            // their old dark_mode choice until they change it in Settings.
+            var themeMode by remember {
+                mutableStateOf(
+                    prefs.getString("theme_mode", null)
+                        ?: if (prefs.getBoolean("dark_mode", false)) "dark" else "light"
+                )
+            }
+            val darkMode = when (themeMode) {
+                "dark" -> true
+                "light" -> false
+                else -> isSystemInDarkTheme()
+            }
             FamilyChatTheme(darkMode) {
                 AuthGate(
                     darkMode = darkMode,
+                    themeMode = themeMode,
                     deepLink = pendingDeepLink.value,
                     onDeepLinkConsumed = { pendingDeepLink.value = null }
-                ) { enabled ->
-                    darkMode = enabled
-                    prefs.edit().putBoolean("dark_mode", enabled).apply()
+                ) { mode ->
+                    themeMode = mode
+                    prefs.edit()
+                        .putString("theme_mode", mode)
+                        .putBoolean("dark_mode", mode == "dark")
+                        .apply()
                 }
             }
         }
@@ -303,41 +331,15 @@ private fun FamilyChatTheme(darkMode: Boolean, content: @Composable () -> Unit) 
 }
 
 /** Burmese-first mapping for the common account errors users actually hit. */
-private fun burmeseAuthError(e: Exception): String {
-    val raw = e.localizedMessage.orEmpty()
-    val msg = raw.lowercase()
-    return when {
-        "username must be 3" in msg ->
-            "Username သည် အက္ခရာ ၃–၂၄ လုံး ဖြစ်ရမည်ဖြစ်ပြီး a-z, 0-9, _, ., - သာ သုံးနိုင်ပါသည်။"
-        "password must be at least 8" in msg ->
-            "Password သည် အနည်းဆုံး အက္ခရာ ၈ လုံး ရှိရပါမည်။"
-        "display name must" in msg ->
-            "အမည်သည် အက္ခရာ ၁–၆၀ လုံး ဖြစ်ရပါမည်။"
-        "already linked to another" in msg || "already in use" in msg || "email-already" in msg ->
-            "ဒီ Username ကို အခြားသူတစ်ဦး သုံးထားပြီးပါပြီ။ အခြား Username တစ်ခု ရွေးပေးပါ။"
-        "password is invalid" in msg || "invalid-credential" in msg ||
-            "invalid_login_credentials" in msg || "no user record" in msg ||
-            "user-not-found" in msg || "malformed" in msg || "wrong-password" in msg ->
-            "Username သို့မဟုတ် Password မှားနေပါသည်။ ပြန်စစ်ပြီး ထပ်ကြိုးစားပါ။"
-        "weak password" in msg || "weak-password" in msg ->
-            "Password အားနည်းလွန်းပါသည်။ ပိုရှည်ပြီး ခန့်မှန်းရခက်သော Password သုံးပေးပါ။"
-        "too many" in msg || "too-many-requests" in msg ->
-            "ကြိုးစားမှု များလွန်းသောကြောင့် ခဏစောင့်ပြီးမှ ထပ်ကြိုးစားပါ။"
-        "network" in msg || "unavailable" in msg || "timeout" in msg ->
-            "အင်တာနက် ချိတ်ဆက်မှု မရပါ။ ချိတ်ဆက်မှုကို စစ်ဆေးပြီး ထပ်ကြိုးစားပါ။"
-        "sign in again" in msg || "sign in first" in msg ->
-            "ကျေးဇူးပြု၍ အကောင့်သို့ ပြန်ဝင်ပေးပါ။"
-        raw.isNotBlank() -> "မအောင်မြင်ပါ။ ထပ်မံကြိုးစားပါ။ ($raw)"
-        else -> "မအောင်မြင်ပါ။ ထပ်မံကြိုးစားပါ။"
-    }
-}
+private fun burmeseAuthError(e: Exception): String = burmeseAccountError(e)
 
 @Composable
 private fun AuthGate(
     darkMode: Boolean,
+    themeMode: String,
     deepLink: FamilyChatDeepLink?,
     onDeepLinkConsumed: () -> Unit,
-    onDarkModeChange: (Boolean) -> Unit
+    onThemeModeChange: (String) -> Unit
 ) {
     val auth = remember { FirebaseAuth.getInstance() }
     val repository = remember { FirebaseAccountRepository() }
@@ -376,7 +378,7 @@ private fun AuthGate(
 
     when {
         currentUser == null -> AuthScreen()
-        profileState == "ready" -> FamilyChatApp(darkMode, onDarkModeChange, deepLink, onDeepLinkConsumed)
+        profileState == "ready" -> FamilyChatApp(darkMode, themeMode, onThemeModeChange, deepLink, onDeepLinkConsumed)
         profileState == "incomplete" -> ProfileRecoveryScreen(
             initialUsername = currentUser?.email?.substringBefore("@").orEmpty(),
             onCompleted = { profileState = "ready" },
@@ -511,6 +513,7 @@ private fun AuthScreen() {
     var username by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var displayName by rememberSaveable { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -570,6 +573,7 @@ private fun AuthScreen() {
                                 .clickable {
                                     registerMode = mode
                                     message = ""
+                                    confirmPassword = ""
                                     password = ""
                                 }
                                 .semantics { contentDescription = label },
@@ -618,6 +622,25 @@ private fun AuthScreen() {
             )
             if (registerMode) {
                 OutlinedTextField(
+                    value = confirmPassword,
+                    onValueChange = { confirmPassword = it },
+                    label = { Text("Password ထပ်မံရိုက်ထည့်ရန်") },
+                    supportingText = {
+                        if (confirmPassword.isNotEmpty() && confirmPassword != password) {
+                            Text(
+                                "Password နှစ်ခု မတူပါ။",
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        } else {
+                            Text("အပေါ်က Password ကို ထပ်ရိုက်ထည့်ပါ")
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    visualTransformation = if (passwordVisible) VisualTransformation.None
+                    else PasswordVisualTransformation()
+                )
+                OutlinedTextField(
                     value = displayName,
                     onValueChange = { displayName = it },
                     label = { Text("အမည်") },
@@ -642,7 +665,9 @@ private fun AuthScreen() {
             }
             Button(
                 onClick = {
-                    scope.launch {
+                    if (registerMode && password != confirmPassword) {
+                        message = "Password နှစ်ခု မတူပါ။ ပြန်စစ်ပြီး ရိုက်ထည့်ပါ။"
+                    } else scope.launch {
                         busy = true
                         message = ""
                         try {
@@ -656,7 +681,8 @@ private fun AuthScreen() {
                     }
                 },
                 enabled = !busy && username.isNotBlank() && password.isNotBlank() &&
-                    (!registerMode || displayName.isNotBlank()),
+                    (!registerMode || (displayName.isNotBlank() &&
+                        confirmPassword.isNotBlank() && confirmPassword == password)),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)
             ) {
                 if (busy) {
@@ -686,7 +712,8 @@ private fun AuthScreen() {
 @Composable
 private fun FamilyChatApp(
     darkMode: Boolean,
-    onDarkModeChange: (Boolean) -> Unit,
+    themeMode: String,
+    onThemeModeChange: (String) -> Unit,
     deepLink: FamilyChatDeepLink?,
     onDeepLinkConsumed: () -> Unit
 ) {
@@ -755,6 +782,51 @@ private fun FamilyChatApp(
     val mutedChatIds by remember(uid) {
         repository.observeMutedChatIds(uid)
     }.collectAsState(initial = emptySet())
+    // Presence (v0.5.0): uid -> lastSeenAt millis. Decorative only; a
+    // listener failure (e.g. rules not published yet) shows nobody online.
+    val presenceByUid by remember(uid) {
+        repository.observePresence()
+    }.collectAsState(initial = emptyMap())
+    var hideLastSeen by remember {
+        mutableStateOf(appPrefs.getBoolean("hide_last_seen", false))
+    }
+    // Set when the presence write is permission-denied (rules not
+    // published): stop retrying for the rest of this session instead of
+    // hammering Firestore every minute. Core chat is unaffected.
+    var presenceDenied by remember { mutableStateOf(false) }
+    LaunchedEffect(uid, hideLastSeen, resumeTick, presenceDenied) {
+        if (hideLastSeen || presenceDenied) return@LaunchedEffect
+        while (true) {
+            if (AppForegroundState.isForeground) {
+                try {
+                    repository.writePresence(uid)
+                } catch (e: Exception) {
+                    if (isPermissionDenied(e)) {
+                        presenceDenied = true
+                        return@LaunchedEffect
+                    }
+                    // Transient failure: retry on the next heartbeat.
+                }
+            }
+            delay(60_000)
+        }
+    }
+    fun setHideLastSeen(hide: Boolean) {
+        hideLastSeen = hide
+        if (!hide) presenceDenied = false
+        appPrefs.edit().putBoolean("hide_last_seen", hide).apply()
+        if (hide) {
+            // Stop publishing immediately and remove the stored doc so
+            // nobody keeps seeing a stale last-seen time.
+            scope.launch {
+                runCatching {
+                    kotlinx.coroutines.withTimeoutOrNull(3_000) {
+                        repository.deletePresence(uid)
+                    }
+                }
+            }
+        }
+    }
     val chatIds = chats.map { it.id }
     // Unread counts from the same recent-message window used for delivery
     // receipts; no schema change needed (capped at the 40-message window).
@@ -781,6 +853,52 @@ private fun FamilyChatApp(
         selectedChatId = chat?.id
         selectedChatOverride = chat
     }
+    // Evict a stale open room: if the selected chat was in the loaded
+    // list and then disappears (removed from the group, or left from
+    // another device), close it instead of keeping a dead room open via
+    // the override. A just-created chat that has not appeared in the
+    // list yet is not evicted.
+    var selectedChatWasListed by remember { mutableStateOf(false) }
+    LaunchedEffect(chats, selectedChatId, chatsResult) {
+        val id = selectedChatId
+        if (id == null) {
+            selectedChatWasListed = false
+            return@LaunchedEffect
+        }
+        if (chats.any { it.id == id }) {
+            selectedChatWasListed = true
+        } else if (selectedChatWasListed && chatsResult is LoadResult.Ready) {
+            selectChat(null)
+            selectedChatWasListed = false
+            error = "ဒီ Chat ထဲမှာ သင် မရှိတော့ပါ။ စာရင်းသို့ ပြန်ရောက်ပါပြီ။"
+        }
+    }
+    var personSheetUser by remember { mutableStateOf<FamilyChatUser?>(null) }
+    var personSheetBusy by remember { mutableStateOf(false) }
+    // In-app received-message chime for chats that are not open (the open
+    // chat chimes more quietly from ChatScreen). Seeded from the first
+    // snapshot so existing messages never chime; muted chats stay silent;
+    // AppSounds throttles bursts and respects the sound toggles.
+    var lastSeenMessageAt by remember { mutableStateOf<Map<String, Long>?>(null) }
+    LaunchedEffect(chats, selectedChatId, mutedChatIds) {
+        val current = chats.associate { it.id to it.lastMessageAtMillis }
+        val previous = lastSeenMessageAt
+        lastSeenMessageAt = current
+        if (previous == null || !AppForegroundState.isForeground || AppForegroundState.inCall) return@LaunchedEffect
+        val now = System.currentTimeMillis()
+        val hasNewIncoming = chats.any { chat ->
+            chat.id != selectedChatId &&
+                chat.id !in mutedChatIds &&
+                chat.lastMessageSenderId.isNotBlank() &&
+                chat.lastMessageSenderId != uid &&
+                // Call-log previews (📞/📹) are not messages; no chime.
+                !chat.lastMessage.startsWith("📞") &&
+                !chat.lastMessage.startsWith("📹") &&
+                chat.lastMessageAtMillis > (previous[chat.id] ?: 0L) &&
+                now - chat.lastMessageAtMillis in -60_000..120_000
+        }
+        if (hasNewIncoming) AppSounds.playMessageReceived(appContext, inThatChat = false)
+    }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var showNewChat by remember { mutableStateOf(false) }
     var peopleSearch by remember { mutableStateOf("") }
@@ -788,6 +906,8 @@ private fun FamilyChatApp(
     var peopleTabSearch by rememberSaveable { mutableStateOf("") }
     var showNewGroup by remember { mutableStateOf(false) }
     var groupTitle by remember { mutableStateOf("") }
+    var groupSearch by remember { mutableStateOf("") }
+    var groupCapMessage by remember { mutableStateOf("") }
     var selectedGroupMembers by remember { mutableStateOf(setOf<String>()) }
     var groupBusy by remember { mutableStateOf(false) }
     var hideTarget by remember { mutableStateOf<FamilyChatConversation?>(null) }
@@ -872,6 +992,30 @@ private fun FamilyChatApp(
         outgoingChatId = null
         outgoingPeerId = ""
         outgoingSessionKey = ""
+    }
+    // Opens (creating first if needed) the direct chat with [user];
+    // with [callMode] set, the call starts as soon as the chat exists.
+    fun openDirect(user: FamilyChatUser, callMode: String? = null) {
+        scope.launch {
+            personSheetBusy = true
+            try {
+                val id = repository.createDirectConversation(uid, user.uid)
+                val conversation = chats.firstOrNull { it.id == id }
+                    ?: FamilyChatConversation(id, listOf(uid, user.uid), "direct", "", "", "")
+                personSheetUser = null
+                showNewChat = false
+                peopleSearch = ""
+                if (callMode != null) {
+                    startOutgoingCall(conversation, callMode)
+                } else {
+                    selectChat(conversation)
+                }
+            } catch (e: Exception) {
+                error = "Chat ဖွင့်၍မရပါ။ ထပ်မံကြိုးစားပါ။"
+            } finally {
+                personSheetBusy = false
+            }
+        }
     }
     // Calls already accepted/declined/busy-rejected on this device; guards
     // against re-accepting the same call after recreation.
@@ -1092,20 +1236,11 @@ private fun FamilyChatApp(
         // call-ringing switch only: muting message alerts must not silence
         // incoming calls.
         DisposableEffect(pendingIncomingCall.id) {
-            var ringtone: Ringtone? = null
             var vibrator: Vibrator? = null
             if (appPrefs.getBoolean("call_notifications", true)) {
-                if (appPrefs.getBoolean("call_sound", true)) {
-                    ringtone = runCatching {
-                        RingtoneManager.getRingtone(
-                            appContext,
-                            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-                        )?.apply {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) isLooping = true
-                            play()
-                        }
-                    }.getOrNull()
-                }
+                // Selected original ringtone, looping; AppSounds checks the
+                // call-sound toggle, silent choice, and ringer mode itself.
+                AppSounds.startRingtone(appContext, pendingIncomingCall.id)
                 if (appPrefs.getBoolean("call_vibration", true)) {
                     vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         appContext.getSystemService(VibratorManager::class.java)?.defaultVibrator
@@ -1116,17 +1251,20 @@ private fun FamilyChatApp(
                     runCatching {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                             vibrator?.vibrate(
-                                VibrationEffect.createWaveform(longArrayOf(0, 400, 600), 0)
+                                VibrationEffect.createWaveform(
+                                    AppSounds.inAppVibrationWaveform(appContext), 0
+                                )
                             )
                         } else {
                             @Suppress("DEPRECATION")
-                            vibrator?.vibrate(longArrayOf(0, 400, 600), 0)
+                            vibrator?.vibrate(AppSounds.inAppVibrationWaveform(appContext), 0)
                         }
                     }
                 }
             }
             onDispose {
-                runCatching { ringtone?.stop() }
+                // Answer, decline, caller-cancelled, or timeout: ring stops.
+                AppSounds.stopLoopForCall(appContext, pendingIncomingCall.id)
                 runCatching { vibrator?.cancel() }
             }
         }
@@ -1151,6 +1289,20 @@ private fun FamilyChatApp(
         return
     }
 
+    if (personSheetUser != null) {
+        val person = usersById[personSheetUser!!.uid] ?: personSheetUser!!
+        PersonDetailSheet(
+            user = person,
+            presenceMillis = presenceByUid[person.uid] ?: 0L,
+            hideLastSeen = hideLastSeen,
+            busy = personSheetBusy,
+            onDismiss = { if (!personSheetBusy) personSheetUser = null },
+            onMessage = { openDirect(person) },
+            onVoiceCall = { openDirect(person, "audio") },
+            onVideoCall = { openDirect(person, "video") }
+        )
+    }
+
     if (selectedChat != null) {
         ChatScreen(
             chat = selectedChat,
@@ -1159,6 +1311,9 @@ private fun FamilyChatApp(
             title = titleFor(selectedChat),
             peerPhotoUrl = photoFor(selectedChat),
             usersById = usersById,
+            allUsers = users,
+            presenceByUid = presenceByUid,
+            hideLastSeen = hideLastSeen,
             darkMode = darkMode,
             onStartCall = { mode -> startOutgoingCall(selectedChat, mode) },
             onBack = { selectChat(null) }
@@ -1184,33 +1339,51 @@ private fun FamilyChatApp(
                         user.uid != uid && (user.displayName.contains(peopleSearch, true) ||
                             user.username.contains(peopleSearch.removePrefix("@"), true))
                     }
-                    if (filteredUsers.isEmpty()) {
-                        Text(
-                            "လူမတွေ့ပါ။ အရင်ဆုံး အကောင့်ဖွင့်ခိုင်းပါ။",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                            items(filteredUsers, key = { it.uid }) { user ->
-                                PersonRow(user = user, showChatIcon = false) {
-                                    scope.launch {
-                                        try {
-                                            val id = repository.createDirectConversation(uid, user.uid)
-                                            selectChat(
-                                                chats.firstOrNull { it.id == id }
-                                                    ?: FamilyChatConversation(id, listOf(uid, user.uid), "direct", "", "", "")
-                                            )
-                                            showNewChat = false
-                                            peopleSearch = ""
-                                        } catch (e: Exception) {
-                                            error = "Chat ဖွင့်၍မရပါ။ ထပ်မံကြိုးစားပါ။"
-                                        }
-                                    }
+                    when (val result = usersResult) {
+                        is LoadResult.Loading -> Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(22.dp))
+                            Text(
+                                "မိသားစုဝင်စာရင်း ဖွင့်နေသည်…",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        is LoadResult.Failed -> Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                result.message,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            Button(onClick = { usersRetry++ }) {
+                                Text("ထပ်မံကြိုးစားရန်")
+                            }
+                        }
+                        is LoadResult.Ready -> if (filteredUsers.isEmpty()) {
+                            Text(
+                                if (peopleSearch.isNotBlank()) {
+                                    "ရှာဖွေမှုနှင့် ကိုက်ညီသူ မရှိပါ။"
+                                } else {
+                                    "အခြား အကောင့်များ မရှိသေးပါ။ အရင်ဆုံး အကောင့်ဖွင့်ခိုင်းပါ။"
+                                },
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                                items(filteredUsers, key = { it.uid }) { user ->
+                                    PersonRow(
+                                        user = user,
+                                        showChatIcon = false,
+                                        presenceMillis = presenceByUid[user.uid] ?: 0L,
+                                        hideLastSeen = hideLastSeen
+                                    ) { openDirect(user) }
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(start = 76.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                    )
                                 }
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(start = 76.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                                )
                             }
                         }
                     }
@@ -1235,44 +1408,108 @@ private fun FamilyChatApp(
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
+                    OutlinedTextField(
+                        value = groupSearch,
+                        onValueChange = { groupSearch = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        placeholder = { Text("အမည် သို့မဟုတ် Username ဖြင့် ရှာရန်") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) }
+                    )
                     Text(
-                        "အဖွဲ့ဝင်များ ရွေးပါ (အခြား ၉ ဦးအထိ)",
+                        "အဖွဲ့ဝင်များ ရွေးပါ — ရွေးထားသူ " +
+                            burmeseDigits(selectedGroupMembers.size.toString()) +
+                            " / ၉ ဦး (ကိုယ်အပါအဝင် အများဆုံး ၁၀ ဦး)",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall
                     )
-                    LazyColumn(Modifier.heightIn(max = 280.dp)) {
-                        items(users.filter { it.uid != uid }, key = { it.uid }) { user ->
-                            Row(
-                                Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                                    .clip(MaterialTheme.shapes.medium)
-                                    .clickable {
-                                        selectedGroupMembers = if (user.uid in selectedGroupMembers) {
-                                            selectedGroupMembers - user.uid
-                                        } else if (selectedGroupMembers.size < 9) {
-                                            selectedGroupMembers + user.uid
-                                        } else selectedGroupMembers
+                    if (groupCapMessage.isNotBlank()) {
+                        Text(
+                            groupCapMessage,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    fun toggleGroupMember(user: FamilyChatUser) {
+                        if (user.uid in selectedGroupMembers) {
+                            selectedGroupMembers = selectedGroupMembers - user.uid
+                            groupCapMessage = ""
+                        } else if (selectedGroupMembers.size < 9) {
+                            selectedGroupMembers = selectedGroupMembers + user.uid
+                            groupCapMessage = ""
+                        } else {
+                            groupCapMessage =
+                                "အဖွဲ့ဝင် အများဆုံး ၁၀ ဦး (အခြား ၉ ဦး) သာ ရွေးနိုင်ပါသည်။"
+                        }
+                    }
+                    val groupCandidates = users.filter { user ->
+                        user.uid != uid &&
+                            (user.displayName.contains(groupSearch, true) ||
+                                user.username.contains(
+                                    groupSearch.removePrefix("@"), true
+                                ))
+                    }
+                    when (val result = usersResult) {
+                        is LoadResult.Loading -> Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(22.dp))
+                            Text(
+                                "မိသားစုဝင်စာရင်း ဖွင့်နေသည်…",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        is LoadResult.Failed -> Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(result.message, color = MaterialTheme.colorScheme.error)
+                            Button(onClick = { usersRetry++ }) {
+                                Text("ထပ်မံကြိုးစားရန်")
+                            }
+                        }
+                        is LoadResult.Ready -> if (groupCandidates.isEmpty()) {
+                            Text(
+                                if (groupSearch.isNotBlank()) {
+                                    "ရှာဖွေမှုနှင့် ကိုက်ညီသူ မရှိပါ။"
+                                } else {
+                                    "အခြား အကောင့်များ မရှိသေးပါ။"
+                                },
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            LazyColumn(Modifier.heightIn(max = 280.dp)) {
+                                items(groupCandidates, key = { it.uid }) { user ->
+                                    Row(
+                                        Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                                            .clip(MaterialTheme.shapes.medium)
+                                            .clickable { toggleGroupMember(user) }
+                                            .padding(horizontal = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Checkbox(
+                                            checked = user.uid in selectedGroupMembers,
+                                            onCheckedChange = { toggleGroupMember(user) }
+                                        )
+                                        AvatarImage(
+                                            photoUrl = user.photoUrl,
+                                            name = user.displayName,
+                                            seed = user.uid,
+                                            size = 40.dp
+                                        )
+                                        Spacer(Modifier.width(10.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                user.displayName,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                "@${user.username}",
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                        }
                                     }
-                                    .padding(horizontal = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Checkbox(
-                                    checked = user.uid in selectedGroupMembers,
-                                    onCheckedChange = { checked ->
-                                        selectedGroupMembers = if (checked) {
-                                            if (selectedGroupMembers.size < 9) selectedGroupMembers + user.uid
-                                            else selectedGroupMembers
-                                        } else selectedGroupMembers - user.uid
-                                    }
-                                )
-                                AvatarImage(photoUrl = user.photoUrl, name = user.displayName, seed = user.uid, size = 40.dp)
-                                Spacer(Modifier.width(10.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(user.displayName, color = MaterialTheme.colorScheme.onSurface)
-                                    Text(
-                                        "@${user.username}",
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
                                 }
                             }
                         }
@@ -1288,9 +1525,11 @@ private fun FamilyChatApp(
                             try {
                                 val members = selectedGroupMembers.toList() + uid
                                 val id = repository.createGroupConversation(uid, groupTitle, selectedGroupMembers.toList())
-                                selectChat(FamilyChatConversation(id, members, "group", groupTitle.trim(), "", ""))
+                                selectChat(FamilyChatConversation(id, members, "group", groupTitle.trim(), "", "", createdBy = uid))
                                 showNewGroup = false
                                 groupTitle = ""
+                                groupSearch = ""
+                                groupCapMessage = ""
                                 selectedGroupMembers = emptySet()
                             } catch (e: Exception) {
                                 error = "အဖွဲ့ ဖွဲ့၍မရပါ။ ထပ်မံကြိုးစားပါ။"
@@ -1363,7 +1602,7 @@ private fun FamilyChatApp(
                         BadgedBox(badge = {
                             if (totalUnread > 0) {
                                 Badge(containerColor = Gold, contentColor = Navy) {
-                                    Text(if (totalUnread >= 40) "40+" else totalUnread.toString())
+                                    Text(if (totalUnread >= 40) "၄၀+" else burmeseDigits(totalUnread.toString()))
                                 }
                             }
                         }) {
@@ -1418,18 +1657,32 @@ private fun FamilyChatApp(
                         }
                     }
                     items(filteredChats, key = { it.id }) { chat ->
+                        val draftPreview = appPrefs.getString("draft_" + chat.id, "")
+                            .orEmpty().trim()
                         ConversationRow(
                             title = titleFor(chat),
                             photoUrl = photoFor(chat),
                             seed = peerIdFor(chat) ?: chat.id,
                             isGroup = chat.type == "group",
                             preview = when {
+                                draftPreview.isNotBlank() -> "အကြမ်း: $draftPreview"
                                 chat.lastMessage.isBlank() -> "စကားစတင်ရန်"
-                                chat.lastMessageSenderId == uid -> "သင်: ${chat.lastMessage}"
+                                chat.lastMessageSenderId == uid ->
+                                    "သင်: ${chat.lastMessage}"
+                                chat.type == "group" &&
+                                    !chat.lastMessage.startsWith("📞") &&
+                                    !chat.lastMessage.startsWith("📹") -> {
+                                    val senderName = usersById[chat.lastMessageSenderId]
+                                        ?.displayName ?: "မိသားစုဝင်"
+                                    "$senderName: ${chat.lastMessage}"
+                                }
                                 else -> chat.lastMessage
                             },
+                            isDraft = draftPreview.isNotBlank(),
                             timestamp = formatChatListTime(chat.lastMessageAtMillis),
                             unreadCount = unreadCounts[chat.id] ?: 0,
+                            online = !hideLastSeen && chat.type == "direct" &&
+                                isOnlineNow(presenceByUid[peerIdFor(chat)] ?: 0L, nowTick),
                             pinned = chat.id in pinnedChatIds,
                             muted = chat.id in mutedChatIds,
                             onClick = { selectChat(chat) },
@@ -1447,7 +1700,15 @@ private fun FamilyChatApp(
                                     }.onFailure { error = "အသံပိတ်ခြင်း မအောင်မြင်ပါ။" }
                                 }
                             },
-                            onHide = { hideTarget = chat }
+                            onHide = { hideTarget = chat },
+                            onMarkRead = {
+                                scope.launch {
+                                    runCatching { repository.markChatRead(chat.id, uid) }
+                                        .onFailure {
+                                            error = "ဖတ်ပြီးအဖြစ် မှတ်၍မရပါ။ ထပ်မံကြိုးစားပါ။"
+                                        }
+                                }
+                            }
                         )
                         HorizontalDivider(
                             modifier = Modifier.padding(start = 84.dp),
@@ -1471,19 +1732,12 @@ private fun FamilyChatApp(
                 }
                 LazyColumn(Modifier.fillMaxSize()) {
                     items(filteredPeople, key = { it.uid }) { user ->
-                        PersonRow(user = user, showChatIcon = true) {
-                            scope.launch {
-                                try {
-                                    val id = repository.createDirectConversation(uid, user.uid)
-                                    selectChat(
-                                        chats.firstOrNull { it.id == id }
-                                            ?: FamilyChatConversation(id, listOf(uid, user.uid), "direct", "", "", "")
-                                    )
-                                } catch (e: Exception) {
-                                    error = "Chat ဖွင့်၍မရပါ။ ထပ်မံကြိုးစားပါ။"
-                                }
-                            }
-                        }
+                        PersonRow(
+                            user = user,
+                            showChatIcon = true,
+                            presenceMillis = presenceByUid[user.uid] ?: 0L,
+                            hideLastSeen = hideLastSeen
+                        ) { personSheetUser = user }
                         HorizontalDivider(
                             modifier = Modifier.padding(start = 84.dp),
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
@@ -1506,12 +1760,23 @@ private fun FamilyChatApp(
                 user = ownUser,
                 modifier = Modifier.padding(padding),
                 chatCount = visibleChats.size,
-                peopleCount = users.count { it.uid != uid }
+                peopleCount = users.count { it.uid != uid },
+                hideLastSeen = hideLastSeen,
+                onHideLastSeenChange = { setHideLastSeen(it) }
             ) {
-                FcmTokenRepository.clearCurrentDeviceTokenInBackground()
-                auth.signOut()
+                scope.launch {
+                    // Remove presence while still authenticated, but never
+                    // hang sign-out on a slow/offline delete.
+                    runCatching {
+                        kotlinx.coroutines.withTimeoutOrNull(2_000) {
+                            repository.deletePresence(uid)
+                        }
+                    }
+                    FcmTokenRepository.clearCurrentDeviceTokenInBackground()
+                    auth.signOut()
+                }
             }
-            else -> SettingsScreen(darkMode, onDarkModeChange, modifier = Modifier.padding(padding))
+            else -> SettingsScreen(darkMode, themeMode, onThemeModeChange, modifier = Modifier.padding(padding))
         }
     }
 }
@@ -1540,6 +1805,24 @@ private fun IncomingCallScreen(
         animationSpec = infiniteRepeatable(tween(1100), RepeatMode.Restart),
         label = "pulse-alpha"
     )
+    // Second ring, half a cycle behind the first.
+    val pulseScale2 by pulse.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.45f,
+        animationSpec = infiniteRepeatable(
+            tween(1100), RepeatMode.Restart, StartOffset(550)
+        ),
+        label = "pulse-scale-2"
+    )
+    val pulseAlpha2 by pulse.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(
+            tween(1100), RepeatMode.Restart, StartOffset(550)
+        ),
+        label = "pulse-alpha-2"
+    )
+    val context = LocalContext.current
     Surface(Modifier.fillMaxSize(), color = DeepNavy) {
         Column(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
@@ -1574,6 +1857,13 @@ private fun IncomingCallScreen(
                         .background(Gold)
                 )
                 Box(
+                    Modifier.size(148.dp)
+                        .graphicsLayer(scaleX = pulseScale2, scaleY = pulseScale2)
+                        .alpha(pulseAlpha2)
+                        .clip(CircleShape)
+                        .background(Gold)
+                )
+                Box(
                     Modifier.size(148.dp).clip(CircleShape)
                         .border(3.dp, Gold, CircleShape),
                     contentAlignment = Alignment.Center
@@ -1593,7 +1883,10 @@ private fun IncomingCallScreen(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     FilledIconButton(
-                        onClick = onDecline,
+                        onClick = {
+                            AppSounds.playCallEnded(context)
+                            onDecline()
+                        },
                         modifier = Modifier.size(72.dp),
                         colors = IconButtonDefaults.filledIconButtonColors(
                             containerColor = Color(0xFFCC3344),
@@ -1611,7 +1904,10 @@ private fun IncomingCallScreen(
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     FilledIconButton(
-                        onClick = onAccept,
+                        onClick = {
+                            AppSounds.playTap(context)
+                            onAccept()
+                        },
                         modifier = Modifier.size(72.dp),
                         colors = IconButtonDefaults.filledIconButtonColors(
                             containerColor = Color(0xFF1F7A4D),
@@ -1671,12 +1967,15 @@ private fun ConversationRow(
     preview: String,
     timestamp: String,
     unreadCount: Int,
+    online: Boolean = false,
     pinned: Boolean,
     muted: Boolean,
+    isDraft: Boolean = false,
     onClick: () -> Unit,
     onTogglePin: () -> Unit,
     onToggleMute: () -> Unit,
-    onHide: () -> Unit
+    onHide: () -> Unit,
+    onMarkRead: () -> Unit = {}
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth()) {
@@ -1686,7 +1985,18 @@ private fun ConversationRow(
                 .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AvatarImage(photoUrl = photoUrl, name = title, seed = seed, size = 52.dp, isGroup = isGroup)
+            Box {
+                AvatarImage(photoUrl = photoUrl, name = title, seed = seed, size = 52.dp, isGroup = isGroup)
+                if (online) {
+                    Box(
+                        Modifier.align(Alignment.BottomEnd).size(14.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF1F9D66))
+                            .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
+                            .semantics { contentDescription = "အွန်လိုင်း ရှိနေသည်" }
+                    )
+                }
+            }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1711,12 +2021,17 @@ private fun ConversationRow(
                 }
                 Text(
                     preview,
-                    color = if (unreadCount > 0 && !muted) MaterialTheme.colorScheme.onSurface
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = when {
+                        isDraft -> MaterialTheme.colorScheme.tertiary
+                        unreadCount > 0 && !muted -> MaterialTheme.colorScheme.onSurface
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    fontWeight = if (unreadCount > 0 && !muted) FontWeight.SemiBold else FontWeight.Normal
+                    fontWeight = if (isDraft || (unreadCount > 0 && !muted)) {
+                        FontWeight.SemiBold
+                    } else FontWeight.Normal
                 )
             }
             Spacer(Modifier.width(8.dp))
@@ -1752,7 +2067,7 @@ private fun ConversationRow(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                if (unreadCount >= 40) "40+" else unreadCount.toString(),
+                                if (unreadCount >= 40) "၄၀+" else burmeseDigits(unreadCount.toString()),
                                 color = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else Navy,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold
@@ -1782,6 +2097,18 @@ private fun ConversationRow(
                             onToggleMute()
                         }
                     )
+                    if (unreadCount > 0) {
+                        DropdownMenuItem(
+                            text = { Text("ဖတ်ပြီးအဖြစ် မှတ်ရန်") },
+                            leadingIcon = {
+                                Icon(Icons.Default.Check, contentDescription = null)
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onMarkRead()
+                            }
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text("ဖျောက်ထားရန်") },
                         leadingIcon = { Icon(Icons.Default.Block, contentDescription = null) },
@@ -1796,15 +2123,182 @@ private fun ConversationRow(
     }
 }
 
+/** Online = heartbeat within the last two minutes (60s heartbeat). */
+private fun isOnlineNow(lastSeenMillis: Long, nowMillis: Long): Boolean =
+    lastSeenMillis > 0L && nowMillis - lastSeenMillis in -60_000..120_000
+
+/** Burmese presence line, or "" when unknown/hidden by the viewer. */
+private fun presenceLabel(
+    lastSeenMillis: Long,
+    hideLastSeen: Boolean,
+    nowMillis: Long = System.currentTimeMillis()
+): String {
+    if (hideLastSeen || lastSeenMillis <= 0L) return ""
+    if (isOnlineNow(lastSeenMillis, nowMillis)) return "အွန်လိုင်း ရှိနေသည်"
+    val diffMinutes = (nowMillis - lastSeenMillis) / 60_000
+    return when {
+        diffMinutes < 1 -> "ခုနက အွန်လိုင်း ရှိခဲ့သည်"
+        diffMinutes < 60 ->
+            "လွန်ခဲ့သော ${burmeseDigits(diffMinutes.toString())} မိနစ်က အွန်လိုင်း ရှိခဲ့သည်"
+        diffMinutes < 24 * 60 -> {
+            val hours = diffMinutes / 60
+            "လွန်ခဲ့သော ${burmeseDigits(hours.toString())} နာရီက အွန်လိုင်း ရှိခဲ့သည်"
+        }
+        isYesterday(lastSeenMillis) -> "မနေ့က " + formatMessageTime(lastSeenMillis) + " က အွန်လိုင်း ရှိခဲ့သည်"
+        else -> burmeseDateLabel(lastSeenMillis) + " က အွန်လိုင်း ရှိခဲ့သည်"
+    }
+}
+
 @Composable
-private fun PersonRow(user: FamilyChatUser, showChatIcon: Boolean, onClick: () -> Unit) {
+private fun PresenceDot(lastSeenMillis: Long, hideLastSeen: Boolean) {
+    if (hideLastSeen || !isOnlineNow(lastSeenMillis, System.currentTimeMillis())) return
+    Box(
+        Modifier.size(14.dp).clip(CircleShape)
+            .background(Color(0xFF1F9D66))
+            .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
+            .semantics { contentDescription = "အွန်လိုင်း ရှိနေသည်" }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PersonDetailSheet(
+    user: FamilyChatUser,
+    presenceMillis: Long,
+    hideLastSeen: Boolean,
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onMessage: () -> Unit,
+    onVoiceCall: () -> Unit,
+    onVideoCall: () -> Unit
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box {
+                AvatarImage(
+                    photoUrl = user.photoUrl,
+                    name = user.displayName,
+                    seed = user.uid,
+                    size = 96.dp
+                )
+                Box(Modifier.align(Alignment.BottomEnd)) {
+                    PresenceDot(presenceMillis, hideLastSeen)
+                }
+            }
+            Text(
+                user.displayName,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center
+            )
+            if (user.username.isNotBlank()) {
+                Text(
+                    "@${user.username}",
+                    color = MaterialTheme.colorScheme.secondary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            val presence = presenceLabel(presenceMillis, hideLastSeen)
+            if (presence.isNotBlank()) {
+                Text(
+                    presence,
+                    color = if (isOnlineNow(presenceMillis, System.currentTimeMillis())) {
+                        Color(0xFF1F9D66)
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            if (user.status.isNotBlank()) {
+                Text(
+                    user.status,
+                    color = MaterialTheme.colorScheme.tertiary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center
+                )
+            }
+            if (user.bio.isNotBlank()) {
+                Text(
+                    user.bio,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center
+                )
+            }
+            if (user.createdAtMillis > 0L) {
+                Text(
+                    "စတင်သုံးစွဲသည့်ရက် · " +
+                        burmeseDateLabel(user.createdAtMillis, withYear = true),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = onMessage,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            ) {
+                Icon(Icons.Default.Chat, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(if (busy) "ဖွင့်နေသည်…" else "Message ပို့ရန်")
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onVoiceCall,
+                    enabled = !busy,
+                    modifier = Modifier.weight(1f).heightIn(min = 52.dp)
+                ) {
+                    Icon(Icons.Default.Call, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("အသံ ခေါ်ရန်")
+                }
+                OutlinedButton(
+                    onClick = onVideoCall,
+                    enabled = !busy,
+                    modifier = Modifier.weight(1f).heightIn(min = 52.dp)
+                ) {
+                    Icon(Icons.Default.VideoCall, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Video ခေါ်ရန်")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PersonRow(
+    user: FamilyChatUser,
+    showChatIcon: Boolean,
+    presenceMillis: Long = 0L,
+    hideLastSeen: Boolean = false,
+    onClick: () -> Unit
+) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 68.dp)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AvatarImage(photoUrl = user.photoUrl, name = user.displayName, seed = user.uid, size = 52.dp)
+        Box {
+            AvatarImage(photoUrl = user.photoUrl, name = user.displayName, seed = user.uid, size = 52.dp)
+            Box(Modifier.align(Alignment.BottomEnd)) {
+                PresenceDot(presenceMillis, hideLastSeen)
+            }
+        }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(
@@ -1815,9 +2309,13 @@ private fun PersonRow(user: FamilyChatUser, showChatIcon: Boolean, onClick: () -
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            val presence = presenceLabel(presenceMillis, hideLastSeen)
             Text(
-                if (user.status.isNotBlank()) "@${user.username} · ${user.status}"
-                else "@${user.username}",
+                when {
+                    user.status.isNotBlank() -> "@${user.username} · ${user.status}"
+                    presence.isNotBlank() -> "@${user.username} · $presence"
+                    else -> "@${user.username}"
+                },
                 color = if (user.status.isNotBlank()) MaterialTheme.colorScheme.tertiary
                 else MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
@@ -1912,6 +2410,455 @@ private fun EmptyChatsFeature(onNewChat: () -> Unit) {
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+/** One row of the merged chat timeline: a message or a call-log entry. */
+/** A text send that failed outright; shown as a retryable bubble. */
+private data class FailedSend(
+    val key: String,
+    val text: String,
+    val replyToMessageId: String,
+    val replyToText: String
+)
+
+/** A picked photo waiting to send / retrying, with its pre-generated id. */
+private data class PendingPhoto(
+    val uri: Uri,
+    val messageId: String,
+    val caption: String = "",
+    val replyToMessageId: String = "",
+    val replyToText: String = "",
+    val failed: Boolean = false
+)
+
+private sealed interface ChatTimelineItem {
+    data class Message(val message: FamilyChatMessage, val index: Int) : ChatTimelineItem
+    data class Call(val call: FamilyCall) : ChatTimelineItem
+}
+
+/** Centered system entry for a finished/missed/declined call. */
+@Composable
+private fun CallLogEntryRow(call: FamilyCall, uid: String) {
+    val label = callLogLabel(call, uid) ?: return
+    val outgoing = call.callerId == uid
+    val icon = when {
+        label.missed -> Icons.Default.CallMissed
+        call.mode == "video" -> Icons.Default.VideoCall
+        outgoing -> Icons.Default.CallMade
+        else -> Icons.Default.CallReceived
+    }
+    val tint = if (label.missed) MaterialTheme.colorScheme.error
+    else MaterialTheme.colorScheme.secondary
+    Box(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Row(
+                Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(17.dp))
+                Text(
+                    label.text,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (label.missed) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold
+                )
+                val time = formatMessageTime(call.createdAtMillis)
+                if (time.isNotEmpty()) {
+                    Text(
+                        "· $time",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GroupInfoSheet(
+    chat: FamilyChatConversation,
+    uid: String,
+    repository: FirebaseChatRepository,
+    allUsers: List<FamilyChatUser>,
+    usersById: Map<String, FamilyChatUser>,
+    presenceByUid: Map<String, Long>,
+    hideLastSeen: Boolean,
+    onDismiss: () -> Unit,
+    onLeftGroup: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var renameText by remember(chat.id) { mutableStateOf(chat.title) }
+    var renameSeed by remember(chat.id) { mutableStateOf(chat.title) }
+    LaunchedEffect(chat.title) {
+        if (renameText == renameSeed) {
+            renameText = chat.title
+            renameSeed = chat.title
+        }
+    }
+    var addSearch by remember(chat.id) { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var sheetError by remember { mutableStateOf("") }
+    var removeTarget by remember { mutableStateOf<FamilyChatUser?>(null) }
+    var showLeaveConfirm by remember { mutableStateOf(false) }
+    val isCreator = chat.createdBy.isNotBlank() && chat.createdBy == uid
+    val members = chat.memberIds
+        .map { memberId -> usersById[memberId] }
+        .sortedWith(
+            compareBy<FamilyChatUser?> { it?.displayName?.lowercase() ?: "￿" }
+        )
+    val memberIdsSet = chat.memberIds.toSet()
+    val candidates = allUsers.filter { user ->
+        user.uid !in memberIdsSet &&
+            (user.displayName.contains(addSearch, true) ||
+                user.username.contains(addSearch.removePrefix("@"), true))
+    }
+
+    fun runGroupAction(action: suspend () -> Unit, successMessage: String) {
+        scope.launch {
+            busy = true
+            sheetError = ""
+            try {
+                action()
+                sheetError = successMessage
+            } catch (e: Exception) {
+                sheetError = burmeseGroupError(e)
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    if (removeTarget != null) {
+        val target = removeTarget!!
+        AlertDialog(
+            onDismissRequest = { removeTarget = null },
+            title = { Text("အဖွဲ့ဝင် ဖယ်ရှားရန်") },
+            text = {
+                Text(
+                    "${target.displayName} ကို ဒီအဖွဲ့မှ ဖယ်ရှားမည်လား။ " +
+                        "ဖယ်ရှားခံရသူသည် ဒီ Chat ကို ဆက်ဖွင့်၍မရတော့ပါ။"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    removeTarget = null
+                    runGroupAction(
+                        { repository.removeGroupMember(chat, target.uid) },
+                        "${target.displayName} ကို ဖယ်ရှားပြီးပါပြီ။"
+                    )
+                }) { Text("ဖယ်ရှားရန်", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { removeTarget = null }) { Text("မလုပ်တော့ပါ") }
+            }
+        )
+    }
+    if (showLeaveConfirm) {
+        AlertDialog(
+            onDismissRequest = { showLeaveConfirm = false },
+            title = { Text("အဖွဲ့မှ ထွက်ရန်") },
+            text = {
+                Text(
+                    if (isCreator) {
+                        "သင်သည် အဖွဲ့ခေါင်းဆောင်ဖြစ်သောကြောင့် ထွက်လိုက်လျှင် " +
+                            "ခေါင်းဆောင်တာဝန်ကို ကျန်အဖွဲ့ဝင်တစ်ဦးထံ လွှဲပေးပါမည်။ " +
+                            "ဒီအဖွဲ့မှ ထွက်မည်မှာ သေချာပါသလား။"
+                    } else {
+                        "ဒီအဖွဲ့မှ ထွက်မည်မှာ သေချာပါသလား။ " +
+                            "ထွက်ပြီးလျှင် ဒီ Chat ကို ဆက်ဖွင့်၍မရတော့ပါ။"
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showLeaveConfirm = false
+                    scope.launch {
+                        busy = true
+                        sheetError = ""
+                        try {
+                            repository.leaveGroup(chat, uid)
+                            onLeftGroup()
+                        } catch (e: Exception) {
+                            sheetError = burmeseGroupError(e)
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }) { Text("ထွက်ရန်", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLeaveConfirm = false }) {
+                    Text("မထွက်တော့ပါ")
+                }
+            }
+        )
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AvatarImage(
+                    photoUrl = "",
+                    name = chat.title,
+                    seed = chat.id,
+                    size = 56.dp,
+                    isGroup = true
+                )
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        chat.title.ifBlank { "အဖွဲ့ Chat" },
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        "အဖွဲ့ဝင် ${burmeseDigits(chat.memberIds.size.toString())} ဦး",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+            if (sheetError.isNotBlank()) {
+                Text(
+                    sheetError,
+                    color = MaterialTheme.colorScheme.secondary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = renameText,
+                    onValueChange = { if (it.length <= 60) renameText = it },
+                    label = { Text("အဖွဲ့အမည်") },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true
+                )
+                Button(
+                    onClick = {
+                        runGroupAction(
+                            { repository.renameGroup(chat.id, renameText) },
+                            "အဖွဲ့အမည် ပြောင်းပြီးပါပြီ။"
+                        )
+                    },
+                    enabled = !busy && renameText.isNotBlank() &&
+                        renameText.trim() != chat.title,
+                    modifier = Modifier.heightIn(min = 52.dp)
+                ) { Text("ပြောင်းရန်") }
+            }
+            Text(
+                "အဖွဲ့ဝင်များ",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            members.forEach { member ->
+                if (member == null) {
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AvatarImage(photoUrl = "", name = "?", seed = chat.id, size = 44.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            "အကောင့် မတွေ့တော့သော အဖွဲ့ဝင်",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box {
+                            AvatarImage(
+                                photoUrl = member.photoUrl,
+                                name = member.displayName,
+                                seed = member.uid,
+                                size = 44.dp
+                            )
+                            Box(Modifier.align(Alignment.BottomEnd)) {
+                                PresenceDot(
+                                    presenceByUid[member.uid] ?: 0L,
+                                    hideLastSeen
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    member.displayName +
+                                        if (member.uid == uid) " (သင်)" else "",
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                if (member.uid == chat.createdBy) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.secondaryContainer
+                                    ) {
+                                        Text(
+                                            "အဖွဲ့ခေါင်းဆောင်",
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(
+                                                horizontal = 8.dp, vertical = 2.dp
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                            val presence = presenceLabel(
+                                presenceByUid[member.uid] ?: 0L, hideLastSeen
+                            )
+                            Text(
+                                if (presence.isNotBlank()) {
+                                    "@${member.username} · $presence"
+                                } else {
+                                    "@${member.username}"
+                                },
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (isCreator && member.uid != uid) {
+                            TextButton(
+                                onClick = { removeTarget = member },
+                                enabled = !busy,
+                                colors = ButtonDefaults.textButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.error
+                                )
+                            ) { Text("ဖယ်ရှားရန်") }
+                        }
+                    }
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Text(
+                "အဖွဲ့ဝင် ထပ်ထည့်ရန်",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (chat.memberIds.size >= 10) {
+                Text(
+                    "အဖွဲ့ဝင် ၁၀ ဦး ပြည့်နေပါပြီ။ ထပ်ထည့်၍မရပါ။",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            } else {
+                OutlinedTextField(
+                    value = addSearch,
+                    onValueChange = { addSearch = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    placeholder = { Text("အမည် သို့မဟုတ် Username ဖြင့် ရှာရန်") },
+                    leadingIcon = {
+                        Icon(Icons.Default.Search, contentDescription = null)
+                    }
+                )
+                if (candidates.isEmpty()) {
+                    Text(
+                        if (addSearch.isNotBlank()) {
+                            "ရှာဖွေမှုနှင့် ကိုက်ညီသူ မရှိပါ။"
+                        } else {
+                            "ထည့်စရာ အခြားမိသားစုဝင် မရှိတော့ပါ။"
+                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                } else {
+                    candidates.forEach { candidate ->
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            AvatarImage(
+                                photoUrl = candidate.photoUrl,
+                                name = candidate.displayName,
+                                seed = candidate.uid,
+                                size = 44.dp
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    candidate.displayName,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    "@${candidate.username}",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    runGroupAction(
+                                        {
+                                            repository.addGroupMember(
+                                                chat, candidate.uid
+                                            )
+                                        },
+                                        "${candidate.displayName} ကို ထည့်ပြီးပါပြီ။"
+                                    )
+                                },
+                                enabled = !busy
+                            ) { Text("ထည့်ရန်") }
+                        }
+                    }
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            if (chat.memberIds.size <= 1) {
+                Text(
+                    "သင်တစ်ဦးတည်းသာ ကျန်သောကြောင့် အဖွဲ့မှ ထွက်၍မရပါ။",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            OutlinedButton(
+                onClick = { showLeaveConfirm = true },
+                enabled = !busy && chat.memberIds.size > 1,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error
+                ),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error)
+            ) {
+                Icon(Icons.Default.Logout, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("အဖွဲ့မှ ထွက်ရန်")
+            }
+        }
+    }
+}
+
 @Composable
 private fun ChatScreen(
     chat: FamilyChatConversation,
@@ -1920,6 +2867,9 @@ private fun ChatScreen(
     title: String,
     peerPhotoUrl: String = "",
     usersById: Map<String, FamilyChatUser>,
+    allUsers: List<FamilyChatUser> = emptyList(),
+    presenceByUid: Map<String, Long> = emptyMap(),
+    hideLastSeen: Boolean = false,
     darkMode: Boolean,
     onStartCall: (String) -> Unit,
     onBack: () -> Unit
@@ -1933,6 +2883,45 @@ private fun ChatScreen(
         repository.observeMessagesResult(chat.id, messageLimit)
     }.collectAsState(initial = LoadResult.Loading)
     val messages = (messagesResult as? LoadResult.Ready)?.value ?: emptyList()
+    // Call-log entries derived from the calls collection (direct chats
+    // only), merged into the thread by time. No message documents are
+    // created for calls, so older clients and the web client are safe.
+    val peerId = chat.memberIds.firstOrNull { it != uid }
+    val callLogRepository = remember { FirebaseCallRepository() }
+    val callEntries by remember(chat.id, peerId) {
+        if (chat.type == "direct" && peerId != null) {
+            callLogRepository.observeCallLog(uid, peerId)
+        } else {
+            kotlinx.coroutines.flow.flowOf(emptyList())
+        }
+    }.collectAsState(initial = emptyList())
+    val visibleCallEntries = remember(callEntries, messages, messageLimit) {
+        val labelled = callEntries.filter { callLogLabel(it, uid) != null }
+        // While older messages are still paged out, don't float call
+        // entries from before the loaded window at the top.
+        if (messages.size >= messageLimit && messages.isNotEmpty()) {
+            labelled.filter { it.createdAtMillis >= messages.first().createdAtMillis }
+        } else labelled
+    }
+    val timeline = remember(messages, visibleCallEntries) {
+        buildList<ChatTimelineItem> {
+            var callIndex = 0
+            messages.forEachIndexed { index, message ->
+                while (callIndex < visibleCallEntries.size &&
+                    (message.createdAtMillis == 0L ||
+                        visibleCallEntries[callIndex].createdAtMillis <= message.createdAtMillis)
+                ) {
+                    add(ChatTimelineItem.Call(visibleCallEntries[callIndex]))
+                    callIndex++
+                }
+                add(ChatTimelineItem.Message(message, index))
+            }
+            while (callIndex < visibleCallEntries.size) {
+                add(ChatTimelineItem.Call(visibleCallEntries[callIndex]))
+                callIndex++
+            }
+        }
+    }
     val typingUsers by repository.observeTyping(chat.id).collectAsState(initial = emptyList())
     val othersTyping = typingUsers.filter { it != uid }
     val scope = rememberCoroutineScope()
@@ -1942,10 +2931,41 @@ private fun ChatScreen(
     val prefs = remember { context.getSharedPreferences("family_chat_settings", android.content.Context.MODE_PRIVATE) }
     val (outgoingBubbleColor, outgoingTextColor) =
         chatBubbleColors(prefs.getString("chat_color", "navy") ?: "navy", darkMode)
-    var draft by rememberSaveable(chat.id) { mutableStateOf("") }
+    // Draft persists per chat (chat-list "အကြမ်း:" indicator reads the
+    // same preference); editing text is never saved as a draft.
+    var draft by rememberSaveable(chat.id) {
+        mutableStateOf(prefs.getString("draft_" + chat.id, "") ?: "")
+    }
     var replyTarget by remember { mutableStateOf<FamilyChatMessage?>(null) }
     var editingMessageId by rememberSaveable(chat.id) { mutableStateOf<String?>(null) }
+    var editingMessage by remember(chat.id) { mutableStateOf<FamilyChatMessage?>(null) }
+    fun saveDraftPreference(value: String) {
+        prefs.edit().putString("draft_" + chat.id, value).apply()
+    }
+    fun cancelEditing() {
+        editingMessageId = null
+        editingMessage = null
+        draft = prefs.getString("draft_" + chat.id, "") ?: ""
+    }
+    // Photo send state: picked photo, upload progress, failed text sends.
+    var pendingPhoto by remember(chat.id) { mutableStateOf<PendingPhoto?>(null) }
+    var photoUploadPercent by remember(chat.id) { mutableStateOf<Int?>(null) }
+    var failedSends by remember(chat.id) { mutableStateOf(listOf<FailedSend>()) }
+    var fullPhotoMessage by remember(chat.id) { mutableStateOf<FamilyChatMessage?>(null) }
+    // Search-in-chat (loaded window only; the label says so honestly).
+    var searchOpen by remember(chat.id) { mutableStateOf(false) }
+    var searchQuery by remember(chat.id) { mutableStateOf("") }
+    var searchMatchIndex by remember(chat.id) { mutableIntStateOf(0) }
     var deleteTarget by remember { mutableStateOf<FamilyChatMessage?>(null) }
+    var showGroupInfo by remember(chat.id) { mutableStateOf(false) }
+    // Re-evaluate presence labels each minute while the room is open.
+    var presenceTick by remember(chat.id) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(chat.id) {
+        while (true) {
+            delay(30_000)
+            presenceTick = System.currentTimeMillis()
+        }
+    }
     var menuMessageId by remember { mutableStateOf<String?>(null) }
     var reactionPickerMessageId by remember { mutableStateOf<String?>(null) }
     var typingJob by remember { mutableStateOf<Job?>(null) }
@@ -1960,20 +2980,33 @@ private fun ChatScreen(
     }
     val messageListState = rememberLazyListState()
     var highlightedMessageId by remember { mutableStateOf<String?>(null) }
+    // GetContent needs no storage permission on any Android version.
+    val photoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            pendingPhoto = PendingPhoto(
+                uri = uri,
+                messageId = repository.newMessageId(chat.id)
+            )
+        }
+    }
     val loadOlderOffset = if (messages.size >= messageLimit) 1 else 0
-    LaunchedEffect(messages.size, othersTyping.isNotEmpty()) {
-        if (messages.isNotEmpty()) {
+    LaunchedEffect(messages.size, visibleCallEntries.size, othersTyping.isNotEmpty()) {
+        if (timeline.isNotEmpty()) {
             val lastVisibleIndex = messageListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
             val typingOffset = if (othersTyping.isNotEmpty()) 1 else 0
-            val lastIndex = messages.lastIndex + loadOlderOffset + typingOffset
+            val lastIndex = timeline.lastIndex + loadOlderOffset + typingOffset
             val wasNearBottom = lastVisibleIndex == null || lastVisibleIndex >= lastIndex - 2
             if (wasNearBottom) messageListState.animateScrollToItem(lastIndex)
         }
     }
     var pendingAnchorId by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(messages) {
+    LaunchedEffect(timeline) {
         val anchor = pendingAnchorId ?: return@LaunchedEffect
-        val index = messages.indexOfFirst { it.id == anchor }
+        val index = timeline.indexOfFirst {
+            it is ChatTimelineItem.Message && it.message.id == anchor
+        }
         if (index >= 0) {
             messageListState.scrollToItem(index + loadOlderOffset)
             pendingAnchorId = null
@@ -1985,8 +3018,41 @@ private fun ChatScreen(
             highlightedMessageId = null
         }
     }
-    val toneGenerator = remember { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 65) }
-    DisposableEffect(Unit) { onDispose { toneGenerator.release() } }
+    val searchMatches = remember(messages, searchQuery, searchOpen) {
+        val q = searchQuery.trim()
+        if (!searchOpen || q.isEmpty()) emptyList()
+        else messages.filter { !it.deleted && it.text.contains(q, ignoreCase = true) }
+    }
+    val currentSearchMatch = searchMatches.getOrNull(
+        searchMatchIndex.coerceIn(0, maxOf(0, searchMatches.lastIndex))
+    )
+    fun jumpToMessage(messageId: String) {
+        val index = timeline.indexOfFirst {
+            it is ChatTimelineItem.Message && it.message.id == messageId
+        }
+        if (index >= 0) {
+            highlightedMessageId = messageId
+            scope.launch {
+                messageListState.animateScrollToItem(index + loadOlderOffset)
+            }
+        }
+    }
+    fun jumpToSearchMatch(index: Int) {
+        if (searchMatches.isEmpty()) return
+        val wrapped = ((index % searchMatches.size) + searchMatches.size) %
+            searchMatches.size
+        searchMatchIndex = wrapped
+        jumpToMessage(searchMatches[wrapped].id)
+    }
+    // New query: land on the most recent match.
+    LaunchedEffect(searchQuery, searchOpen) {
+        if (searchOpen && searchQuery.isNotBlank() && searchMatches.isNotEmpty()) {
+            searchMatchIndex = searchMatches.lastIndex
+            jumpToMessage(searchMatches.last().id)
+        }
+    }
+    // Message text size from Settings (small / normal / large).
+    val messageFontSizeSp = messageFontSizeSp(prefs.getString("message_font_size", "normal") ?: "normal")
     // Track the open chat so the FCM service can suppress its notification.
     DisposableEffect(chat.id) {
         AppForegroundState.activeChatId = chat.id
@@ -2015,6 +3081,33 @@ private fun ChatScreen(
         val unread = messages.filter { it.senderId != uid && uid !in it.seenBy }.map { it.id }
         if (unread.isNotEmpty()) runCatching { repository.markSeen(chat.id, unread, uid) }
     }
+    // Subtle chime when a new message lands in the chat being read. The
+    // first loaded snapshot only seeds the known IDs, and "load older"
+    // messages are older than everything known, so neither chimes.
+    var knownMessageIds by remember(chat.id) { mutableStateOf<Set<String>?>(null) }
+    var knownMaxCreatedAt by remember(chat.id) { mutableLongStateOf(0L) }
+    LaunchedEffect(messages, chat.id) {
+        val known = knownMessageIds
+        if (known == null) {
+            if (messagesResult is LoadResult.Ready) {
+                knownMessageIds = messages.map { it.id }.toSet()
+                knownMaxCreatedAt = messages.maxOfOrNull { it.createdAtMillis } ?: 0L
+            }
+            return@LaunchedEffect
+        }
+        val hasNewIncoming = messages.any {
+            it.id !in known && it.senderId != uid && !it.deleted &&
+                it.createdAtMillis > knownMaxCreatedAt
+        }
+        knownMessageIds = known + messages.map { it.id }
+        knownMaxCreatedAt = maxOf(
+            knownMaxCreatedAt,
+            messages.maxOfOrNull { it.createdAtMillis } ?: 0L
+        )
+        if (hasNewIncoming && AppForegroundState.isForeground) {
+            AppSounds.playMessageReceived(context, inThatChat = true)
+        }
+    }
     DisposableEffect(chat.id) {
         onDispose {
             typingJob?.cancel()
@@ -2032,12 +3125,9 @@ private fun ChatScreen(
                 TextButton(onClick = {
                     deleteTarget = null
                     if (replyTarget?.id == target.id) replyTarget = null
-                    if (editingMessageId == target.id) {
-                        editingMessageId = null
-                        draft = ""
-                    }
+                    if (editingMessageId == target.id) cancelEditing()
                     scope.launch {
-                        runCatching { repository.deleteMessage(chat.id, target.id) }
+                        runCatching { repository.deleteMessage(chat.id, target) }
                             .onFailure { error = "message ဖျက်၍မရပါ။ ထပ်မံကြိုးစားပါ။" }
                     }
                 }) { Text("ဖျက်ရန်", color = MaterialTheme.colorScheme.error) }
@@ -2048,28 +3138,179 @@ private fun ChatScreen(
         )
     }
 
+    if (fullPhotoMessage != null) {
+        val photo = fullPhotoMessage!!
+        Dialog(onDismissRequest = { fullPhotoMessage = null }) {
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(Modifier.padding(12.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "ဓာတ်ပုံ",
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        IconButton(onClick = { fullPhotoMessage = null }) {
+                            Icon(Icons.Default.Close, contentDescription = "ပိတ်ရန်")
+                        }
+                    }
+                    AsyncImage(
+                        model = photo.imageUrl,
+                        contentDescription = photo.caption.ifBlank { "ဓာတ်ပုံ" },
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxWidth()
+                            .heightIn(max = 520.dp)
+                            .clip(MaterialTheme.shapes.medium)
+                    )
+                    if (photo.caption.isNotBlank()) {
+                        Text(
+                            photo.caption,
+                            modifier = Modifier.padding(top = 10.dp),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     val peerUser = usersById[chat.memberIds.firstOrNull { it != uid }]
+    val peerPresenceMillis = peerUser?.let { presenceByUid[it.uid] } ?: 0L
+    val peerPresence = presenceLabel(peerPresenceMillis, hideLastSeen, presenceTick)
     val headerSubtitle = when {
         othersTyping.isNotEmpty() -> "ရိုက်နေသည်…"
-        chat.type == "group" -> "အဖွဲ့ဝင် ${chat.memberIds.size} ဦး"
+        chat.type == "group" ->
+            "အဖွဲ့ဝင် ${burmeseDigits(chat.memberIds.size.toString())} ဦး · အချက်အလက် ကြည့်ရန် နှိပ်ပါ"
+        peerPresence.isNotBlank() -> peerPresence
         !peerUser?.username.isNullOrBlank() -> "@${peerUser?.username}"
         else -> ""
+    }
+    if (showGroupInfo && chat.type == "group") {
+        GroupInfoSheet(
+            chat = chat,
+            uid = uid,
+            repository = repository,
+            allUsers = allUsers,
+            usersById = usersById,
+            presenceByUid = presenceByUid,
+            hideLastSeen = hideLastSeen,
+            onDismiss = { showGroupInfo = false },
+            onLeftGroup = {
+                showGroupInfo = false
+                onBack()
+            }
+        )
     }
     // Receipts only under the last own message, not every bubble.
     val lastOwnMessageId = messages.lastOrNull { it.senderId == uid && !it.deleted }?.id
 
+    fun sendTextNow(
+        text: String,
+        replyToMessageId: String,
+        replyToText: String,
+        failedKey: String? = null
+    ) {
+        if (failedKey != null) {
+            failedSends = failedSends.filterNot { it.key == failedKey }
+        }
+        scope.launch {
+            try {
+                sendMutex.withLock {
+                    runCatching { repository.setTyping(chat.id, uid, false) }
+                    repository.sendTextMessage(
+                        chat.id, uid, text, replyToMessageId, replyToText
+                    )
+                    AppSounds.playMessageSent(context)
+                }
+            } catch (e: Exception) {
+                // Failed bubble with retry, instead of silently restoring
+                // text into a composer the user may have moved on from.
+                failedSends = failedSends + FailedSend(
+                    key = failedKey ?: java.util.UUID.randomUUID().toString(),
+                    text = text,
+                    replyToMessageId = replyToMessageId,
+                    replyToText = replyToText
+                )
+                AppSounds.playError(context)
+                error = "message ပို့၍မရပါ။ အောက်တွင် ထပ်ပို့နိုင်ပါသည်။"
+            }
+        }
+    }
+
+    fun sendPhotoNow(photo: PendingPhoto) {
+        pendingPhoto = photo.copy(failed = false)
+        photoUploadPercent = 0
+        scope.launch {
+            try {
+                sendMutex.withLock {
+                    runCatching { repository.setTyping(chat.id, uid, false) }
+                    repository.sendImageMessage(
+                        context = context,
+                        chatId = chat.id,
+                        senderId = uid,
+                        messageId = photo.messageId,
+                        photoUri = photo.uri,
+                        rawCaption = photo.caption,
+                        replyToMessageId = photo.replyToMessageId,
+                        replyToText = photo.replyToText,
+                        onProgress = { photoUploadPercent = it }
+                    )
+                }
+                if (pendingPhoto?.messageId == photo.messageId) pendingPhoto = null
+                AppSounds.playMessageSent(context)
+            } catch (e: Exception) {
+                // Keep the same pre-generated id + caption for retry.
+                pendingPhoto = photo.copy(failed = true)
+                AppSounds.playError(context)
+                error = if (isPermissionDenied(e)) {
+                    "ဓာတ်ပုံ ပို့၍မရပါ။ Firestore/Storage rules အသစ် publish လုပ်ရန် လိုအပ်နိုင်ပါသည်။"
+                } else {
+                    "ဓာတ်ပုံ ပို့၍မရပါ။ အင်တာနက်စစ်ပြီး ထပ်ပို့ပါ။"
+                }
+            } finally {
+                photoUploadPercent = null
+            }
+        }
+    }
+
     Scaffold(
         topBar = {
+          Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
             TopAppBar(
                 title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        AvatarImage(
-                            photoUrl = peerPhotoUrl,
-                            name = title,
-                            seed = peerUser?.uid ?: chat.id,
-                            size = 40.dp,
-                            isGroup = chat.type == "group"
-                        )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = if (chat.type == "group") {
+                            Modifier.clip(MaterialTheme.shapes.medium)
+                                .clickable { showGroupInfo = true }
+                                .semantics {
+                                    contentDescription = "အဖွဲ့ အချက်အလက် ကြည့်ရန်"
+                                }
+                                .padding(end = 8.dp)
+                        } else {
+                            Modifier
+                        }
+                    ) {
+                        Box {
+                            AvatarImage(
+                                photoUrl = peerPhotoUrl,
+                                name = title,
+                                seed = peerUser?.uid ?: chat.id,
+                                size = 40.dp,
+                                isGroup = chat.type == "group"
+                            )
+                            if (chat.type == "direct") {
+                                Box(Modifier.align(Alignment.BottomEnd)) {
+                                    PresenceDot(peerPresenceMillis, hideLastSeen)
+                                }
+                            }
+                        }
                         Spacer(Modifier.width(10.dp))
                         Column {
                             Text(
@@ -2101,6 +3342,15 @@ private fun ChatScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = {
+                        searchOpen = !searchOpen
+                        if (!searchOpen) searchQuery = ""
+                    }) {
+                        Icon(
+                            Icons.Default.Search,
+                            contentDescription = "ဒီ Chat ထဲတွင် ရှာရန်"
+                        )
+                    }
                     // Calls are 1-to-1 only; hide the buttons in group chats
                     // instead of erroring after a tap.
                     if (chat.type == "direct") {
@@ -2116,6 +3366,77 @@ private fun ChatScreen(
                     containerColor = MaterialTheme.colorScheme.surface
                 )
             )
+            if (searchOpen) {
+                Column(
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            shape = RoundedCornerShape(24.dp),
+                            placeholder = { Text("ဖွင့်ထားသော message များထဲတွင်သာ ရှာရန်") },
+                            leadingIcon = {
+                                Icon(Icons.Default.Search, contentDescription = null)
+                            }
+                        )
+                        IconButton(
+                            onClick = { jumpToSearchMatch(searchMatchIndex - 1) },
+                            enabled = searchMatches.isNotEmpty()
+                        ) {
+                            Icon(
+                                Icons.Default.KeyboardArrowUp,
+                                contentDescription = "အရင် ကိုက်ညီမှု"
+                            )
+                        }
+                        IconButton(
+                            onClick = { jumpToSearchMatch(searchMatchIndex + 1) },
+                            enabled = searchMatches.isNotEmpty()
+                        ) {
+                            Icon(
+                                Icons.Default.KeyboardArrowDown,
+                                contentDescription = "နောက် ကိုက်ညီမှု"
+                            )
+                        }
+                        IconButton(onClick = {
+                            searchOpen = false
+                            searchQuery = ""
+                        }) {
+                            Icon(Icons.Default.Close, contentDescription = "ရှာဖွေမှု ပိတ်ရန်")
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(top = 2.dp)
+                    ) {
+                        Text(
+                            when {
+                                searchQuery.isBlank() ->
+                                    "ဖွင့်ထားသော message ${burmeseDigits(messages.size.toString())} ခုထဲတွင်သာ ရှာပါသည်။"
+                                searchMatches.isEmpty() ->
+                                    "ဖွင့်ထားသော message များထဲတွင် ကိုက်ညီမှု မရှိပါ။"
+                                else -> burmeseDigits(
+                                    "${searchMatchIndex.coerceIn(0, searchMatches.lastIndex) + 1}" +
+                                        " / ${searchMatches.size}"
+                                ) + " ကိုက်ညီမှု (ဖွင့်ထားသည်များထဲတွင်သာ)"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (messages.size >= messageLimit) {
+                            TextButton(onClick = {
+                                pendingAnchorId = messages.firstOrNull()?.id
+                                messageLimit += 100L
+                            }) { Text("အရင် message များ ထပ်ဖွင့်ရန်") }
+                        }
+                    }
+                }
+            }
+          }
         },
         bottomBar = {
             Column(
@@ -2141,15 +3462,14 @@ private fun ChatScreen(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                "message ပြင်နေသည်",
+                                if (editingMessage?.type == "image") {
+                                    "ဓာတ်ပုံ caption ပြင်နေသည်"
+                                } else "message ပြင်နေသည်",
                                 modifier = Modifier.weight(1f),
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 style = MaterialTheme.typography.bodySmall
                             )
-                            IconButton(onClick = {
-                                editingMessageId = null
-                                draft = ""
-                            }) {
+                            IconButton(onClick = { cancelEditing() }) {
                                 Icon(Icons.Default.Close, contentDescription = "ပြင်ခြင်း မလုပ်တော့ပါ")
                             }
                         }
@@ -2186,7 +3506,78 @@ private fun ChatScreen(
                         }
                     }
                 }
+                if (pendingPhoto != null && editingMessageId == null) {
+                    val photo = pendingPhoto!!
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = if (photo.failed) {
+                            MaterialTheme.colorScheme.errorContainer
+                        } else MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                    ) {
+                        Row(
+                            Modifier.padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            AsyncImage(
+                                model = photo.uri,
+                                contentDescription = "ပို့မည့် ဓာတ်ပုံ",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(52.dp)
+                                    .clip(MaterialTheme.shapes.small)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    when {
+                                        photoUploadPercent != null ->
+                                            "ဓာတ်ပုံ ပို့နေသည်… " + burmeseDigits(
+                                                (photoUploadPercent ?: 0).toString()
+                                            ) + "%"
+                                        photo.failed ->
+                                            "ဓာတ်ပုံ ပို့မရပါ။ ထပ်ပို့ရန် ပို့ရန် နှိပ်ပါ။"
+                                        else -> "ဓာတ်ပုံ အဆင်သင့် — caption ရေးပြီး ပို့ပါ။"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (photo.failed) {
+                                        MaterialTheme.colorScheme.onErrorContainer
+                                    } else MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                if (photoUploadPercent != null) {
+                                    LinearProgressIndicator(
+                                        progress = { (photoUploadPercent ?: 0) / 100f },
+                                        modifier = Modifier.fillMaxWidth()
+                                            .padding(top = 6.dp)
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = { pendingPhoto = null },
+                                enabled = photoUploadPercent == null
+                            ) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "ဓာတ်ပုံ မပို့တော့ပါ"
+                                )
+                            }
+                        }
+                    }
+                }
                 Row(verticalAlignment = Alignment.Bottom) {
+                    if (editingMessageId == null) {
+                        IconButton(
+                            onClick = { photoPicker.launch("image/*") },
+                            enabled = photoUploadPercent == null,
+                            modifier = Modifier.size(52.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Image,
+                                contentDescription = "ဓာတ်ပုံ ရွေးရန်",
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                    }
                     Surface(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(26.dp),
@@ -2199,6 +3590,7 @@ private fun ChatScreen(
                                 if (it.length <= 4000) {
                                     draft = it
                                     if (editingMessageId == null) {
+                                        saveDraftPreference(it)
                                         typingJob?.cancel()
                                         typingJob = scope.launch {
                                             delay(250)
@@ -2214,7 +3606,17 @@ private fun ChatScreen(
                                 }
                             },
                             modifier = Modifier.fillMaxWidth(),
-                            placeholder = { Text("message ရေးရန်…") },
+                            placeholder = {
+                                Text(
+                                    when {
+                                        editingMessage?.type == "image" ->
+                                            "caption ရေးရန်… (မရေးလည်းရသည်)"
+                                        pendingPhoto != null ->
+                                            "caption ရေးရန်… (မရေးလည်းရသည်)"
+                                        else -> "message ရေးရန်…"
+                                    }
+                                )
+                            },
                             maxLines = 4,
                             colors = TextFieldDefaults.colors(
                                 focusedContainerColor = Color.Transparent,
@@ -2227,54 +3629,54 @@ private fun ChatScreen(
                         )
                     }
                     Spacer(Modifier.width(8.dp))
-                    val sendEnabled = draft.isNotBlank()
+                    val sendEnabled = photoUploadPercent == null &&
+                        (draft.isNotBlank() || pendingPhoto != null ||
+                            editingMessage?.type == "image")
                     FilledIconButton(
                         onClick = {
                             val textToSend = draft.trim()
-                            if (textToSend.isEmpty()) return@FilledIconButton
+                            val editing = editingMessage
                             val editingId = editingMessageId
-                            if (editingId != null) {
-                                scope.launch {
-                                    runCatching { repository.editMessage(chat.id, editingId, textToSend) }
-                                        .onSuccess {
-                                            if (editingMessageId == editingId) {
-                                                editingMessageId = null
-                                                draft = ""
-                                            }
-                                        }
-                                        .onFailure { error = "message ပြင်၍မရပါ။ ထပ်မံကြိုးစားပါ။" }
+                            if (editingId != null && editing != null) {
+                                if (textToSend.isEmpty() && editing.type != "image") {
+                                    return@FilledIconButton
                                 }
+                                scope.launch {
+                                    runCatching {
+                                        repository.editMessage(chat.id, editing, textToSend)
+                                    }.onSuccess {
+                                        if (editingMessageId == editingId) cancelEditing()
+                                    }.onFailure {
+                                        error = "message ပြင်၍မရပါ။ ထပ်မံကြိုးစားပါ။"
+                                    }
+                                }
+                            } else if (pendingPhoto != null) {
+                                val photo = pendingPhoto!!.copy(
+                                    caption = textToSend,
+                                    replyToMessageId = replyTarget?.id.orEmpty(),
+                                    replyToText = replyTarget?.text.orEmpty()
+                                )
+                                draft = ""
+                                saveDraftPreference("")
+                                replyTarget = null
+                                typingJob?.cancel()
+                                typingJob = null
+                                sendPhotoNow(photo)
                             } else {
+                                if (textToSend.isEmpty()) return@FilledIconButton
                                 val replyToSend = replyTarget
                                 // Clear immediately, but keep Send available for the
                                 // next draft even while this message is uploading.
                                 draft = ""
+                                saveDraftPreference("")
                                 replyTarget = null
                                 typingJob?.cancel()
                                 typingJob = null
-                                scope.launch {
-                                    try {
-                                        sendMutex.withLock {
-                                            runCatching { repository.setTyping(chat.id, uid, false) }
-                                            repository.sendTextMessage(
-                                                chat.id, uid, textToSend,
-                                                replyToSend?.id.orEmpty(),
-                                                replyToSend?.text.orEmpty()
-                                            )
-                                            if (prefs.getBoolean("send_sound", true)) {
-                                                toneGenerator.startTone(ToneGenerator.TONE_PROP_ACK, 90)
-                                            }
-                                        }
-                                    } catch (e: Exception) {
-                                        // Do not overwrite a newer draft typed while
-                                        // this send was in flight.
-                                        if (draft.isBlank()) {
-                                            draft = textToSend
-                                            replyTarget = replyToSend
-                                        }
-                                        error = "message ပို့၍မရပါ။ ထပ်မံကြိုးစားပါ။"
-                                    }
-                                }
+                                sendTextNow(
+                                    textToSend,
+                                    replyToSend?.id.orEmpty(),
+                                    replyToSend?.text.orEmpty()
+                                )
                             }
                         },
                         enabled = sendEnabled,
@@ -2295,7 +3697,7 @@ private fun ChatScreen(
                 }
                 if (draft.length > 3500) {
                     Text(
-                        "${draft.length}/4000",
+                        burmeseDigits("${draft.length}/4000"),
                         style = MaterialTheme.typography.labelSmall,
                         color = if (draft.length >= 4000) MaterialTheme.colorScheme.error
                         else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2308,7 +3710,7 @@ private fun ChatScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
-        if (messages.isEmpty()) {
+        if (messages.isEmpty() && visibleCallEntries.isEmpty() && failedSends.isEmpty()) {
             Box(
                 Modifier.fillMaxSize().padding(padding).padding(24.dp),
                 contentAlignment = Alignment.Center
@@ -2352,7 +3754,20 @@ private fun ChatScreen(
                         }
                     }
                 }
-                itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
+                items(
+                    timeline,
+                    key = { item ->
+                        when (item) {
+                            is ChatTimelineItem.Call -> "call:${item.call.id}"
+                            is ChatTimelineItem.Message -> item.message.id
+                        }
+                    }
+                ) { item ->
+                    when (item) {
+                        is ChatTimelineItem.Call -> CallLogEntryRow(item.call, uid)
+                        is ChatTimelineItem.Message -> {
+                            val index = item.index
+                            val message = item.message
                     val own = message.senderId == uid
                     val prev = messages.getOrNull(index - 1)
                     val next = messages.getOrNull(index + 1)
@@ -2395,7 +3810,8 @@ private fun ChatScreen(
                                 modifier = Modifier.padding(start = 8.dp, bottom = 2.dp)
                             )
                         }
-                        val isHighlighted = highlightedMessageId == message.id
+                        val isHighlighted = highlightedMessageId == message.id ||
+                            currentSearchMatch?.id == message.id
                         val bubbleColor by animateColorAsState(
                             targetValue = when {
                                 isHighlighted -> Gold
@@ -2452,7 +3868,9 @@ private fun ChatScreen(
                                                     onDragEnd = {
                                                         if (horizontalDrag >= 64f) {
                                                             replyTarget = message
-                                                            editingMessageId = null
+                                                            if (editingMessageId != null) {
+                                                                cancelEditing()
+                                                            }
                                                             menuMessageId = null
                                                             reactionPickerMessageId = null
                                                         }
@@ -2477,7 +3895,10 @@ private fun ChatScreen(
                                         border = if (!own && !isHighlighted) {
                                             BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                                         } else null,
-                                        modifier = bubbleModifier
+                                        modifier = bubbleModifier.then(
+                                            if (message.pending) Modifier.alpha(0.65f)
+                                            else Modifier
+                                        )
                                     ) {
                                         Column(
                                             Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
@@ -2508,17 +3929,22 @@ private fun ChatScreen(
                                                             MaterialTheme.colorScheme.primaryContainer
                                                         },
                                                         modifier = Modifier.padding(bottom = 6.dp)
+                                                            .semantics {
+                                                                contentDescription =
+                                                                    "မူရင်း message သို့ သွားရန်"
+                                                            }
                                                             .clickable {
-                                                                val originalIndex = messages.indexOfFirst {
-                                                                    it.id == message.replyToMessageId
-                                                                }
-                                                                if (originalIndex >= 0) {
-                                                                    scope.launch {
-                                                                        messageListState.animateScrollToItem(
-                                                                            originalIndex + loadOlderOffset
-                                                                        )
+                                                                if (messages.any {
+                                                                        it.id == message.replyToMessageId
                                                                     }
-                                                                    highlightedMessageId = message.replyToMessageId
+                                                                ) {
+                                                                    jumpToMessage(
+                                                                        message.replyToMessageId
+                                                                    )
+                                                                } else {
+                                                                    error = "မူရင်း message ကို " +
+                                                                        "ဖွင့်ထားသည်များထဲတွင် မတွေ့ပါ။ " +
+                                                                        "အရင် message များ ထပ်ဖွင့်ပါ။"
                                                                 }
                                                             }
                                                     ) {
@@ -2535,15 +3961,56 @@ private fun ChatScreen(
                                                         )
                                                     }
                                                 }
-                                                Text(
-                                                    message.text,
-                                                    color = when {
-                                                        isHighlighted -> Navy
-                                                        own -> outgoingTextColor
-                                                        else -> MaterialTheme.colorScheme.onSurface
-                                                    },
-                                                    style = MaterialTheme.typography.bodyLarge
-                                                )
+                                                val bubbleTextColor = when {
+                                                    isHighlighted -> Navy
+                                                    own -> outgoingTextColor
+                                                    else -> MaterialTheme.colorScheme.onSurface
+                                                }
+                                                val bubbleTextStyle =
+                                                    MaterialTheme.typography.bodyLarge.copy(
+                                                        fontSize = messageFontSizeSp.sp,
+                                                        lineHeight = (messageFontSizeSp * 1.55f).sp
+                                                    )
+                                                if (message.isImage) {
+                                                    val ratio = if (message.imageWidth > 0 &&
+                                                        message.imageHeight > 0
+                                                    ) {
+                                                        (message.imageWidth.toFloat() /
+                                                            message.imageHeight.toFloat())
+                                                            .coerceIn(0.5f, 2f)
+                                                    } else 4f / 3f
+                                                    AsyncImage(
+                                                        model = message.imageUrl,
+                                                        contentDescription =
+                                                            message.caption.ifBlank { "ဓာတ်ပုံ" },
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.width(232.dp)
+                                                            .aspectRatio(ratio)
+                                                            .clip(MaterialTheme.shapes.medium)
+                                                            .combinedClickable(
+                                                                onClick = {
+                                                                    fullPhotoMessage = message
+                                                                },
+                                                                onLongClick = {
+                                                                    menuMessageId = message.id
+                                                                }
+                                                            )
+                                                    )
+                                                    if (message.caption.isNotBlank()) {
+                                                        Spacer(Modifier.height(6.dp))
+                                                        LinkifiedText(
+                                                            text = message.caption,
+                                                            color = bubbleTextColor,
+                                                            style = bubbleTextStyle
+                                                        )
+                                                    }
+                                                } else {
+                                                    LinkifiedText(
+                                                        text = message.text,
+                                                        color = bubbleTextColor,
+                                                        style = bubbleTextStyle
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -2558,7 +4025,7 @@ private fun ChatScreen(
                                             leadingIcon = { Icon(Icons.Default.Reply, contentDescription = null) },
                                             onClick = {
                                                 menuMessageId = null
-                                                editingMessageId = null
+                                                if (editingMessageId != null) cancelEditing()
                                                 replyTarget = message
                                             }
                                         )
@@ -2575,13 +4042,22 @@ private fun ChatScreen(
                                         )
                                         if (own) {
                                             DropdownMenuItem(
-                                                text = { Text("ပြင်ရန်") },
+                                                text = {
+                                                Text(
+                                                    if (message.type == "image") {
+                                                        "caption ပြင်ရန်"
+                                                    } else "ပြင်ရန်"
+                                                )
+                                            },
                                                 leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
                                                 onClick = {
                                                     menuMessageId = null
                                                     replyTarget = null
                                                     editingMessageId = message.id
-                                                    draft = message.text
+                                                    editingMessage = message
+                                                    draft = if (message.type == "image") {
+                                                        message.caption
+                                                    } else message.text
                                                 }
                                             )
                                             DropdownMenuItem(
@@ -2622,6 +4098,13 @@ private fun ChatScreen(
                                             Row(Modifier.padding(horizontal = 6.dp)) {
                                                 rowEmojis.forEach { emoji ->
                                                     TextButton(
+                                                        modifier = Modifier.semantics {
+                                                            contentDescription =
+                                                                reactionLabel(emoji) +
+                                                                    if (message.reactions[uid] == emoji) {
+                                                                        " (ရွေးထားသည်)"
+                                                                    } else ""
+                                                        },
                                                         contentPadding = PaddingValues(
                                                             horizontal = 6.dp, vertical = 2.dp
                                                         ),
@@ -2634,7 +4117,12 @@ private fun ChatScreen(
                                                                         chat.id, message.id, uid,
                                                                         if (selected) null else emoji
                                                                     )
+                                                                }.onSuccess {
+                                                                    if (!selected) {
+                                                                        AppSounds.playReactionPop(context)
+                                                                    }
                                                                 }.onFailure {
+                                                                    AppSounds.playError(context)
                                                                     error = "တုံ့ပြန်မှု မအောင်မြင်ပါ။"
                                                                 }
                                                             }
@@ -2656,17 +4144,27 @@ private fun ChatScreen(
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 modifier = Modifier.offset(y = (-6).dp)
                                     .padding(start = if (own) 0.dp else 8.dp, end = if (own) 8.dp else 0.dp)
+                                    .semantics {
+                                        contentDescription =
+                                            message.reactions.entries.groupBy { it.value }
+                                                .entries.joinToString(", ") { (emoji, entries) ->
+                                                    reactionLabel(emoji) + " " +
+                                                        burmeseDigits(entries.size.toString())
+                                                }
+                                    }
                             ) {
                                 Text(
                                     message.reactions.entries.groupBy { it.value }.entries
-                                        .joinToString("  ") { (emoji, entries) -> "$emoji ${entries.size}" },
+                                        .joinToString("  ") { (emoji, entries) ->
+                                            "$emoji ${burmeseDigits(entries.size.toString())}"
+                                        },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                                 )
                             }
                         }
-                        val showReceipt = own && message.id == lastOwnMessageId
+                        val showReceipt = own && (message.id == lastOwnMessageId || message.pending)
                         if (!sameNext || showReceipt) {
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -2696,8 +4194,9 @@ private fun ChatScreen(
                                     val delivered = message.deliveredTo.any { it != uid }
                                     Text(
                                         when {
+                                            message.pending -> "ပို့နေသည်…"
                                             chat.type == "group" && seenCount > 0 ->
-                                                "ကြည့်ပြီး $seenCount ဦး"
+                                                "ကြည့်ပြီး ${burmeseDigits(seenCount.toString())} ဦး"
                                             seenCount > 0 -> "ကြည့်ပြီး"
                                             delivered -> "ရောက်ပြီး"
                                             else -> "ပို့ပြီး"
@@ -2711,6 +4210,59 @@ private fun ChatScreen(
                                         fontWeight = if (seenCount > 0) FontWeight.SemiBold
                                         else FontWeight.Normal
                                     )
+                                }
+                            }
+                        }
+                    }
+                        }
+                    }
+                }
+                items(failedSends, key = { "failed:" + it.key }) { failed ->
+                    Column(
+                        Modifier.fillMaxWidth().padding(top = 8.dp),
+                        horizontalAlignment = Alignment.End
+                    ) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            shape = RoundedCornerShape(
+                                topStart = 18.dp, topEnd = 18.dp,
+                                bottomEnd = 4.dp, bottomStart = 18.dp
+                            ),
+                            modifier = Modifier.widthIn(max = 300.dp)
+                        ) {
+                            Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) {
+                                Text(
+                                    failed.text,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        fontSize = messageFontSizeSp.sp,
+                                        lineHeight = (messageFontSizeSp * 1.55f).sp
+                                    )
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(top = 4.dp)
+                                ) {
+                                    Text(
+                                        "ပို့မရပါ",
+                                        color = MaterialTheme.colorScheme.error,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TextButton(onClick = {
+                                        sendTextNow(
+                                            failed.text,
+                                            failed.replyToMessageId,
+                                            failed.replyToText,
+                                            failedKey = failed.key
+                                        )
+                                    }) { Text("ထပ်ပို့ရန်") }
+                                    TextButton(onClick = {
+                                        failedSends = failedSends.filterNot {
+                                            it.key == failed.key
+                                        }
+                                    }) { Text("ဖျက်ရန်") }
                                 }
                             }
                         }
@@ -2746,6 +4298,79 @@ private fun ChatScreen(
             }
         }
     }
+}
+
+/** Burmese screen-reader label for a reaction emoji. */
+private fun reactionLabel(emoji: String): String = when (emoji) {
+    "👍" -> "သဘောကျသည်"
+    "❤️" -> "ချစ်သည်"
+    "😂" -> "ရယ်စရာ"
+    "😮" -> "အံ့သြသည်"
+    "😢" -> "ဝမ်းနည်းသည်"
+    "😡" -> "စိတ်ဆိုးသည်"
+    "🙏" -> "ကျေးဇူးတင်သည်"
+    "🔥" -> "အရမ်းမိုက်သည်"
+    else -> "တုံ့ပြန်မှု"
+}
+
+private val LinkPattern = Regex(
+    """(?i)\b(?:https?://|www\.)[^\s<>"']+|(?:\+95|0)9[\d\s-]{7,12}\d"""
+)
+
+/**
+ * Message text with tappable URLs and Myanmar phone numbers. Only
+ * http(s)/www links and +95/09 mobiles are linkified; everything else
+ * renders as plain text (no HTML, so nothing can inject markup).
+ */
+@Composable
+private fun LinkifiedText(text: String, color: Color, style: TextStyle) {
+    val context = LocalContext.current
+    val annotated = remember(text, color) {
+        buildAnnotatedString {
+            var last = 0
+            for (match in LinkPattern.findAll(text)) {
+                var shown = match.value
+                // Sentence punctuation after a URL is not part of it.
+                while (shown.isNotEmpty() && shown.last() in ".,;:!?)]}") {
+                    shown = shown.dropLast(1)
+                }
+                if (shown.isEmpty()) continue
+                val start = match.range.first
+                if (start > last) append(text.substring(last, start))
+                val isPhone = !shown.contains("://") &&
+                    !shown.startsWith("www.", ignoreCase = true)
+                val href = when {
+                    isPhone -> "tel:" + shown.replace(Regex("[\\s-]"), "")
+                    shown.startsWith("www.", ignoreCase = true) -> "https://$shown"
+                    else -> shown
+                }
+                pushStringAnnotation("LINK", href)
+                withStyle(
+                    SpanStyle(
+                        color = color,
+                        textDecoration = TextDecoration.Underline
+                    )
+                ) { append(shown) }
+                pop()
+                last = start + shown.length
+            }
+            if (last < text.length) append(text.substring(last))
+        }
+    }
+    ClickableText(
+        text = annotated,
+        style = style.copy(color = color),
+        onClick = { offset ->
+            annotated.getStringAnnotations("LINK", offset, offset)
+                .firstOrNull()?.let { annotation ->
+                    runCatching {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse(annotation.item))
+                        )
+                    }
+                }
+        }
+    )
 }
 
 @Composable
@@ -2868,20 +4493,20 @@ private fun isYesterday(millis: Long): Boolean {
 
 private fun formatMessageTime(millis: Long): String {
     if (millis <= 0L) return ""
-    return java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
-        .format(java.util.Date(millis))
+    return burmeseDigits(
+        java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+            .format(java.util.Date(millis))
+    )
 }
 
 private fun formatChatListTime(millis: Long): String {
     if (millis <= 0L) return ""
     val now = System.currentTimeMillis()
-    val pattern = when {
-        sameDay(millis, now) -> "HH:mm"
-        isYesterday(millis) -> return "မနေ့က"
-        else -> "d MMM"
+    return when {
+        sameDay(millis, now) -> formatMessageTime(millis)
+        isYesterday(millis) -> "မနေ့က"
+        else -> burmeseDateLabel(millis)
     }
-    return java.text.SimpleDateFormat(pattern, java.util.Locale.getDefault())
-        .format(java.util.Date(millis))
 }
 
 private fun formatDateChip(millis: Long): String {
@@ -2889,7 +4514,6 @@ private fun formatDateChip(millis: Long): String {
     return when {
         sameDay(millis, now) -> "ယနေ့"
         isYesterday(millis) -> "မနေ့က"
-        else -> java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.getDefault())
-            .format(java.util.Date(millis))
+        else -> burmeseDateLabel(millis, withYear = true)
     }
 }

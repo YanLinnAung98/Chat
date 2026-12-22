@@ -18,5 +18,30 @@ service firebase.storage {
         && request.resource.contentType.matches('image/(jpeg|png|webp)');
       allow delete: if request.auth != null && request.auth.uid == uid;
     }
+
+    // Photo messages (v0.5.0 batch B): chats/{chatId}/{uid}/{messageId}.jpg
+    // Only members of that chat (per the Firestore chat document) may
+    // read; a member who was removed from the group loses access, and
+    // non-members get nothing even with a guessed path. Uploads go only
+    // into the sender's own segment, are capped at 2 MB (clients
+    // compress to ~1280px JPEG first), and must be raster images.
+    // Update is allowed on the same path so a failed send can retry
+    // with its pre-generated message id and overwrite its own object.
+    // Delete is own-segment only (best-effort cleanup on message delete).
+    match /chats/{chatId}/{uid}/{fileName} {
+      allow read: if request.auth != null
+        && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
+        && request.auth.uid in firestore.get(
+          /databases/(default)/documents/chats/$(chatId)).data.memberIds;
+      allow create, update: if request.auth != null
+        && request.auth.uid == uid
+        && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
+        && request.auth.uid in firestore.get(
+          /databases/(default)/documents/chats/$(chatId)).data.memberIds
+        && fileName.matches('^[A-Za-z0-9_-]{1,128}[.]jpg$')
+        && request.resource.size < 2 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
   }
 }

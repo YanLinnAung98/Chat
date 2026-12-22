@@ -10,6 +10,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -27,7 +32,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -89,12 +96,35 @@ fun NativeCallScreen(
     var cameraEnabled by rememberSaveable(callSessionKey) {
         mutableStateOf(mode == "video" && callPrefs.getBoolean("camera_default", true))
     }
-    var speakerOn by rememberSaveable(callSessionKey) { mutableStateOf(mode == "video") }
+    var speakerOn by rememberSaveable(callSessionKey) {
+        mutableStateOf(
+            when (callPrefs.getString("speaker_default", "auto")) {
+                "speaker" -> true
+                "earpiece" -> false
+                else -> mode == "video"
+            }
+        )
+    }
     var remoteVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
     var localVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
     var room by remember { mutableStateOf<Room?>(null) }
     var roomConnected by remember { mutableStateOf(false) }
     var closing by remember { mutableStateOf(false) }
+    // Call tones fire at most once per call screen, whichever path ends it.
+    var endedTonePlayed by remember { mutableStateOf(false) }
+    var errorTonePlayed by remember { mutableStateOf(false) }
+    fun playEndedToneOnce() {
+        if (!endedTonePlayed && !errorTonePlayed) {
+            endedTonePlayed = true
+            AppSounds.playCallEnded(context)
+        }
+    }
+    fun playErrorToneOnce() {
+        if (!errorTonePlayed) {
+            errorTonePlayed = true
+            AppSounds.playError(context, callRelated = true)
+        }
+    }
     val permissions = if (mode == "video" && cameraEnabled) {
         arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
     } else {
@@ -152,6 +182,7 @@ fun NativeCallScreen(
         }
         pendingCameraEnable = false
         if (!permissionsGranted) {
+            playErrorToneOnce()
             error = "Call အတွက် Microphone နှင့် လိုအပ်ပါက Camera Permission ပေးပါ။"
             localTerminal = true
             // Do not leave the peer ringing/active when we cannot join.
@@ -166,6 +197,8 @@ fun NativeCallScreen(
     fun endCall() {
         if (closing) return
         closing = true
+        AppSounds.stopLoop(context)
+        playEndedToneOnce()
         // Close the UI immediately; Firestore queues the write offline.
         val id = callId ?: if (isIncoming) null else outgoingCallId
         if (!localTerminal && id != null) {
@@ -194,11 +227,36 @@ fun NativeCallScreen(
         }
     }
 
-    // Keep the screen on during a video call.
-    DisposableEffect(mode) {
+    // Keep the screen on during a video call, and during audio calls too
+    // when the user enabled that in Settings.
+    val keepScreenOn = mode == "video" || callPrefs.getBoolean("keep_screen_on_call", false)
+    DisposableEffect(keepScreenOn) {
         val window = (context as? ComponentActivity)?.window
-        if (mode == "video") window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (keepScreenOn) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
+
+    // Outgoing ringback: loops while the callee's phone is ringing, stops
+    // the moment the call connects, errors, times out, or this screen goes
+    // away. Incoming calls never play ringback.
+    LaunchedEffect(isIncoming, callCreated, callActive, localTerminal, closing) {
+        if (!isIncoming && callCreated && !callActive && !localTerminal && !closing) {
+            applySpeakerRoute(speakerOn)
+            AppSounds.startRingback(context, outgoingCallId)
+        } else if (!isIncoming) {
+            AppSounds.stopLoopForCall(context, outgoingCallId)
+        }
+    }
+
+    // Connected tone exactly on the ringing -> active transition (not on
+    // rotation restore, where the call was already active).
+    var wasActive by remember { mutableStateOf(callActive) }
+    LaunchedEffect(callActive) {
+        if (callActive && !wasActive) {
+            AppSounds.stopLoop(context)
+            AppSounds.playCallConnected(context)
+        }
+        wasActive = callActive
     }
 
     LaunchedEffect(Unit) {
@@ -211,6 +269,8 @@ fun NativeCallScreen(
         delay(45_000)
         if (!callActive && !closing && !localTerminal) {
             localTerminal = true
+            AppSounds.stopLoop(context)
+            playEndedToneOnce()
             status = "ဖြေဆိုမှုမရှိပါ"
             repository.updateStatusFireAndForget(callId!!, "ended", localUid)
             CallForegroundService.stop(context)
@@ -291,6 +351,8 @@ fun NativeCallScreen(
             // shared Firestore call just because this screen/effect is recreated.
             throw e
         } catch (e: Exception) {
+            AppSounds.stopLoop(context)
+            playErrorToneOnce()
             error = (e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName) +
                 " [stage: " + stage + "]"
             roomConnected = false
@@ -323,6 +385,7 @@ fun NativeCallScreen(
                     if (event.track == remoteVideoTrack) remoteVideoTrack = null
                 }
                 is RoomEvent.ParticipantConnected -> {
+                    AppSounds.stopLoop(context)
                     peerJoined = true
                     if (!callActive) {
                         callActive = true
@@ -347,6 +410,8 @@ fun NativeCallScreen(
                             if (!peerJoined && !closing && !localTerminal) {
                                 status = "ခေါ်ဆိုမှု ပြီးဆုံးပြီ"
                                 closing = true
+                                AppSounds.stopLoop(context)
+                                playEndedToneOnce()
                                 callId?.let { repository.updateStatusFireAndForget(it, "ended", localUid) }
                                 CallForegroundService.stop(context)
                                 onClose()
@@ -370,6 +435,8 @@ fun NativeCallScreen(
                     if (!closing && !localTerminal) {
                         // Unexpected drop: end the shared call, keep the
                         // reason visible instead of vanishing silently.
+                        AppSounds.stopLoop(context)
+                        playErrorToneOnce()
                         localTerminal = true
                         status = "ချိတ်ဆက်မှု ပြတ်တောက်သွားသည်"
                         callId?.let { repository.updateStatusFireAndForget(it, "ended", localUid) }
@@ -396,6 +463,8 @@ fun NativeCallScreen(
                     if (!closing && !localTerminal) {
                         status = "ငြင်းပယ်လိုက်သည်"
                         closing = true
+                        AppSounds.stopLoop(context)
+                        playEndedToneOnce()
                         CallForegroundService.stop(context)
                         onClose()
                     }
@@ -404,6 +473,8 @@ fun NativeCallScreen(
                     if (!closing && !localTerminal) {
                         status = "ခေါ်ဆိုမှု ပြီးဆုံးပြီ"
                         closing = true
+                        AppSounds.stopLoop(context)
+                        playEndedToneOnce()
                         CallForegroundService.stop(context)
                         onClose()
                     }
@@ -415,6 +486,7 @@ fun NativeCallScreen(
     val currentRoom by rememberUpdatedState(room)
     DisposableEffect(Unit) {
         onDispose {
+            AppSounds.stopLoop(context)
             currentRoom?.disconnect()
             currentRoom?.release()
             CallForegroundService.stop(context)
@@ -510,27 +582,69 @@ fun NativeCallScreen(
                         modifier = Modifier.padding(vertical = 12.dp)
                     ) {
                         val avatarSize = if (isLandscape) 72.dp else 160.dp
-                        if (peerPhotoUrl.isNotBlank()) {
-                            AsyncImage(
-                                model = peerPhotoUrl,
-                                contentDescription = peerName.ifBlank { "ခေါ်ဆိုနေသူ" },
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(avatarSize).clip(CircleShape)
-                                    .border(3.dp, callGold, CircleShape)
-                            )
-                        } else {
+                        // Ringing pulse: expanding gold ring + gentle avatar
+                        // breathing while waiting to connect; still once the
+                        // call is active (no judder, transform-only).
+                        val ringing = !callActive && !localTerminal
+                        val pulse = rememberInfiniteTransition(label = "call-avatar-pulse")
+                        val ringScale by pulse.animateFloat(
+                            initialValue = 1f,
+                            targetValue = 1.38f,
+                            animationSpec = infiniteRepeatable(tween(1400), RepeatMode.Restart),
+                            label = "ring-scale"
+                        )
+                        val ringAlpha by pulse.animateFloat(
+                            initialValue = 0.35f,
+                            targetValue = 0f,
+                            animationSpec = infiniteRepeatable(tween(1400), RepeatMode.Restart),
+                            label = "ring-alpha"
+                        )
+                        val avatarScale by pulse.animateFloat(
+                            initialValue = 1f,
+                            targetValue = 1.045f,
+                            animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+                            label = "avatar-scale"
+                        )
+                        Box(contentAlignment = Alignment.Center) {
                             Box(
-                                Modifier.size(avatarSize).clip(CircleShape)
-                                    .background(Color(0xFF24415E))
-                                    .border(3.dp, callGold, CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    peerName.trim().take(1).uppercase().ifBlank { "?" },
-                                    color = Color.White,
-                                    style = MaterialTheme.typography.displayMedium,
-                                    fontWeight = FontWeight.Bold
+                                Modifier.size(avatarSize)
+                                    .graphicsLayer(
+                                        scaleX = if (ringing) ringScale else 1f,
+                                        scaleY = if (ringing) ringScale else 1f
+                                    )
+                                    .alpha(if (ringing) ringAlpha else 0f)
+                                    .clip(CircleShape)
+                                    .background(callGold)
+                            )
+                            Box(
+                                Modifier.graphicsLayer(
+                                    scaleX = if (ringing) avatarScale else 1f,
+                                    scaleY = if (ringing) avatarScale else 1f
                                 )
+                            ) {
+                                if (peerPhotoUrl.isNotBlank()) {
+                                    AsyncImage(
+                                        model = peerPhotoUrl,
+                                        contentDescription = peerName.ifBlank { "ခေါ်ဆိုနေသူ" },
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.size(avatarSize).clip(CircleShape)
+                                            .border(3.dp, callGold, CircleShape)
+                                    )
+                                } else {
+                                    Box(
+                                        Modifier.size(avatarSize).clip(CircleShape)
+                                            .background(Color(0xFF24415E))
+                                            .border(3.dp, callGold, CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            peerName.trim().take(1).uppercase().ifBlank { "?" },
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.displayMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
                             }
                         }
                         if (mode == "video") {
@@ -603,6 +717,7 @@ fun NativeCallScreen(
                             label = "ချရန်",
                             icon = Icons.Default.CallEnd,
                             containerColor = Color(0xFFCC3344),
+                            playTap = false,
                             onClick = { endCall() }
                         )
                     }
@@ -618,14 +733,19 @@ private fun CallControlButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     containerColor: Color,
     contentColor: Color = Color.White,
+    playTap: Boolean = true,
     onClick: () -> Unit
 ) {
+    val context = LocalContext.current
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.width(70.dp)
     ) {
         FilledIconButton(
-            onClick = onClick,
+            onClick = {
+                if (playTap) AppSounds.playTap(context)
+                onClick()
+            },
             modifier = Modifier.size(56.dp),
             colors = IconButtonDefaults.filledIconButtonColors(
                 containerColor = containerColor,

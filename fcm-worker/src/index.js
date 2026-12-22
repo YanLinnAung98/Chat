@@ -8,6 +8,13 @@ const MAX_ACTIVE_CALL_AGE_MS = 4 * 60 * 60 * 1000;
 const MAX_FCM_TOKENS = 5;
 const UPSTREAM_TIMEOUT_MS = 8_000;
 const FANOUT_BUDGET_MS = 20_000;
+// Message fan-out: at most this many recipients processed concurrently
+// (each with up to MAX_FCM_TOKENS device sends), all under one deadline.
+export const FANOUT_CONCURRENCY = 10;
+// Incoming-call push rate limit per caller+callee pair: calling a
+// different family member right away is fine, re-ringing the same person
+// within this window is not.
+export const CALL_PAIR_RATE_LIMIT_MS = 10_000;
 const CLAIM_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 // Per-sender message-notification budget: generous enough that rapid family
 // sends are unaffected, low enough to stop a runaway/abusive client.
@@ -169,10 +176,11 @@ async function handleRequest(request, env) {
       const tokenDocsSelected = selectFcmTokenDocs(tokenDocs);
       if (tokenDocsSelected.length === 0) return json({ error: "no_valid_recipient_tokens" }, 404);
 
-      // Atomically claim both this call and a 30-second per-caller rate-limit slot.
-      // Firestore create-only preconditions make duplicate/replayed requests fail closed.
+      // Atomically claim both this call and a 10-second caller+callee pair
+      // rate-limit slot. Firestore create-only preconditions make
+      // duplicate/replayed requests fail closed.
       stage = "firestore_claim";
-      const claimResult = await claimOnce(googleToken, callId, call.callerId);
+      const claimResult = await claimOnce(googleToken, callId, call.callerId, call.calleeId);
       if (!claimResult) return json({ error: "duplicate_or_rate_limited" }, 429);
 
       const callerName = String(caller.displayName || "Family Chat member").slice(0, 60);
@@ -185,11 +193,11 @@ async function handleRequest(request, env) {
         calleeId: call.calleeId,
         mode: call.mode,
         callerName
-      }, { ttl: "45s" });
+      }, { ttl: "45s" }, Date.now() + FANOUT_BUDGET_MS);
       const recipients = [{ recipientId: call.calleeId, sent: result.sent, failed: result.failed }];
       if (result.sent === 0) {
         // Total delivery failure: release the claim so a retry can succeed
-        // (the 30s per-caller rate limit still applies to that retry).
+        // (the 10s caller+callee pair rate limit still applies to that retry).
         const claimReleased = await deleteDocument(
           googleToken, `calls/${callId}/serverNotifications/fcm`);
         return json({
@@ -217,6 +225,42 @@ async function handleRequest(request, env) {
     }
 }
 
+// Milliseconds left until `deadline`, clamped to the per-call upstream
+// timeout; at least 1 so fetchWithTimeout always gets a usable budget
+// (callers check expiry separately and skip instead of sending).
+function remainingMs(deadline) {
+  return Math.max(1, Math.min(UPSTREAM_TIMEOUT_MS, deadline - Date.now()));
+}
+
+// Promise.all with a concurrency cap, preserving input order. Exported
+// for tests.
+export async function mapWithConcurrency(items, limit, worker) {
+  const results = new Array(items.length);
+  let next = 0;
+  async function run() {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await worker(items[index], index);
+    }
+  }
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, () => run()));
+  return results;
+}
+
+// Push preview text. Photo messages store the caption (or the
+// '📷 ဓာတ်ပုံ' placeholder) in text; caption previews get a 📷 prefix
+// and a caption-less photo falls back to the placeholder. Exported
+// for tests.
+export function messagePreviewFor(message) {
+  const text = String(message?.text || "").replace(/\s+/g, " ").trim();
+  if (message?.type === "image") {
+    if (!text || text === "📷 ဓာတ်ပုံ") return "📷 ဓာတ်ပုံ";
+    return ("📷 " + text).slice(0, 120);
+  }
+  return (text || "New message").slice(0, 120);
+}
+
 async function sendMessageNotifications(chatId, messageId, senderId, accessToken, setStage = () => {}) {
   if (!isSafeDocumentId(senderId)) return json({ error: "invalid_sender" }, 403);
   const [chat, message, sender] = await Promise.all([
@@ -227,7 +271,8 @@ async function sendMessageNotifications(chatId, messageId, senderId, accessToken
   if (!chat || !Array.isArray(chat.memberIds) || !chat.memberIds.includes(senderId)) {
     return json({ error: "chat_access_denied" }, 403);
   }
-  if (!message || message.senderId !== senderId || message.type !== "text") {
+  if (!message || message.senderId !== senderId ||
+      (message.type !== "text" && message.type !== "image")) {
     return json({ error: "message_not_owned" }, 403);
   }
   const createdAt = Date.parse(message.createdAt || "");
@@ -250,18 +295,23 @@ async function sendMessageNotifications(chatId, messageId, senderId, accessToken
   setStage("fcm_send");
   const recipientIds = selectRecipientIds(chat.memberIds, senderId);
   const senderName = String(sender?.displayName || "Family Chat member").slice(0, 60);
-  const preview = String(message.text || "New message").replace(/\s+/g, " ").slice(0, 120);
-  // Fan out to all recipients in parallel under one total send budget.
+  const preview = messagePreviewFor(message);
+  // Fan out to recipients with bounded concurrency under one total send
+  // budget; the deadline is threaded into every upstream call (mute/token
+  // lookups and FCM sends) so no single recipient can hold the request
+  // open past the budget.
   const deadline = Date.now() + FANOUT_BUDGET_MS;
-  const recipients = await Promise.all(recipientIds.map(async (recipientId) => {
+  const recipients = await mapWithConcurrency(recipientIds, FANOUT_CONCURRENCY, async (recipientId) => {
     if (Date.now() >= deadline) {
       return { recipientId, sent: 0, failed: 0, skipped: true };
     }
     try {
       // Chat mute suppresses message push only (never incoming calls).
-      const mute = await getDocument(accessToken, `users/${recipientId}/mutedChats/${chatId}`);
+      const mute = await getDocument(accessToken,
+        `users/${recipientId}/mutedChats/${chatId}`, remainingMs(deadline));
       if (mute) return { recipientId, sent: 0, failed: 0, muted: true };
-      const docs = await listDocuments(accessToken, `users/${recipientId}/fcmTokens`);
+      const docs = await listDocuments(accessToken,
+        `users/${recipientId}/fcmTokens`, remainingMs(deadline));
       const tokenDocs = selectFcmTokenDocs(docs);
       if (!tokenDocs.length) return { recipientId, sent: 0, failed: 0, noTokens: true };
       if (Date.now() >= deadline) {
@@ -277,7 +327,7 @@ async function sendMessageNotifications(chatId, messageId, senderId, accessToken
       // as an explicit per-recipient failure instead.
       return { recipientId, sent: 0, failed: 0, error: true };
     }
-  }));
+  });
   const sent = recipients.reduce((sum, r) => sum + r.sent, 0);
   const failed = recipients.reduce((sum, r) => sum + r.failed, 0);
   const degraded = recipients.some(r => r.failed > 0 || r.skipped || r.error || r.noTokens);
@@ -604,17 +654,36 @@ export function missingSecrets(env, names) {
 
 async function verifyFirebaseIdToken(idToken, apiKey) {
   if (idToken.length > 8192) throw Object.assign(new Error("bad_token"), { status: 401 });
-  const response = await fetchWithTimeout(
-    `${FIREBASE_AUTH_LOOKUP}?key=${encodeURIComponent(apiKey)}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ idToken })
-    });
+  let response;
+  try {
+    response = await fetchWithTimeout(
+      `${FIREBASE_AUTH_LOOKUP}?key=${encodeURIComponent(apiKey)}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ idToken })
+      });
+  } catch {
+    // Identity service unreachable/timed out: that is an upstream outage,
+    // not a bad token. 503 (with stage) lets clients retry instead of
+    // treating the user as signed out.
+    throw Object.assign(new Error("identity_lookup_unavailable"),
+      { status: 503, stage: "verify_firebase_identity" });
+  }
   if (!response.ok) {
     logUpstreamStatus("identity", response.status);
+    if (response.status >= 500 || response.status === 429) {
+      throw Object.assign(new Error("identity_lookup_unavailable"),
+        { status: 503, stage: "verify_firebase_identity" });
+    }
     throw Object.assign(new Error("invalid_firebase_token"), { status: 401 });
   }
-  const data = await response.json();
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    throw Object.assign(new Error("identity_lookup_unavailable"),
+      { status: 503, stage: "verify_firebase_identity" });
+  }
   const user = data.users?.[0];
   if (!user?.localId || user.disabled === true) throw Object.assign(new Error("invalid_firebase_user"), { status: 401 });
   return { localId: user.localId };
@@ -732,20 +801,20 @@ async function googleFetch(accessToken, url, options = {}, service = "google", t
   return response;
 }
 
-async function getDocument(accessToken, path) {
+async function getDocument(accessToken, path, timeoutMs) {
   const response = await googleFetch(accessToken,
     `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/${path}`,
-    {}, "firestore");
+    {}, "firestore", timeoutMs);
   if (response.status === 404) return null;
   if (!response.ok) throw stageError("firestore_read_failed", "firestore_read");
   const doc = await response.json();
   return decodeFields(doc.fields || {});
 }
 
-async function listDocuments(accessToken, path) {
+async function listDocuments(accessToken, path, timeoutMs) {
   const response = await googleFetch(accessToken,
     `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/${path}?pageSize=100`,
-    {}, "firestore");
+    {}, "firestore", timeoutMs);
   if (!response.ok) throw stageError("firestore_list_failed", "firestore_read");
   const data = await response.json();
   return (data.documents || []).map(doc => ({
@@ -757,11 +826,11 @@ async function listDocuments(accessToken, path) {
 
 // Best-effort delete used to release claims after total delivery failure and
 // to remove stale FCM token documents. Returns whether it succeeded.
-async function deleteDocument(accessToken, path) {
+async function deleteDocument(accessToken, path, timeoutMs) {
   try {
     const response = await googleFetch(accessToken,
       `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/${path}`,
-      { method: "DELETE" }, "firestore");
+      { method: "DELETE" }, "firestore", timeoutMs);
     return response.ok || response.status === 404;
   } catch {
     return false;
@@ -789,9 +858,12 @@ function decodeValue(value) {
   return null;
 }
 
-async function claimOnce(accessToken, callId, callerId) {
+async function claimOnce(accessToken, callId, callerId, calleeId) {
   const base = `projects/${PROJECT_ID}/databases/(default)/documents`;
-  const ratePath = `users/${callerId}/serverRateLimits/incomingCall`;
+  // Per caller+callee pair (calleeId is validated as a safe document ID by
+  // the caller). The old per-caller `incomingCall` doc is orphaned and
+  // left for the TTL policy on serverRateLimits to collect.
+  const ratePath = `users/${callerId}/serverRateLimits/incomingCall_${calleeId}`;
   const rateUrl = `https://firestore.googleapis.com/v1/${base}/${ratePath}`;
   const rateResponse = await googleFetch(accessToken, rateUrl, {}, "firestore");
   let ratePrecondition;
@@ -800,7 +872,7 @@ async function claimOnce(accessToken, callId, callerId) {
   } else if (rateResponse.ok) {
     const existing = await rateResponse.json();
     const lastSent = Date.parse(existing.fields?.createdAt?.timestampValue || "");
-    if (Number.isFinite(lastSent) && Date.now() - lastSent < 30_000) return false;
+    if (Number.isFinite(lastSent) && Date.now() - lastSent < CALL_PAIR_RATE_LIMIT_MS) return false;
     if (!existing.updateTime) throw stageError("rate_limit_state_invalid", "firestore_claim");
     ratePrecondition = { updateTime: existing.updateTime };
   } else {
@@ -860,26 +932,53 @@ export async function sendFcm(accessToken, token, data, androidOptions = {}, tim
   return { ok: false, status: response.status, errorStatus };
 }
 
-// Send to one recipient's token documents in parallel. Stale tokens
-// (UNREGISTERED only) have their Firestore documents deleted
-// so future sends skip them. Returns per-recipient { sent, failed }.
+// Transient FCM failures worth exactly one retry: UNAVAILABLE (FCM-side
+// blip) and quota errors (QUOTA_EXCEEDED, or RESOURCE_EXHAUSTED in the
+// generic Google error shape). A bare 503/429 with no parseable error
+// status is treated the same. Everything else (UNREGISTERED,
+// INVALID_ARGUMENT, ...) is final for this send. Exported for tests.
+export function isRetryableFcmError(result) {
+  if (!result || result.ok) return false;
+  if (["UNAVAILABLE", "QUOTA_EXCEEDED", "RESOURCE_EXHAUSTED"].includes(result.errorStatus)) {
+    return true;
+  }
+  return result.errorStatus == null && (result.status === 503 || result.status === 429);
+}
+
+const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+// Send to one recipient's token documents in parallel (at most
+// MAX_FCM_TOKENS). One retry after a short jittered pause on transient
+// FCM errors (see isRetryableFcmError), only while the deadline still
+// leaves room for it. Stale tokens (UNREGISTERED only) have their
+// Firestore documents deleted so future sends skip them. Returns
+// per-recipient { sent, failed }.
 async function sendToRecipient(accessToken, recipientId, tokenDocs, data, androidOptions, deadline) {
   const results = await Promise.all(tokenDocs.map(async (entry) => {
-    let timeoutMs = UPSTREAM_TIMEOUT_MS;
-    if (deadline) {
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) return false;
-      timeoutMs = Math.min(UPSTREAM_TIMEOUT_MS, remaining);
-    }
-    let result;
-    try {
-      result = await sendFcm(accessToken, entry.token, data, androidOptions, timeoutMs);
-    } catch {
-      return false;
+    let result = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let timeoutMs = UPSTREAM_TIMEOUT_MS;
+      if (deadline) {
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) return false;
+        timeoutMs = Math.min(UPSTREAM_TIMEOUT_MS, remaining);
+      }
+      try {
+        result = await sendFcm(accessToken, entry.token, data, androidOptions, timeoutMs);
+      } catch {
+        return false;
+      }
+      if (result.ok || attempt === 1 || !isRetryableFcmError(result)) break;
+      const pauseMs = 250 + Math.random() * 250;
+      // Skip the retry if the deadline cannot fit the pause plus a
+      // minimal send window; the failure is reported as-is instead.
+      if (deadline && deadline - Date.now() <= pauseMs + 1_000) break;
+      await sleep(pauseMs);
     }
     if (!result.ok && isStaleTokenError(result.errorStatus) &&
         entry.id && isSafeDocumentId(entry.id) && isSafeDocumentId(recipientId)) {
-      await deleteDocument(accessToken, `users/${recipientId}/fcmTokens/${entry.id}`);
+      await deleteDocument(accessToken, `users/${recipientId}/fcmTokens/${entry.id}`,
+        deadline ? remainingMs(deadline) : undefined);
     }
     return result.ok;
   }));

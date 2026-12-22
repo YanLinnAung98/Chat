@@ -48,13 +48,19 @@ button,input,textarea{font:inherit;color:inherit}button{cursor:pointer;backgroun
 .welcome h2{margin:0 0 10px;font-size:24px}.welcome p{margin:0;color:var(--muted);font-size:14px}
 .messages{flex:1;overflow:auto;padding:20px clamp(14px,5vw,52px);display:flex;flex-direction:column;gap:3px}
 .day-label{align-self:center;background:var(--soft);color:var(--muted);font-size:11px;font-weight:700;padding:3px 12px;border-radius:999px;margin:14px 0 10px}
+.call-log{align-self:center;display:flex;align-items:center;gap:7px;background:var(--soft);border:1px solid var(--line);color:var(--ink);font-size:12px;font-weight:600;padding:5px 14px;border-radius:999px;margin:10px 0 6px;max-width:92%;text-align:center}
+.call-log .cl-ico{color:var(--gold);font-size:13px;white-space:nowrap}
+.call-log .cl-time{color:var(--muted);font-size:11px;font-weight:500;white-space:nowrap}
+.call-log.missed{color:var(--red);border-color:#d64b5c66}
+.call-log.missed .cl-ico{color:var(--red)}
+.chat-preview.missed{color:var(--red)}
 .load-older{align-self:center;border:1px solid var(--line);background:var(--panel2);border-radius:999px;padding:6px 16px;font-size:12px;margin-bottom:10px}
 .bubble-row{display:flex;align-items:flex-end;gap:7px;margin-top:7px}.bubble-row.mine{justify-content:flex-end}
 .bubble-row.grouped{margin-top:2px}
 .row-avatar{width:28px;height:28px;flex:0 0 28px;border-radius:50%;background:var(--navy2);color:var(--gold2);display:grid;place-items:center;font-size:11px;font-weight:800;overflow:hidden}
 .row-avatar img{width:100%;height:100%;object-fit:cover}.row-avatar.spacer{background:transparent}
 .bubble-wrap{max-width:min(74%,540px);position:relative}
-.bubble{padding:10px 14px;border-radius:18px 18px 18px 6px;background:var(--bubble);font-size:14px;overflow-wrap:anywhere;white-space:pre-wrap}
+.bubble{padding:10px 14px;border-radius:18px 18px 18px 6px;background:var(--bubble);font-size:var(--msg-font,14px);overflow-wrap:anywhere;white-space:pre-wrap}
 .mine .bubble{background:linear-gradient(135deg,var(--navy2),var(--navy));color:#f5efdd;border-radius:18px 18px 6px 18px}
 .sender-name{font-size:11px;font-weight:800;color:var(--gold);margin-bottom:2px}
 .reply-quote{border-left:3px solid var(--gold);background:#00000014;border-radius:8px;padding:5px 9px;font-size:12px;opacity:.85;margin-bottom:6px;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -108,23 +114,99 @@ button,input,textarea{font:inherit;color:inherit}button{cursor:pointer;backgroun
 .menu button:hover{background:var(--soft)}
 #toasts{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:60;display:flex;flex-direction:column;gap:8px;align-items:center;width:min(94vw,480px)}
 .toast{background:var(--navy);color:#f5efdd;border:1px solid var(--gold);border-radius:14px;padding:11px 16px;font-size:13px;box-shadow:var(--shadow);width:100%;text-align:left}
-.call-overlay{position:fixed;inset:0;z-index:50;background:linear-gradient(160deg,var(--navy2),#070d18);color:#f5efdd;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center}
-.call-overlay .avatar{width:128px;height:128px;flex-basis:128px;font-size:44px}
-.call-name{font-size:27px;font-weight:800}.call-state{color:#c4cde0;font-size:14px;min-height:22px}
-.call-videos{position:relative;width:min(860px,94vw);aspect-ratio:16/9;background:#000;border-radius:18px;overflow:hidden}
+.call-overlay{position:fixed;inset:0;z-index:50;background:radial-gradient(720px 460px at 50% 18%,#c9a24b2e,transparent 65%),linear-gradient(160deg,var(--navy2),#070d18);color:#f5efdd;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center}
+.call-overlay .avatar{width:128px;height:128px;flex-basis:128px;font-size:44px;box-shadow:0 14px 44px #0008}
+.call-overlay.ringing .avatar{animation:callPulse 1.8s ease-out infinite}
+@keyframes callPulse{0%{transform:scale(1);box-shadow:0 0 0 0 #c9a24b59,0 0 0 0 #c9a24b33}70%{transform:scale(1.045);box-shadow:0 0 0 26px #c9a24b00,0 0 0 52px #c9a24b00}100%{transform:scale(1);box-shadow:0 0 0 0 #c9a24b00,0 0 0 0 #c9a24b00}}
+.call-name{font-size:27px;font-weight:800;text-shadow:0 2px 14px #0009}.call-state{color:#c4cde0;font-size:14px;min-height:22px;letter-spacing:.2px}
+.call-videos{position:relative;width:min(860px,94vw);aspect-ratio:16/9;background:#000;border-radius:18px;overflow:hidden;border:1px solid #c9a24b55;box-shadow:0 18px 55px #0009}
 .call-videos video{width:100%;height:100%;object-fit:cover}
 #localVideo{position:absolute;right:12px;bottom:12px;width:26%;aspect-ratio:4/3;border-radius:12px;border:2px solid var(--gold);object-fit:cover;background:#111}
-.call-controls{display:flex;gap:16px;margin-top:10px;flex-wrap:wrap;justify-content:center}
-.call-btn{width:62px;height:62px;border-radius:50%;background:#ffffff22;color:#fff;font-size:23px;display:grid;place-items:center}
-.call-btn small{font-size:9px;display:block}
-.call-btn.on{background:var(--gold);color:#101b2d}
-.call-btn.accept{background:var(--green);width:70px;height:70px}
-.call-btn.decline{background:var(--red);width:70px;height:70px}
+.call-controls{display:flex;gap:22px;margin-top:12px;flex-wrap:wrap;justify-content:center}
+.call-btn-wrap{display:flex;flex-direction:column;align-items:center;gap:7px}
+.call-btn-wrap span{font-size:11px;color:#c4cde0;font-weight:700}
+.call-btn{width:62px;height:62px;border-radius:50%;background:#ffffff1f;border:1px solid #ffffff38;color:#fff;font-size:23px;display:grid;place-items:center;backdrop-filter:blur(6px);transition:transform .15s,box-shadow .15s,background .15s}
+.call-btn:hover{transform:translateY(-2px);background:#ffffff30}.call-btn:active{transform:scale(.94)}
+.call-btn.on{background:var(--gold);color:#101b2d;border-color:var(--gold2)}
+.call-btn.accept{background:var(--green);width:70px;height:70px;border-color:#7fe6c4;box-shadow:0 10px 30px #1db98b55}
+.call-overlay.ringing .call-btn.accept{animation:acceptPulse 1.8s ease-in-out infinite}
+@keyframes acceptPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}
+.call-btn.decline{background:var(--red);width:70px;height:70px;border-color:#ff9aa8;box-shadow:0 10px 30px #d64b5c44}
+@media(prefers-reduced-motion:reduce){.call-overlay.ringing .avatar,.call-overlay.ringing .call-btn.accept{animation:none}}
+.set-group{margin-top:18px}.set-group:first-child{margin-top:6px}
+.set-group h3{margin:0 0 6px;font-size:12px;font-weight:800;letter-spacing:1px;color:var(--gold)}
+.set-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:10px 2px;border-bottom:1px solid var(--line);font-size:14px;font-weight:600;cursor:pointer}
+.set-row small{display:block;color:var(--muted);font-size:11px;font-weight:400;margin-top:2px;line-height:1.5}
+.set-row:last-child{border-bottom:0}
+.switch{position:relative;flex:0 0 auto}.switch input{position:absolute;opacity:0;width:100%;height:100%;cursor:pointer;margin:0}
+.switch i{display:block;width:48px;height:28px;border-radius:999px;background:var(--soft);border:1px solid var(--line);transition:background .15s;position:relative}
+.switch i::after{content:"";position:absolute;top:2px;left:2px;width:22px;height:22px;border-radius:50%;background:var(--panel);box-shadow:0 2px 6px #0003;transition:transform .15s}
+.switch input:checked+i{background:linear-gradient(135deg,var(--gold2),var(--gold));border-color:var(--gold)}
+.switch input:checked+i::after{transform:translateX(20px)}
+.switch input:focus-visible+i{outline:2px solid var(--gold);outline-offset:2px}
+.tone-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 2px;border-bottom:1px solid var(--line)}
+.tone-row:last-child{border-bottom:0}
+.tone-row label{display:flex;align-items:center;gap:10px;font-size:14px;cursor:pointer;flex:1;padding:3px 0}
+.tone-row input{width:18px;height:18px;accent-color:var(--gold)}
+.preview-btn{width:34px;height:34px;flex:0 0 34px;border-radius:50%;border:1px solid var(--gold);color:var(--gold);background:var(--soft);font-size:12px;display:grid;place-items:center}
+.preview-btn:hover{background:var(--gold);color:#101b2d}
+.seg.small{margin:8px 0 2px}.seg.small button{padding:7px;font-size:13px}
+.set-note{color:var(--muted);font-size:12px;line-height:1.65;padding:8px 2px}
+.mini-btn{border:1px solid var(--gold);color:var(--gold);border-radius:999px;padding:6px 14px;font-weight:700;font-size:13px;background:var(--soft);flex:0 0 auto}
+.mini-btn:disabled{opacity:.45;cursor:default}
 .mobile-back{display:none}
 @media(max-width:760px){#appPage{padding:0}.shell{width:100%;height:100dvh;border:0;border-radius:0;grid-template-columns:1fr}
 .sidebar{border:0}.main{display:none}.shell.room-open .sidebar{display:none}.shell.room-open .main{display:flex}
 .mobile-back{display:grid}.topbar{padding:8px 12px}.messages{padding:16px 12px}.composer-wrap{padding:10px 12px max(12px,env(safe-area-inset-bottom))}
 .bubble-wrap{max-width:86%}.auth-wrap{padding:24px 20px}.call-videos{aspect-ratio:3/4}}
+.avatar-wrap{position:relative;flex:0 0 auto;display:inline-block}
+.presence-dot{position:absolute;right:1px;bottom:1px;width:13px;height:13px;border-radius:50%;background:#1f9d66;border:2px solid var(--panel);z-index:2}
+.admin-badge{background:var(--soft);border:1px solid var(--gold);color:var(--gold);border-radius:999px;padding:1px 8px;font-size:10px;font-weight:800;white-space:nowrap}
+.mini-btn.danger{border-color:var(--red);color:var(--red)}
+.person-head{text-align:center;margin-bottom:8px}
+.person-actions{display:flex;gap:10px;margin-top:16px}
+.person-actions .primary{margin-top:0}
+.member-row{display:flex;align-items:center;gap:12px;padding:9px 4px;border-bottom:1px solid var(--line)}
+.member-row:last-child{border-bottom:0}
+.top-person{cursor:pointer;border-radius:14px;padding:4px 8px 4px 4px}
+.top-person:hover{background:var(--soft)}
+
+/* v0.5.0 batch B: photo messages, in-chat search, skeleton, touch actions */
+.skel-row{display:flex;gap:12px;align-items:center;padding:11px;animation:skelPulse 1.2s ease-in-out infinite}
+.skel-dot{width:46px;height:46px;border-radius:50%;background:var(--soft);flex:0 0 46px}
+.skel-lines{flex:1}.skel-line{height:12px;border-radius:6px;background:var(--soft);margin:6px 0}
+@keyframes skelPulse{0%,100%{opacity:.45}50%{opacity:.9}}
+@media(prefers-reduced-motion:reduce){.skel-row{animation:none}}
+.chat-preview.draft{color:var(--green);font-weight:700}
+.msg-img{display:block;max-width:min(320px,100%);width:100%;border-radius:12px;cursor:pointer;margin-bottom:4px;background:var(--soft)}
+.bubble a{color:inherit;text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
+.reply-quote{display:block;width:100%;text-align:left;cursor:pointer;font:inherit;color:inherit}
+.bubble-wrap.search-hit .bubble{outline:2px solid var(--gold2)}
+.bubble-wrap.search-current .bubble{outline:3px solid var(--gold);box-shadow:0 0 0 4px #c9a24b33}
+.bubble-wrap.flash .bubble{outline:3px solid var(--gold)}
+.search-bar{border-bottom:1px solid var(--line);padding:10px 16px;background:var(--panel2)}
+.search-bar-row{display:flex;gap:6px;align-items:center}
+.search-bar input{flex:1;min-width:0;height:40px;border:1px solid var(--line);background:var(--panel);border-radius:12px;padding:0 12px;outline:none}
+.search-bar input:focus{border-color:var(--gold);box-shadow:0 0 0 3px #c9a24b2b}
+.search-meta{display:flex;gap:10px;align-items:center;justify-content:space-between;margin-top:6px;color:var(--muted);font-size:12px}
+.search-meta button{color:var(--gold);font-weight:700;font-size:12px}
+.photo-strip{display:flex;gap:10px;align-items:center;background:var(--soft);border-left:3px solid var(--gold);border-radius:10px;padding:8px 12px;font-size:12px;margin-bottom:9px}
+.photo-strip img{width:52px;height:52px;object-fit:cover;border-radius:8px}
+.photo-strip .grow{flex:1;min-width:0}
+.photo-progress{height:5px;border-radius:3px;background:var(--line);overflow:hidden;margin-top:5px}
+.photo-progress i{display:block;height:100%;background:var(--gold);transition:width .2s}
+.photo-strip.failed{background:#d64b5c22;border-left-color:var(--red)}
+.attach-btn{height:46px;width:44px;flex:0 0 44px;border-radius:50%;border:1px solid var(--line);background:var(--panel2);font-size:19px}
+.attach-btn:disabled{opacity:.5;cursor:wait}
+.send-pending{font-size:12px;color:var(--muted);margin-top:6px;text-align:right}
+.lightbox-img{width:100%;max-height:70dvh;object-fit:contain;border-radius:14px;background:#000}
+@media(hover:none){
+ .row-menu-btn{opacity:1}
+ .msg-actions{display:flex;position:static;box-shadow:none;margin-bottom:3px;width:max-content}
+ .mine .msg-actions{margin-left:auto}
+ .emoji-bar{position:static;margin-bottom:4px;width:max-content;flex-wrap:wrap}
+ .mine .emoji-bar{margin-left:auto}
+}
 </style>
 </head>
 <body>
@@ -136,6 +218,8 @@ button,input,textarea{font:inherit;color:inherit}button{cursor:pointer;backgroun
   <div id="displayField" class="hidden"><label class="field-label" for="displayName">ပြသမည့်အမည်</label><input class="field" id="displayName" maxlength="60" placeholder="လူတွေ မြင်ရမည့်အမည်"></div>
   <label class="field-label" for="password">Password</label>
   <div class="pw-wrap"><input class="field" id="password" type="password" autocomplete="current-password" minlength="8" required placeholder="အနည်းဆုံး ၈ လုံး"><button type="button" id="pwToggle">ပြရန်</button></div>
+  <div id="confirmField" class="hidden"><label class="field-label" for="confirmPassword">Password ထပ်မံရိုက်ထည့်ရန်</label>
+  <div class="pw-wrap"><input class="field" id="confirmPassword" type="password" autocomplete="new-password" minlength="8" placeholder="အပေါ်က Password ကို ထပ်ရိုက်ထည့်ပါ"></div></div>
   <button class="primary" id="authSubmit" type="submit">ဝင်ရောက်ရန်</button>
  </form>
  <div class="hint">Username နဲ့ Password ပဲ လိုပါတယ် — Email mailbox မလိုပါ။ Password မေ့ရင် ပြန်ယူ၍ မရပါ၊ မှတ်ထားပေးပါ။ ဖုန်း app နဲ့ အကောင့်တစ်ခုတည်း သုံးလို့ရပါတယ်။</div>
@@ -150,21 +234,37 @@ button,input,textarea{font:inherit;color:inherit}button{cursor:pointer;backgroun
   <div class="section-label">စကားဝိုင်းများ</div><div class="chat-list" id="chatList"></div>
   <div class="side-foot"><button class="avatar" id="meAvatar" style="width:40px;height:40px;flex-basis:40px;font-size:14px" title="ကိုယ်ရေးအချက်အလက်">U</button>
    <div class="me-info"><div class="me-name" id="meName">—</div><div class="me-id" id="meUsername">@username</div></div>
+   <button class="icon-btn" id="settingsBtn" title="ဆက်တင်များ" aria-label="ဆက်တင်များ">⚙</button>
    <button class="icon-btn" id="notifyBtn" title="Browser အသိပေးချက်" aria-label="Browser အသိပေးချက်">🔔</button>
    <button class="icon-btn" id="themeBtn" title="အမှောင်/အလင်း" aria-label="အမှောင် အလင်း ပြောင်းရန်">☾</button>
    <button class="icon-btn" id="logoutBtn" title="ထွက်ရန်" aria-label="ထွက်ရန်">↪</button></div>
  </aside>
  <main class="main" id="main">
   <header class="topbar hidden" id="roomHeader">
-   <div class="top-person"><button class="icon-btn mobile-back" id="backBtn" aria-label="နောက်သို့">‹</button><div class="avatar" id="roomAvatar">?</div>
+   <div class="top-person" id="roomPerson" title="အချက်အလက် ကြည့်ရန်"><button class="icon-btn mobile-back" id="backBtn" aria-label="နောက်သို့">‹</button><div class="avatar" id="roomAvatar">?</div>
    <div style="min-width:0"><div class="top-name" id="roomName">စကားဝိုင်း</div><div class="top-status" id="roomStatus"></div></div></div>
-   <div class="top-actions"><button class="icon-btn" id="voiceBtn" title="အသံ ခေါ်ဆိုရန်" aria-label="အသံ ခေါ်ဆိုရန်">☎</button><button class="icon-btn" id="videoBtn" title="ဗီဒီယို ခေါ်ဆိုရန်" aria-label="ဗီဒီယို ခေါ်ဆိုရန်">▣</button></div>
+   <div class="top-actions"><button class="icon-btn" id="chatSearchBtn" title="ဒီ Chat ထဲတွင် ရှာရန်" aria-label="ဒီ Chat ထဲတွင် ရှာရန်">⌕</button><button class="icon-btn" id="voiceBtn" title="အသံ ခေါ်ဆိုရန်" aria-label="အသံ ခေါ်ဆိုရန်">☎</button><button class="icon-btn" id="videoBtn" title="ဗီဒီယို ခေါ်ဆိုရန်" aria-label="ဗီဒီယို ခေါ်ဆိုရန်">▣</button></div>
   </header>
+  <div class="search-bar hidden" id="chatSearchBar">
+   <div class="search-bar-row">
+    <input id="chatSearchInput" placeholder="ဖွင့်ထားသော message များထဲတွင်သာ ရှာရန်" aria-label="ဖွင့်ထားသော message များထဲတွင်သာ ရှာရန်">
+    <button class="icon-btn" id="chatSearchPrev" aria-label="အရင် ကိုက်ညီမှု" title="အရင် ကိုက်ညီမှု">↑</button>
+    <button class="icon-btn" id="chatSearchNext" aria-label="နောက် ကိုက်ညီမှု" title="နောက် ကိုက်ညီမှု">↓</button>
+    <button class="icon-btn" id="chatSearchClose" aria-label="ရှာဖွေမှု ပိတ်ရန်" title="ရှာဖွေမှု ပိတ်ရန်">✕</button>
+   </div>
+   <div class="search-meta"><span id="chatSearchMeta">ဖွင့်ထားသော message များထဲတွင်သာ ရှာပါသည်။</span>
+    <button id="chatSearchOlder" class="hidden" type="button">အရင် message များ ထပ်ဖွင့်ရန်</button></div>
+  </div>
   <section class="welcome" id="welcome"><div class="welcome-icon">✉</div><h2>စကားဝိုင်း ရွေးပါ</h2><p>ဘယ်ဘက်က စကားဝိုင်းကို ရွေးပါ၊ ဒါမှမဟုတ် ＋ နှိပ်ပြီး အသစ် စပါ။ Message တွေ real-time ပေါ်ပါမယ်။</p></section>
   <div class="messages hidden" id="messages" aria-live="polite"></div>
   <div class="composer-wrap hidden" id="composerWrap">
+   <div class="photo-strip hidden" id="photoStrip"><img id="photoStripImg" alt="ပို့မည့် ဓာတ်ပုံ">
+    <div class="grow"><div id="photoStripText">ဓာတ်ပုံ အဆင်သင့် — caption ရေးပြီး ပို့ပါ။</div>
+    <div class="photo-progress hidden" id="photoProgressWrap"><i id="photoProgressBar" style="width:0%"></i></div></div>
+    <button type="button" id="photoStripRemove" aria-label="ဓာတ်ပုံ မပို့တော့ပါ">✕</button></div>
    <div class="composer-banner hidden" id="composerBanner"><span id="composerBannerText"></span><button id="composerBannerClose" aria-label="ပိတ်ရန်">✕</button></div>
-   <form class="composer" id="composer"><textarea id="messageInput" rows="1" maxlength="4000" placeholder="Message ရေးပါ… (Enter = ပို့ရန်)" aria-label="Message ရေးရန်"></textarea><button class="send" id="sendBtn" type="submit" aria-label="ပို့ရန်">➤</button></form>
+   <form class="composer" id="composer"><button class="attach-btn" id="photoBtn" type="button" aria-label="ဓာတ်ပုံ ရွေးရန်" title="ဓာတ်ပုံ ရွေးရန်">📷</button><input type="file" id="photoFile" accept="image/*" class="hidden" aria-label="ဓာတ်ပုံ ရွေးရန်"><textarea id="messageInput" rows="1" maxlength="4000" placeholder="Message ရေးပါ… (Enter = ပို့ရန်)" aria-label="Message ရေးရန်"></textarea><button class="send" id="sendBtn" type="submit" aria-label="ပို့ရန်">➤</button></form>
+   <div class="send-pending hidden" id="sendPending" role="status">ပို့နေသည်…</div>
   </div>
  </main>
 </div></div>
@@ -185,9 +285,9 @@ button,input,textarea{font:inherit;color:inherit}button{cursor:pointer;backgroun
 </div>
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-import {getAuth,createUserWithEmailAndPassword,signInWithEmailAndPassword,onAuthStateChanged,signOut,deleteUser,setPersistence,browserLocalPersistence} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import {getAuth,createUserWithEmailAndPassword,signInWithEmailAndPassword,onAuthStateChanged,signOut,deleteUser,setPersistence,browserLocalPersistence,EmailAuthProvider,reauthenticateWithCredential,updatePassword} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {getFirestore,doc,getDoc,setDoc,updateDoc,deleteDoc,runTransaction,collection,query,where,orderBy,limit,onSnapshot,getDocs,writeBatch,serverTimestamp,arrayUnion} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
-import {getStorage,ref as storageRef,uploadBytes,getDownloadURL} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
+import {getStorage,ref as storageRef,uploadBytes,uploadBytesResumable,getDownloadURL,deleteObject} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 const firebaseConfig={apiKey:"AIzaSyD_ZVDzYMDxLXh_ebDlnSp3aqzIeHdM0Rc",authDomain:"chat-a447e.firebaseapp.com",projectId:"chat-a447e",storageBucket:"chat-a447e.firebasestorage.app",messagingSenderId:"376540218631",appId:"1:376540218631:web:ebb9f6914c63235decb1a2",measurementId:"G-YPBM12CC6L"};
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app),storage=getStorage(app);
 setPersistence(auth,browserLocalPersistence).catch(()=>{});
@@ -196,40 +296,310 @@ setPersistence(auth,browserLocalPersistence).catch(()=>{});
 const WORKER_URL="https://family-chat-fcm.yanlinnaunginfo.workers.dev/";
 const $=id=>document.getElementById(id);
 let registerMode=false,currentUser=null,profile=null,activeChat=null,users=[],chats=[];
-let unsubs=[],messageUnsub=null,typingUnsub=null,incomingCallUnsub=null;
+let unsubs=[],messageUnsub=null,typingUnsub=null,incomingCallUnsub=null,callLogUnsubs=[];
 let hiddenMap=new Map(),pinnedSet=new Set(),mutedSet=new Set(),unreadMap=new Map(),unreadUnsubs=new Map();
 let messages=[],msgLimit=100,replyTo=null,editing=null,typingTimer=null,lastTypingWrite=0,emojiFor=null;
+let chatsLoaded=false,messagesLoaded=false,messagesHasMore=false,sendPending=false;
+let pendingPhoto=null; // {blob,url,messageId,caption,replyToId,replyToText,failed,uploading}
+let chatSearchOpen=false,chatSearchQuery="",chatSearchIndex=0;
+let presenceMap=new Map(),presenceTimer=null,presenceDenied=false;
+let hideLastSeen=localStorage.getItem("fc-hide-last-seen")==="on";
+let usersLoaded=false,usersLoadError="",usersUnsub=null;
+let typingDocs=[],typingTicker=null,activeChatListed=false;
+let callLog=[],latestCallByChat=new Map(); // call-log entries for open thread + cached latest per chat (preview)
 const alias=u=>u.trim().toLowerCase()+"@chat-a447e.firebaseapp.com";
 const validUsername=u=>/^[a-z0-9_.-]{3,24}$/.test(u);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const initials=s=>(String(s||"U").trim().split(/\s+/).slice(0,2).map(x=>x[0]||"").join("").toUpperCase()||"U");
 const tsMs=t=>t?.toDate?t.toDate().getTime():(t?.seconds?t.seconds*1000:0);
+const usernameLabel=u=>u?.username?"@"+u.username:"";
+const myDigits=v=>String(v).replace(/\d/g,d=>"၀၁၂၃၄၅၆၇၈၉"[+d]);
+const MY_MONTHS=["ဇန်နဝါရီ","ဖေဖော်ဝါရီ","မတ်","ဧပြီ","မေ","ဇွန်","ဇူလိုင်","သြဂုတ်","စက်တင်ဘာ","အောက်တိုဘာ","နိုဝင်ဘာ","ဒီဇင်ဘာ"];
+const myDate=(ms,withYear=false)=>{const d=new Date(ms);
+ return myDigits(d.getDate())+" "+MY_MONTHS[d.getMonth()]+(withYear?" "+myDigits(d.getFullYear()):"")};
+const myTime=ms=>{const d=new Date(ms);
+ return myDigits(String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0"))};
+const PHOTO_PLACEHOLDER="📷 ဓာတ်ပုံ";
+const messagePreviewText=(type,text)=>type==="image"&&text!==PHOTO_PLACEHOLDER?"📷 "+text:text;
+const REACTION_LABELS={"👍":"သဘောကျသည်","❤️":"ချစ်သည်","😂":"ရယ်စရာ","😮":"အံ့သြသည်",
+ "😢":"ဝမ်းနည်းသည်","😡":"စိတ်ဆိုးသည်","🙏":"ကျေးဇူးတင်သည်","🔥":"အရမ်းမိုက်သည်"};
+/* Linkify URLs + Myanmar mobiles. Tokenizes the RAW text and escapes
+   every piece, so message HTML can never inject markup; only
+   http(s)/www links and +95/09 numbers become anchors. */
+function linkifyHtml(text){
+ const re=/(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+|(?:\+95|0)9[\d\s-]{7,12}\d)/gi;
+ let out="",last=0,m;
+ while((m=re.exec(String(text??"")))){
+  let shown=m[0];
+  while(shown&&".,;:!?)]}".includes(shown[shown.length-1]))shown=shown.slice(0,-1);
+  if(!shown)continue;
+  out+=esc(String(text).slice(last,m.index));
+  const isPhone=!/^https?:\/\//i.test(shown)&&!/^www\./i.test(shown);
+  const href=isPhone?"tel:"+shown.replace(/[\s-]/g,"")
+   :(/^www\./i.test(shown)?"https://"+shown:shown);
+  out+=`<a href="${esc(href)}"${isPhone?"":' target="_blank" rel="noopener noreferrer"'}>${esc(shown)}</a>`;
+  last=m.index+shown.length;
+ }
+ return out+esc(String(text??"").slice(last))}
+/* A photo message is only rendered as an image when its path is exactly
+   this chat/sender/message object and the URL points at that object in
+   this project's bucket. Anything else falls back to the caption text. */
+function safeChatImage(m){
+ if(!m||m.type!=="image"||!activeChat)return "";
+ const path=`chats/${activeChat.id}/${m.senderId}/${m.id}.jpg`;
+ if(m.imagePath!==path)return "";
+ const u=m.imageUrl||"";
+ const enc="chats%2F"+activeChat.id+"%2F"+m.senderId+"%2F"+m.id+".jpg";
+ const ok=/^https:\/\/firebasestorage\.googleapis\.com\/v0\/b\/chat-a447e\.(firebasestorage\.app|appspot\.com)\/o\//.test(u)
+  &&u.includes("/o/"+enc);
+ return ok?u:""}
+
+const sortUsers=list=>[...list].sort((a,b)=>String(a.displayName||a.username||"").toLowerCase()
+ .localeCompare(String(b.displayName||b.username||"").toLowerCase())
+ ||String(a.username||"").toLowerCase().localeCompare(String(b.username||"").toLowerCase()));
+const isOnlineNow=ms=>ms>0&&Date.now()-ms>=-60000&&Date.now()-ms<=120000;
+function presenceLabel(uid){if(hideLastSeen||!uid)return "";const ms=presenceMap.get(uid)||0;
+ if(!ms)return "";if(isOnlineNow(ms))return "အွန်လိုင်း ရှိနေသည်";
+ const mins=Math.floor((Date.now()-ms)/60000),dig=myDigits;
+ if(mins<1)return "ခုနက အွန်လိုင်း ရှိခဲ့သည်";
+ if(mins<60)return `လွန်ခဲ့သော ${dig(mins)} မိနစ်က အွန်လိုင်း ရှိခဲ့သည်`;
+ if(mins<1440)return `လွန်ခဲ့သော ${dig(Math.floor(mins/60))} နာရီက အွန်လိုင်း ရှိခဲ့သည်`;
+ const d=new Date(ms),y=new Date();y.setDate(y.getDate()-1);
+ if(d.toDateString()===y.toDateString())return "မနေ့က "+myTime(ms)+" က အွန်လိုင်း ရှိခဲ့သည်";
+ return myDate(ms)+" က အွန်လိုင်း ရှိခဲ့သည်"}
+function avatarWithPresence(name,photoUrl,uid,cls="avatar"){
+ const dot=!hideLastSeen&&uid&&isOnlineNow(presenceMap.get(uid)||0)
+  ?'<span class="presence-dot" title="အွန်လိုင်း ရှိနေသည်"></span>':"";
+ return `<span class="avatar-wrap">${avatarHtml(name,photoUrl,cls)}${dot}</span>`}
 function safePhoto(u){return typeof u==="string"&&/^https:\/\/firebasestorage\.googleapis\.com\/v0\/b\/chat-a447e\.(firebasestorage\.app|appspot\.com)\/o\/users%2F[A-Za-z0-9_-]+%2Fprofile\.jpg(\?.*)?$/.test(u)?u:""}
 function avatarHtml(name,photoUrl,cls="avatar"){const p=safePhoto(photoUrl);return `<div class="${cls}">${p?`<img src="${esc(p)}" alt="">`:esc(initials(name))}</div>`}
 function timeLabel(ms){if(!ms)return "";const d=new Date(ms),now=new Date();const sameDay=d.toDateString()===now.toDateString();
  const yest=new Date(now);yest.setDate(now.getDate()-1);
- if(sameDay)return d.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});
+ if(sameDay)return myTime(ms);
  if(d.toDateString()===yest.toDateString())return "မနေ့က";
- return d.toLocaleDateString([],{day:"numeric",month:"short"})}
+ return myDate(ms)}
 function dayLabel(ms){const d=new Date(ms),now=new Date();if(d.toDateString()===now.toDateString())return "ယနေ့";
  const y=new Date(now);y.setDate(now.getDate()-1);if(d.toDateString()===y.toDateString())return "မနေ့က";
- return d.toLocaleDateString([],{weekday:"short",day:"numeric",month:"short",year:"numeric"})}
+ return myDate(ms,true)}
 function toast(text,onClick){const t=document.createElement("button");t.className="toast";t.textContent=text;
  t.onclick=()=>{t.remove();if(onClick)onClick()};$("toasts").appendChild(t);setTimeout(()=>t.remove(),6000)}
 function friendlyError(e){const c=e?.code||"";
  if(c.includes("email-already-in-use"))return "ဒီ username ကို သုံးပြီးသားပါ။";
  if(c.includes("invalid-credential")||c.includes("wrong-password")||c.includes("user-not-found"))return "Username သို့မဟုတ် Password မှားနေပါတယ်။";
  if(c.includes("weak-password"))return "Password ပိုခိုင်မာတာ သုံးပါ (အနည်းဆုံး ၈ လုံး)။";
+ if(c.includes("requires-recent-login"))return "လုံခြုံရေးအတွက် အကောင့်မှ ထွက်ပြီး ပြန်ဝင်ပြီးမှ Password ပြောင်းပေးပါ။";
  if(c.includes("permission-denied"))return "ခွင့်ပြုချက် မရပါ။ Firebase rules publish လုပ်ပြီးပြီလား စစ်ပေးပါ။";
  if(c.includes("network-request-failed")||c.includes("unavailable"))return "အင်တာနက် ချိတ်ဆက်မှု ပြတ်နေပါတယ်။ ပြန်စမ်းပါ။";
  if(c.includes("too-many-requests"))return "အကြိမ်များများ စမ်းမိလို့ ခဏစောင့်ပြီးမှ ပြန်ဝင်ပါ။";
  return e?.message||"တစ်ခုခု မှားသွားပါတယ်။ ပြန်စမ်းပါ။"}
+
+function groupError(e){const c=e?.code||"";
+ if(c.includes("permission-denied"))return "ခွင့်ပြုချက် မရပါ။ Group စီမံခန့်ခွဲမှုအတွက် Firestore rules အသစ် publish လုပ်ရန် လိုအပ်ပါသည်။";
+ return friendlyError(e)}
+/* Backward compat with the previously published Firestore rules, whose
+   chat whitelist has no lastMessageId: until the new rules are published
+   every chat create / send batch carrying the field is denied wholesale.
+   Writes first attempt the new shape; on permission-denied the identical
+   write is retried without lastMessageId (same pre-generated document
+   ids, and the denied batch/transaction wrote nothing, so a retry can
+   never duplicate a message or chat). A successful fallback is cached
+   for the session so later writes skip the doomed attempt; under the
+   new rules the first attempt succeeds and behaviour is unchanged. */
+let lastMessageIdDenied=false,previewCorrectionDenied=false;
+const isPermissionDenied=e=>(e?.code||"").includes("permission-denied");
+async function withLastMessageIdFallback(write){
+ if(lastMessageIdDenied)return write(false);
+ try{return await write(true)}
+ catch(e){if(!isPermissionDenied(e))throw e;
+  const result=await write(false);lastMessageIdDenied=true;return result}}
+/* ---------- Sounds (WebAudio-synthesized, no audio files) + Settings ----------
+   Browser autoplay policy: the AudioContext is created/resumed on the first
+   user gesture (pointerdown/keydown). A call that rings before any gesture
+   is silent (overlay still pulses) and starts ringing on the first click
+   anywhere except Accept/Decline/Hang-up. One-shot tones never queue while
+   suspended, so no stale tone bursts out after a later click. */
+const WEB_VERSION="0.5.0";
+const VOICES={
+ chime:{type:"sine",attack:.01,partials:[[1,1,1],[2,.32,.6],[3,.1,.35]]},
+ pluck:{type:"triangle",attack:.006,partials:[[1,1,1],[2,.25,.5],[3,.08,.3]]},
+ piano:{type:"sine",attack:.005,partials:[[1,1,1],[2,.45,.55],[3,.2,.35],[4,.08,.2]]},
+ marimba:{type:"sine",attack:.004,partials:[[1,1,1],[4,.35,.18],[3,.12,.25]]},
+ digital:{type:"square",attack:.004,gain:.45,filter:2600,partials:[[1,1,1]]},
+ soft:{type:"sine",attack:.02,partials:[[1,1,1],[2,.15,.5]]},
+ bell:{type:"sine",attack:.004,partials:[[1,1,1],[2.76,.4,.7],[5.4,.15,.4]]},
+ pop:{type:"sine",attack:.006,partials:[[1,1,1]]},
+ error:{type:"triangle",gain:.8,partials:[[1,1,1],[2,.2,.5]]}};
+/* notes: [freqHz, delaySec, durSec, gainMult?, freqEndHz?] — pentatonic sets */
+const RINGTONES={
+ classic:{label:"ဂန္ထဝင် ခေါင်းလောင်း",voice:"chime",gain:.16,period:2600,
+  notes:[[523.25,0,.6],[659.25,.22,.6],[783.99,.44,.6],[880,.66,.75],[783.99,1.02,.55],[659.25,1.24,.85]]},
+ burmese:{label:"မြန်မာ ဆန်ဆန် တေးသွား",voice:"pluck",gain:.17,period:2700,
+  notes:[[440,0,.35],[523.25,.2,.35],[587.33,.4,.5],[659.25,.68,.75],[587.33,1.12,.4],[523.25,1.34,.4],[440,1.58,.9],[329.63,1.58,.9,.5]]},
+ piano:{label:"နူးညံ့သော Piano",voice:"piano",gain:.15,period:3200,
+  notes:[[523.25,0,1.1],[659.25,.4,1.1],[783.99,.8,1.1],[1046.5,1.2,1.5],[783.99,1.78,1.05]]},
+ marimba:{label:"Marimba",voice:"marimba",gain:.2,period:2300,
+  notes:[[659.25,0,.45],[783.99,.19,.45],[880,.38,.45],[783.99,.57,.45],[659.25,.76,.45],[587.33,.95,.6],[659.25,1.2,.75]]},
+ digital:{label:"Digital",voice:"digital",gain:.18,period:1900,
+  notes:[[880,0,.16],[1046.5,.15,.16],[1318.5,.3,.16],[1760,.45,.3],[1318.5,.86,.16],[1760,1.01,.38]]},
+ silent:{label:"အသံမပါ (Silent)",voice:"chime",gain:0,period:2600,notes:[]}};
+const MSG_TONES={
+ chime:{label:"ခေါင်းလောင်း တို",voice:"chime",gain:.13,notes:[[987.77,0,.35],[1318.5,.11,.5]]},
+ pop:{label:"Pop",voice:"pop",gain:.16,notes:[[620,0,.12,1,980]]},
+ bell:{label:"ခေါင်းလောင်း ရှည်",voice:"bell",gain:.12,notes:[[1567.98,0,.85]]},
+ soft:{label:"နူးညံ့သော အသံ",voice:"soft",gain:.13,notes:[[659.25,0,.4],[523.25,.16,.55]]}};
+const FONT_SIZES={small:13,normal:14,large:16};
+let soundOn=localStorage.getItem("fc-sound")!=="off";
+let ringtoneId=RINGTONES[localStorage.getItem("fc-ringtone")]?localStorage.getItem("fc-ringtone"):"classic";
+let msgToneId=MSG_TONES[localStorage.getItem("fc-msg-tone")]?localStorage.getItem("fc-msg-tone"):"chime";
+let fontSizeId=FONT_SIZES[localStorage.getItem("fc-font-size")]?localStorage.getItem("fc-font-size"):"normal";
+let enterToSend=localStorage.getItem("fc-enter-send")!=="off";
+let notifPreview=localStorage.getItem("fc-notif-preview")!=="off";
+let audioCtx=null,masterGain=null,desiredRing=null,ringTimer=null,lastReceivedToneAt=0;
+const activeOsc=new Set();
+function ensureAudio(){if(!soundOn)return null;
+ try{if(!audioCtx){const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return null;
+   audioCtx=new AC();masterGain=audioCtx.createGain();masterGain.gain.value=.9;
+   masterGain.connect(audioCtx.destination)}
+  if(audioCtx.state==="suspended")audioCtx.resume().catch(()=>{});
+  return audioCtx}catch(_){return null}}
+function playNote(freq,delay,dur,opts={}){const ctx=ensureAudio();
+ if(!ctx||ctx.state!=="running")return; /* never queue while suspended */
+ const voice=VOICES[opts.voice||"chime"]||VOICES.chime,t0=ctx.currentTime+delay;
+ const peak=(opts.gain??.16)*(voice.gain??1);
+ let dest=masterGain;
+ if(voice.filter){const f=ctx.createBiquadFilter();f.type="lowpass";
+  f.frequency.value=voice.filter;f.connect(masterGain);dest=f}
+ for(const [mult,ratio,durRatio] of voice.partials){
+  const osc=ctx.createOscillator(),g=ctx.createGain(),d=Math.max(.05,dur*durRatio);
+  osc.type=voice.type;osc.frequency.setValueAtTime(freq*mult,t0);
+  if(opts.freqEnd)osc.frequency.exponentialRampToValueAtTime(opts.freqEnd*mult,t0+dur);
+  g.gain.setValueAtTime(.0001,t0);
+  g.gain.exponentialRampToValueAtTime(Math.max(.0002,peak*ratio),t0+(voice.attack??.012));
+  if(opts.sustain)g.gain.setValueAtTime(Math.max(.0002,peak*ratio),t0+Math.max(.03,d-.12));
+  g.gain.exponentialRampToValueAtTime(.0001,t0+d);
+  osc.connect(g);g.connect(dest);activeOsc.add(osc);
+  osc.onended=()=>{activeOsc.delete(osc);try{osc.disconnect();g.disconnect()}catch(_){}};
+  osc.start(t0);osc.stop(t0+d+.05)}}
+function playNotes(notes,voice,gain){for(const n of notes)
+ playNote(n[0],n[1],n[2],{voice,gain:gain*(n[3]??1),freqEnd:n[4]})}
+function playTone(name){
+ if(name==="sent")playNotes([[880,0,.14],[1174.66,.08,.2]],"soft",.1);
+ else if(name==="reaction")playNotes([[540,0,.11,1,960]],"pop",.15);
+ else if(name==="connected")playNotes([[523.25,0,.35],[659.25,.1,.35],[783.99,.2,.55]],"chime",.14);
+ else if(name==="ended")playNotes([[659.25,0,.3],[523.25,.13,.3],[392,.26,.5]],"soft",.13);
+ else if(name==="error")playNotes([[233.08,0,.18],[196,.2,.3]],"error",.16)}
+function playReceivedTone(){const now=Date.now();
+ if(now-lastReceivedToneAt<1500)return;lastReceivedToneAt=now;
+ const t=MSG_TONES[msgToneId];playNotes(t.notes,t.voice,t.gain)}
+function stopActiveTones(){for(const osc of [...activeOsc]){
+ try{osc.stop()}catch(_){}try{osc.disconnect()}catch(_){}}activeOsc.clear()}
+function ringCycle(){
+ if(desiredRing==="incoming"){const r=RINGTONES[ringtoneId];playNotes(r.notes,r.voice,r.gain)}
+ else if(desiredRing==="ringback"){ /* soft dual-tone ringback, 1.2s on */
+  playNote(440,0,1.2,{voice:"soft",gain:.045,sustain:true});
+  playNote(480,0,1.2,{voice:"soft",gain:.045,sustain:true})}}
+function attemptRing(){if(!desiredRing||ringTimer||!soundOn)return;
+ const ctx=ensureAudio();if(!ctx)return;
+ if(ctx.state!=="running"){ctx.resume().then(()=>attemptRing()).catch(()=>{});return}
+ ringCycle();
+ const period=desiredRing==="ringback"?3200:RINGTONES[ringtoneId].period;
+ ringTimer=setInterval(ringCycle,period)}
+function pauseRingPlayback(){if(ringTimer)clearInterval(ringTimer);ringTimer=null;stopActiveTones()}
+function startRing(kind){desiredRing=kind;pauseRingPlayback();attemptRing()}
+function stopRing(){desiredRing=null;pauseRingPlayback()}
+const unlockAudio=e=>{if(!soundOn)return;const ctx=ensureAudio();if(!ctx)return;
+ /* Tapping Accept/Decline/Hang-up must not flash the ringtone first. */
+ const skipRing=e.target?.closest?.("#acceptBtn,#declineBtn,#hangBtn");
+ const go=()=>{if(!skipRing)attemptRing()};
+ if(ctx.state==="running")go();else ctx.resume().then(go).catch(()=>{})};
+document.addEventListener("pointerdown",unlockAudio,true);
+document.addEventListener("keydown",unlockAudio,true);
+function withAudioReady(fn){const ctx=ensureAudio();if(!ctx)return;
+ if(ctx.state==="running")fn();else ctx.resume().then(()=>{if(ctx.state==="running")fn()}).catch(()=>{})}
+function previewRingtone(id){
+ if(!soundOn)return toast("အသံ ပိတ်ထားပါတယ်။ အပေါ်က \"အသံများ ဖွင့်ရန်\" ကို အရင် ဖွင့်ပါ။");
+ if(id==="silent")return toast("အသံမပါ (Silent) ရွေးထားပါတယ်။");
+ withAudioReady(()=>{stopActiveTones();const r=RINGTONES[id];playNotes(r.notes,r.voice,r.gain)})}
+function previewMsgTone(id){
+ if(!soundOn)return toast("အသံ ပိတ်ထားပါတယ်။ အပေါ်က \"အသံများ ဖွင့်ရန်\" ကို အရင် ဖွင့်ပါ။");
+ withAudioReady(()=>{stopActiveTones();const t=MSG_TONES[id];playNotes(t.notes,t.voice,t.gain)})}
+
+async function requestNotify(){if(!("Notification" in window))return toast("ဒီ browser မှာ အသိပေးချက် မရပါ။");
+ if(Notification.permission==="granted")return toast("Browser အသိပေးချက် ဖွင့်ပြီးသားပါ။");
+ const r=await Notification.requestPermission().catch(()=>"denied");
+ toast(r==="granted"?"အသိပေးချက် ဖွင့်ပြီးပါပြီ။":"အသိပေးချက် ခွင့်မပြုထားပါ။ Browser settings မှာ ဖွင့်နိုင်ပါတယ်။")}
+function applyFontSize(){document.documentElement.style.setProperty("--msg-font",FONT_SIZES[fontSizeId]+"px")}
+applyFontSize();
+function applyEnterHint(){$("messageInput").placeholder=enterToSend
+ ?"Message ရေးပါ… (Enter = ပို့ရန်)":"Message ရေးပါ… (➤ နှိပ်ပြီး ပို့ရန်)"}
+applyEnterHint();
+function switchRow(key,label,hint,checked){return `<label class="set-row"><span>${label}<small>${hint}</small></span>
+ <span class="switch"><input type="checkbox" data-toggle="${key}" ${checked?"checked":""} aria-label="${label}"><i></i></span></label>`}
+function toneRows(map,attr,previewAttr,selected){return Object.entries(map).map(([id,t])=>
+ `<div class="tone-row"><label><input type="radio" name="${attr}" data-${attr}="${id}" ${id===selected?"checked":""}>${esc(t.label)}</label>
+ <button type="button" class="preview-btn" data-${previewAttr}="${id}" aria-label="${esc(t.label)} အသံ စမ်းနားထောင်ရန်" title="စမ်းနားထောင်ရန်">▶</button></div>`).join("")}
+function settingsHtml(){const dark=document.body.classList.contains("dark");
+ const perm=("Notification" in window)?Notification.permission:"unsupported";
+ const permText=perm==="granted"?"ဖွင့်ထားပြီး":perm==="denied"?"Browser မှာ ပိတ်ထားသည်":perm==="unsupported"?"ဒီ browser မှာ မရပါ":"မဖွင့်ရသေးပါ";
+ return `
+ <div class="set-group"><h3>အသံ</h3>
+  ${switchRow("sound","အသံများ ဖွင့်ရန်","Message, reaction နှင့် ခေါ်ဆိုမှု အသံများ (ပိတ်ထားရင် preview လည်း မမြည်ပါ)",soundOn)}
+  <div class="set-note" style="padding-bottom:0">ခေါ်ဆိုမှု အသံ (Ringtone)</div>
+  ${toneRows(RINGTONES,"ringtone","preview-ring",ringtoneId)}
+  <div class="set-note" style="padding-bottom:0">Message အသံ</div>
+  ${toneRows(MSG_TONES,"msg-tone","preview-msg",msgToneId)}
+ </div>
+ <div class="set-group"><h3>ပြသမှု</h3>
+  <div class="set-note" style="padding-bottom:0">Message စာလုံး အရွယ်အစား</div>
+  <div class="seg small">${[["small","သေး"],["normal","ပုံမှန်"],["large","ကြီး"]].map(([id,l])=>
+   `<button type="button" data-font="${id}" class="${id===fontSizeId?"on":""}">${l}</button>`).join("")}</div>
+  <div class="set-note" style="padding-bottom:0">အပြင်အဆင် (Theme)</div>
+  <div class="seg small"><button type="button" data-theme="light" class="${dark?"":"on"}">☀ အလင်း</button>
+  <button type="button" data-theme="dark" class="${dark?"on":""}">☾ အမှောင်</button></div>
+ </div>
+ <div class="set-group"><h3>MESSAGE</h3>
+  ${switchRow("enter","Enter နှိပ်ပြီး ပို့ရန်","ပိတ်ထားရင် Enter = စာကြောင်းအသစ်၊ ပို့ရန် ခလုတ် (➤) ကိုပဲ နှိပ်ပါ",enterToSend)}
+ </div>
+ <div class="set-group"><h3>အသိပေးချက် နှင့် ကိုယ်ရေးလုံခြုံမှု</h3>
+  ${switchRow("preview","အသိပေးချက်တွင် Message စာ ပြရန်","ပိတ်ထားရင် \"Message အသစ် ရောက်လာပါတယ်\" လို့ပဲ ပြပါမယ် (ပို့သူနှင့် စာ မပေါ်ပါ)",notifPreview)}
+  <div class="set-row" style="cursor:default"><span>Browser အသိပေးချက်<small>အခြေအနေ — ${permText}</small></span>
+   <button type="button" class="mini-btn" id="notifEnableBtn" ${perm==="granted"||perm==="unsupported"?"disabled":""}>ဖွင့်ရန်</button></div>
+ </div>
+ <div class="set-group"><h3>အကြောင်း</h3>
+  <div class="set-note">Family Chat (Web) · v${WEB_VERSION}<br>
+  အသံအားလုံးကို WebAudio ဖြင့် ဖန်တီးထားသည် — audio file မလိုပါ။<br>
+  Browser စည်းမျဉ်းအရ ပထမဆုံး click မလုပ်ရသေးခင် ဝင်လာသော ခေါ်ဆိုမှုအသံ မမြည်နိုင်ပါ။ မျက်နှာပြင်ကို တစ်ချက် နှိပ်လိုက်သည်နှင့် စမြည်ပါမည်။</div>
+ </div>`}
+function openSettings(){openModal("⚙ ဆက်တင်များ",settingsHtml());bindSettings()}
+function refreshSettings(){const m=document.querySelector(".modal"),top=m?m.scrollTop:0;
+ openSettings();if(m)m.scrollTop=top}
+function bindSettings(){const body=$("modalBody");
+ body.querySelectorAll("[data-toggle]").forEach(el=>el.onchange=()=>{
+  const key=el.dataset.toggle,on=el.checked;
+  if(key==="sound"){soundOn=on;localStorage.setItem("fc-sound",on?"on":"off");
+   if(on){ensureAudio();previewMsgTone(msgToneId)}else{pauseRingPlayback();stopActiveTones()}}
+  else if(key==="enter"){enterToSend=on;localStorage.setItem("fc-enter-send",on?"on":"off");applyEnterHint()}
+  else if(key==="preview"){notifPreview=on;localStorage.setItem("fc-notif-preview",on?"on":"off")}});
+ body.querySelectorAll("[data-ringtone]").forEach(el=>el.onchange=()=>{
+  ringtoneId=el.dataset.ringtone;localStorage.setItem("fc-ringtone",ringtoneId)});
+ body.querySelectorAll("[data-msg-tone]").forEach(el=>el.onchange=()=>{
+  msgToneId=el.dataset.msgTone;localStorage.setItem("fc-msg-tone",msgToneId)});
+ body.querySelectorAll("[data-preview-ring]").forEach(el=>el.onclick=()=>previewRingtone(el.dataset.previewRing));
+ body.querySelectorAll("[data-preview-msg]").forEach(el=>el.onclick=()=>previewMsgTone(el.dataset.previewMsg));
+ body.querySelectorAll("[data-font]").forEach(el=>el.onclick=()=>{
+  fontSizeId=el.dataset.font;localStorage.setItem("fc-font-size",fontSizeId);applyFontSize();refreshSettings()});
+ body.querySelectorAll("[data-theme]").forEach(el=>el.onclick=()=>{
+  localStorage.setItem("fc-theme",el.dataset.theme);applyTheme();refreshSettings()});
+ const nb=$("notifEnableBtn");if(nb)nb.onclick=async()=>{await requestNotify();refreshSettings()}}
+$("settingsBtn").onclick=openSettings;
 
 /* ---------- Auth ---------- */
 function showAuthMessage(text,error=false){const el=$("authMessage");el.textContent=text;el.classList.remove("hidden");el.classList.toggle("error",error)}
 function setAuthMode(reg){registerMode=reg;$("tabLogin").classList.toggle("on",!reg);$("tabRegister").classList.toggle("on",reg);
  $("authSub").textContent=reg?"အကောင့်အသစ် ဖွင့်ပြီး စတင်ပါ":"မိသားစုနဲ့ စကားပြောဖို့ ဝင်ရောက်ပါ";
  $("displayField").classList.toggle("hidden",!reg);$("displayName").required=reg;
+ $("confirmField").classList.toggle("hidden",!reg);$("confirmPassword").required=reg;
+ if(!reg)$("confirmPassword").value="";
  $("authSubmit").textContent=reg?"အကောင့်ဖွင့်ရန်":"ဝင်ရောက်ရန်";
  $("password").autocomplete=reg?"new-password":"current-password";$("authMessage").classList.add("hidden")}
 $("tabLogin").onclick=()=>setAuthMode(false);$("tabRegister").onclick=()=>setAuthMode(true);
@@ -238,6 +608,8 @@ $("authForm").addEventListener("submit",async e=>{e.preventDefault();
  const username=$("username").value.trim().toLowerCase(),password=$("password").value,displayName=$("displayName").value.trim();
  if(!validUsername(username))return showAuthMessage("Username က ၃–၂၄ လုံး၊ a-z 0-9 _ . - ပဲ ရပါတယ်။",true);
  if(password.length<8)return showAuthMessage("Password အနည်းဆုံး ၈ လုံး ရှိရပါမယ်။",true);
+ if(registerMode&&password!==$("confirmPassword").value)
+  return showAuthMessage("Password နှစ်ခု မတူပါ။ ပြန်စစ်ပြီး ရိုက်ထည့်ပါ။",true);
  if(registerMode&&(!displayName||displayName.length>60))return showAuthMessage("ပြသမည့်အမည် ၁–၆၀ လုံး ထည့်ပါ။",true);
  $("authSubmit").disabled=true;$("authSubmit").textContent="ခဏစောင့်ပါ…";
  try{
@@ -276,26 +648,80 @@ onAuthStateChanged(auth,async user=>{stopListeners();currentUser=user;
  }catch(e){showAuthMessage(friendlyError(e),true);await signOut(auth).catch(()=>{})}});
 
 function renderMe(){if(!profile)return;$("meName").textContent=profile.displayName||profile.username;
- $("meUsername").textContent="@"+profile.username;
+ $("meUsername").textContent=usernameLabel(profile);
  const p=safePhoto(profile.photoUrl);$("meAvatar").innerHTML=p?`<img src="${esc(p)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`:esc(initials(profile.displayName||profile.username))}
 
 function stopListeners(){unsubs.forEach(f=>{try{f()}catch(_){}});unsubs=[];
  unreadUnsubs.forEach(f=>{try{f()}catch(_){}});unreadUnsubs.clear();unreadMap.clear();
  if(messageUnsub)messageUnsub();messageUnsub=null;
  if(typingUnsub)typingUnsub();typingUnsub=null;
+ if(typingTicker)clearInterval(typingTicker);typingTicker=null;typingDocs=[];
+ if(usersUnsub)usersUnsub();usersUnsub=null;usersLoaded=false;usersLoadError="";
+ stopPresenceHeartbeat();presenceMap.clear();presenceDenied=false;
+ chatsLoaded=false;messagesLoaded=false;messagesHasMore=false;pendingPhoto=null;
  if(incomingCallUnsub)incomingCallUnsub();incomingCallUnsub=null;
- activeChat=null;messages=[];chats=[];users=[]}
+ stopCallLog();callLog=[];latestCallByChat.clear();
+ activeChat=null;activeChatListed=false;messages=[];chats=[];users=[]}
+
+/* Presence (v0.5.0): presence/{uid} = {lastSeenAt}. Heartbeat every 60s
+   while the tab is visible; hiding last-seen stops it and deletes the
+   doc, and reciprocally hides everyone else's presence. A
+   permission-denied write (rules not published yet) stops retrying for
+   the session; chat itself is never affected. */
+async function writePresence(){if(!currentUser||hideLastSeen||presenceDenied||document.hidden)return;
+ try{await setDoc(doc(db,"presence",currentUser.uid),{lastSeenAt:serverTimestamp()})}
+ catch(e){if((e?.code||"").includes("permission-denied")){
+   presenceDenied=true;stopPresenceHeartbeat()}else console.warn("presence",e)}}
+function startPresenceHeartbeat(){stopPresenceHeartbeat();
+ if(hideLastSeen||presenceDenied)return;
+ writePresence();presenceTimer=setInterval(writePresence,60000)}
+function stopPresenceHeartbeat(){if(presenceTimer)clearInterval(presenceTimer);presenceTimer=null}
+async function deletePresenceDoc(){if(!currentUser)return;
+ try{await Promise.race([deleteDoc(doc(db,"presence",currentUser.uid)),
+  new Promise(r=>setTimeout(r,2000))])}catch(_){}}
+async function setHideLastSeen(hide){hideLastSeen=hide;
+ localStorage.setItem("fc-hide-last-seen",hide?"on":"off");
+ if(hide){stopPresenceHeartbeat();await deletePresenceDoc()}
+ else{presenceDenied=false;startPresenceHeartbeat()}
+ renderChats();refreshRoomHeader()}
+document.addEventListener("visibilitychange",()=>{
+ if(!document.hidden)writePresence()});
+
+function startUsersListener(){if(usersUnsub)usersUnsub();
+ const uid=currentUser.uid;usersLoaded=false;usersLoadError="";
+ usersUnsub=onSnapshot(collection(db,"users"),
+  s=>{users=sortUsers(s.docs.map(d=>({uid:d.id,...d.data()})));
+      usersLoaded=true;usersLoadError="";
+      $("usersError").classList.add("hidden");
+      const me=users.find(u=>u.uid===uid);if(me){profile={...profile,...me};renderMe();
+       refreshProfileModalIfClean()}
+      renderChats();refreshRoomHeader()},
+  e=>{console.error(e);
+      /* Keep the last known people list on a transient listener error;
+         only surface the banner when nothing has loaded yet. */
+      if(usersLoaded)return;
+      usersLoadError="မိသားစုဝင်စာရင်းကို ဖွင့်၍မရပါ။ အင်တာနက်ချိတ်ဆက်မှုကို စစ်ဆေးပါ။";
+      const el=$("usersError");el.textContent=usersLoadError+" reload လုပ်ပါ။";
+      el.classList.remove("hidden")})}
 
 function startListeners(){const uid=currentUser.uid;
- unsubs.push(onSnapshot(collection(db,"users"),
-  s=>{users=s.docs.map(d=>({uid:d.id,...d.data()}));
-      const me=users.find(u=>u.uid===uid);if(me){profile={...profile,...me};renderMe()}
+ startUsersListener();
+ unsubs.push(onSnapshot(collection(db,"presence"),
+  s=>{presenceMap=new Map(s.docs.map(d=>[d.id,tsMs(d.data().lastSeenAt)]));
       renderChats();refreshRoomHeader()},
-  e=>{console.error(e);const el=$("usersError");el.textContent="အဖွဲ့ဝင်စာရင်း မရပါ။ အင်တာနက်နဲ့ Firestore rules စစ်ပြီး reload လုပ်ပါ။";el.classList.remove("hidden")}));
+  e=>{console.warn("presence listener",e)})); /* keep last presence */
+ startPresenceHeartbeat();
  unsubs.push(onSnapshot(query(collection(db,"chats"),where("memberIds","array-contains",uid)),
-  s=>{chats=s.docs.map(d=>({id:d.id,...d.data()}));syncUnreadListeners();renderChats();
-      if(activeChat){const fresh=chats.find(c=>c.id===activeChat.id);if(fresh){activeChat=fresh;refreshRoomHeader()}}},
-  e=>{console.error(e);$("chatList").innerHTML='<div class="notice">စကားဝိုင်းတွေ မရပါ။ အင်တာနက်နဲ့ Firestore rules publish လုပ်ထားခြင်း ရှိမရှိ စစ်ပြီး reload လုပ်ပါ။ ('+esc(e.code||e.message||"error")+')</div>'}));
+  s=>{chatsLoaded=true;chats=s.docs.map(d=>({id:d.id,...d.data()}));syncUnreadListeners();renderChats();
+      if(activeChat){const fresh=chats.find(c=>c.id===activeChat.id);
+       if(fresh){activeChat=fresh;activeChatListed=true;refreshRoomHeader()}
+       else if(activeChatListed){/* removed from group / left elsewhere */
+        activeChatListed=false;closeChat();
+        toast("ဒီ Chat ထဲမှာ သင် မရှိတော့ပါ။ စာရင်းသို့ ပြန်ရောက်ပါပြီ။")}}},
+  e=>{console.error(e);
+   /* Keep the last chat list on a transient error instead of wiping it. */
+   if(chatsLoaded){toast("စကားဝိုင်းစာရင်း update မရပါ။ နောက်ဆုံး data ကိုပဲ ပြထားပါသည်။");return}
+   $("chatList").innerHTML='<div class="notice">စကားဝိုင်းတွေ မရပါ။ အင်တာနက်နဲ့ Firestore rules publish လုပ်ထားခြင်း ရှိမရှိ စစ်ပြီး reload လုပ်ပါ။ ('+esc(e.code||e.message||"error")+')</div>'}));
  const watchSet=(name,apply)=>unsubs.push(onSnapshot(collection(db,"users",uid,name),
   s=>{apply(s);renderChats()},e=>console.warn(name,e)));
  watchSet("hiddenChats",s=>{hiddenMap=new Map(s.docs.map(d=>[d.id,tsMs(d.data().hiddenAt)||Number.MAX_SAFE_INTEGER]))});
@@ -318,7 +744,9 @@ function syncUnreadListeners(){const ids=new Set(chats.map(c=>c.id));
     unreadMap.set(chat.id,unread);updateTitleBadge();renderChats();
     if(toDeliver.length)markReceipt(chat.id,toDeliver,"deliveredTo");
     if(!first){for(const ch of s.docChanges()){if(ch.type!=="added")continue;const m=ch.doc.data();
-      if(m.senderId!==mine&&!m.deletedAt)maybeNotify(chat,m)}}
+      if(m.senderId!==mine&&!m.deletedAt){
+       if(!mutedSet.has(chat.id))playReceivedTone(); /* throttled inside */
+       maybeNotify(chat,m)}}}
     first=false},
    e=>console.warn("unread",chat.id,e));
   unreadUnsubs.set(chat.id,unsub)}}
@@ -329,19 +757,18 @@ async function markReceipt(chatId,ids,field){if(!ids.length||!currentUser)return
    batch.update(doc(db,"chats",chatId,"messages",id),upd)}
   await batch.commit()}catch(e){console.warn("receipt",e)}}
 function updateTitleBadge(){let total=0;for(const [id,n] of unreadMap)if(!mutedSet.has(id))total+=n;
- document.title=total>0?`(${total>99?"99+":total}) Family Chat`:"Family Chat"}
+ document.title=total>0?`(${total>99?"၉၉+":myDigits(total)}) Family Chat`:"Family Chat"}
 function maybeNotify(chat,m){const isActive=activeChat?.id===chat.id&&!document.hidden;
  if(isActive||mutedSet.has(chat.id))return;
  const sender=users.find(u=>u.uid===m.senderId);
- const name=chat.type==="group"?(chat.title||"Group"):(sender?.displayName||sender?.username||"Family Chat");
- const body=(chat.type==="group"&&sender?`${sender.displayName||sender.username}: `:"")+(m.text||"").slice(0,120);
+ /* Privacy setting: hide sender + text in toast/browser notification. */
+ const name=notifPreview?(chat.type==="group"?(chat.title||"Group"):(sender?.displayName||sender?.username||"Family Chat")):"Family Chat";
+ const body=notifPreview?(chat.type==="group"&&sender?`${sender.displayName||sender.username}: `:"")+(m.text||"").slice(0,120)
+  :"Message အသစ် ရောက်လာပါတယ်။";
  toast(`${name} — ${body}`,()=>openChat(chat.id));
  if("Notification" in window&&Notification.permission==="granted"){
   try{const n=new Notification(name,{body,tag:"fc-"+chat.id});n.onclick=()=>{window.focus();openChat(chat.id);n.close()}}catch(_){}}}
-$("notifyBtn").onclick=async()=>{if(!("Notification" in window))return toast("ဒီ browser မှာ အသိပေးချက် မရပါ။");
- if(Notification.permission==="granted")return toast("Browser အသိပေးချက် ဖွင့်ပြီးသားပါ။");
- const r=await Notification.requestPermission().catch(()=>"denied");
- toast(r==="granted"?"အသိပေးချက် ဖွင့်ပြီးပါပြီ။":"အသိပေးချက် ခွင့်မပြုထားပါ။ Browser settings မှာ ဖွင့်နိုင်ပါတယ်။")};
+$("notifyBtn").onclick=requestNotify;
 
 /* ---------- Chat list ---------- */
 const peerFor=chat=>users.find(u=>u.uid===(chat.memberIds||[]).find(id=>id!==currentUser.uid));
@@ -356,21 +783,60 @@ function visibleChats(){const vis=chats.filter(c=>{const h=hiddenMap.get(c.id);
   if(!prev||((c.lastMessage?1:0)-(prev.lastMessage?1:0))||tsMs(c.lastMessageAt)>tsMs(prev.lastMessageAt))groups.set(key,c)}
  return [...groups.values()]}
 function renderChats(){if(!currentUser)return;
+ if(!chatsLoaded){
+  $("chatList").innerHTML='<div aria-label="စကားဝိုင်းများ ဖွင့်နေသည်" role="status">'
+   +Array.from({length:6},()=>'<div class="skel-row"><div class="skel-dot"></div>'
+    +'<div class="skel-lines"><div class="skel-line" style="width:45%"></div>'
+    +'<div class="skel-line" style="width:75%"></div></div></div>').join("")+"</div>";
+  return}
  const q=$("search").value.trim().toLowerCase();
- let list=visibleChats().filter(c=>(titleFor(c)+" "+(c.lastMessage||"")).toLowerCase().includes(q));
- list.sort((a,b)=>((pinnedSet.has(b.id)?1:0)-(pinnedSet.has(a.id)?1:0))||(tsMs(b.lastMessageAt)-tsMs(a.lastMessageAt)));
- $("chatList").innerHTML=list.length?list.map(c=>{const name=titleFor(c),unread=unreadMap.get(c.id)||0;
-  const preview=c.lastMessageSenderId===currentUser.uid&&c.lastMessage?"သင်: "+c.lastMessage:(c.lastMessage||"စကားစပြောပါ");
-  return `<div class="chat-item ${activeChat?.id===c.id?"active":""}" data-chat="${esc(c.id)}" role="button" tabindex="0" aria-label="${esc(name)}">
-   ${avatarHtml(name,photoFor(c))}
-   <div class="chat-meta"><div class="chat-top"><span class="chat-name">${pinnedSet.has(c.id)?'<span class="pin-ico">📌</span> ':""}${esc(name)}${mutedSet.has(c.id)?' <span title="အသံပိတ်ထား">🔕</span>':""}</span><span class="chat-time">${timeLabel(tsMs(c.lastMessageAt))}</span></div>
-   <div class="chat-top"><span class="chat-preview ${unread?"unread":""}">${esc(preview)}</span>${unread?`<span class="badge">${unread>99?"99+":unread}</span>`:""}</div></div>
-   <button class="row-menu-btn" data-menu="${esc(c.id)}" aria-label="ရွေးချယ်စရာများ">⋯</button></div>`}).join("")
-  :'<div style="padding:20px;color:var(--muted);font-size:13px">စကားဝိုင်း မရှိသေးပါ။<br>＋ နှိပ်ပြီး စတင်ပါ။</div>';
+ let list=visibleChats().filter(c=>(titleFor(c)+" "+(c.lastMessage||"")+" "+
+  usernameLabel(peerFor(c))).toLowerCase().includes(q));
+ const activityMs=c=>Math.max(tsMs(c.lastMessageAt),latestCallByChat.get(c.id)?.ms||0);
+ list.sort((a,b)=>((pinnedSet.has(b.id)?1:0)-(pinnedSet.has(a.id)?1:0))||(activityMs(b)-activityMs(a)));
+ const chatHtml=list.map(c=>{const name=titleFor(c),unread=unreadMap.get(c.id)||0;
+  const callPrev=latestCallByChat.get(c.id),useCall=!!callPrev&&callPrev.ms>tsMs(c.lastMessageAt);
+  const draft=(localStorage.getItem("fc-draft-"+c.id)||"").trim();
+  const groupSender=c.type==="group"&&c.lastMessage
+   &&c.lastMessageSenderId&&c.lastMessageSenderId!==currentUser.uid
+   &&!c.lastMessage.startsWith("📞")&&!c.lastMessage.startsWith("📹")
+   ?(users.find(u=>u.uid===c.lastMessageSenderId)?.displayName||"မိသားစုဝင်")+": ":"";
+  const preview=draft?"အကြမ်း: "+draft
+   :useCall?`${callPrev.video?"▣":"☎"} ${callPrev.label}`
+   :(c.lastMessageSenderId===currentUser.uid&&c.lastMessage?"သင်: "+c.lastMessage
+     :(groupSender+(c.lastMessage||"စကားစပြောပါ")));
+  const peerUid=c.type==="direct"?(c.memberIds||[]).find(id=>id!==currentUser.uid):null;
+  return `<div class="chat-item ${activeChat?.id===c.id?"active":""}" data-chat="${esc(c.id)}" role="button" tabindex="0" aria-label="${esc(name)}${unread?`၊ မဖတ်ရသေးသော message ${myDigits(unread)} ခု`:""}${draft?"၊ အကြမ်း ရှိသည်":""}">
+   ${avatarWithPresence(name,photoFor(c),peerUid)}
+   <div class="chat-meta"><div class="chat-top"><span class="chat-name">${pinnedSet.has(c.id)?'<span class="pin-ico">📌</span> ':""}${esc(name)}${mutedSet.has(c.id)?' <span title="အသံပိတ်ထား">🔕</span>':""}</span><span class="chat-time">${timeLabel(useCall?callPrev.ms:tsMs(c.lastMessageAt))}</span></div>
+   <div class="chat-top"><span class="chat-preview ${draft?"draft":unread?"unread":""} ${useCall&&!draft&&callPrev.missed?"missed":""}">${esc(preview)}</span>${unread?`<span class="badge">${unread>99?"၉၉+":myDigits(unread)}</span>`:""}</div></div>
+   <button class="row-menu-btn" data-menu="${esc(c.id)}" aria-label="${esc(name)} ရွေးချယ်စရာများ">⋯</button></div>`}).join("");
+ /* Sidebar search also finds people (not just existing chats); tapping
+    a person opens their detail sheet. */
+ let peopleHtml="";
+ if(q){const qName=q.replace(/^@/,"");
+  const people=users.filter(u=>u.uid!==currentUser.uid&&
+   ((u.displayName||"").toLowerCase().includes(q)||
+    (u.username||"").toLowerCase().includes(qName)||
+    (u.status||"").toLowerCase().includes(q)));
+  if(people.length)peopleHtml='<div class="section-label" style="padding-left:12px">မိသားစုဝင်များ</div>'
+   +people.map(u=>{const pres=presenceLabel(u.uid);
+    return `<div class="chat-item" data-person-row="${esc(u.uid)}" role="button" tabindex="0" aria-label="${esc(u.displayName||u.username||"")}">
+     ${avatarWithPresence(u.displayName||u.username,u.photoUrl,u.uid)}
+     <div class="chat-meta"><div class="chat-name">${esc(u.displayName||u.username||"မိသားစုဝင်")}</div>
+     <div class="chat-preview">${esc(usernameLabel(u))}${u.status?" · "+esc(u.status):pres?" · "+esc(pres):""}</div></div></div>`}).join("")}
+ $("chatList").innerHTML=(chatHtml||peopleHtml)?chatHtml+peopleHtml
+  :`<div style="padding:20px;color:var(--muted);font-size:13px">${q?"ရှာဖွေမှုနှင့် ကိုက်ညီသော Chat သို့မဟုတ် လူ မရှိပါ။":"စကားဝိုင်း မရှိသေးပါ။<br>＋ နှိပ်ပြီး စတင်ပါ။"}</div>`;
  document.querySelectorAll("[data-chat]").forEach(el=>{
   el.onclick=e=>{if(e.target.closest("[data-menu]"))return;openChat(el.dataset.chat)};
-  el.onkeydown=e=>{if(e.key==="Enter")openChat(el.dataset.chat)}});
- document.querySelectorAll("[data-menu]").forEach(b=>b.onclick=e=>{e.stopPropagation();showChatMenu(b.dataset.menu,b)});}
+  el.onkeydown=e=>{if(e.target.closest("[data-menu]"))return;
+   if(e.key==="Enter"||e.key===" "){
+   e.preventDefault();openChat(el.dataset.chat)}}});
+ document.querySelectorAll("[data-menu]").forEach(b=>b.onclick=e=>{e.stopPropagation();showChatMenu(b.dataset.menu,b)});
+ document.querySelectorAll("[data-person-row]").forEach(el=>{
+  const open=()=>{const u=users.find(x=>x.uid===el.dataset.personRow);if(u)openPersonSheet(u)};
+  el.onclick=open;el.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){
+   e.preventDefault();open()}}});}
 $("search").oninput=renderChats;
 
 function showMenu(anchor,items){const menu=$("menu");menu.innerHTML=items.map((it,i)=>`<button data-i="${i}">${esc(it.label)}</button>`).join("");
@@ -379,8 +845,19 @@ function showMenu(anchor,items){const menu=$("menu");menu.innerHTML=items.map((i
  menu.querySelectorAll("button").forEach(b=>b.onclick=()=>{hideMenu();items[+b.dataset.i].fn()});
  setTimeout(()=>document.addEventListener("click",hideMenu,{once:true}),0)}
 function hideMenu(){$("menu").classList.add("hidden")}
+async function markChatRead(chatId){
+ try{const snap=await getDocs(query(collection(db,"chats",chatId,"messages"),
+   orderBy("createdAt","desc"),limit(100)));
+  const unseen=snap.docs.filter(d=>{const m=d.data();
+   return m.senderId!==currentUser.uid&&!(m.seenBy||[]).includes(currentUser.uid)})
+   .map(d=>d.id);
+  await markReceipt(chatId,unseen,"seenBy")}
+ catch(e){toast(friendlyError(e))}}
 function showChatMenu(chatId,anchor){const uid=currentUser.uid;
- showMenu(anchor,[
+ const items=[];
+ if((unreadMap.get(chatId)||0)>0)items.push(
+  {label:"✓✓ ဖတ်ပြီးအဖြစ် မှတ်ရန်",fn:()=>markChatRead(chatId)});
+ showMenu(anchor,[...items,
   {label:pinnedSet.has(chatId)?"📌 Pin ဖြုတ်ရန်":"📌 Pin လုပ်ရန်",fn:async()=>{
     try{pinnedSet.has(chatId)?await deleteDoc(doc(db,"users",uid,"pinnedChats",chatId))
       :await setDoc(doc(db,"users",uid,"pinnedChats",chatId),{pinnedAt:serverTimestamp()})}
@@ -404,46 +881,172 @@ function refreshRoomHeader(){if(!activeChat)return;const name=titleFor(activeCha
  $("roomAvatar").innerHTML=p?`<img src="${esc(p)}" alt="">`:esc(initials(name));
  const isGroup=activeChat.type==="group";
  $("voiceBtn").style.display=isGroup?"none":"";$("videoBtn").style.display=isGroup?"none":"";
- if(!$("roomStatus").dataset.typing)
-  $("roomStatus").textContent=isGroup?`အဖွဲ့ဝင် ${(activeChat.memberIds||[]).length} ယောက်`:"တစ်ဦးချင်း စကားဝိုင်း"}
+ if(!$("roomStatus").dataset.typing){
+  if(isGroup)$("roomStatus").textContent=
+   `အဖွဲ့ဝင် ${myDigits((activeChat.memberIds||[]).length)} ဦး · အချက်အလက် ကြည့်ရန် နှိပ်ပါ`;
+  else{const peer=peerFor(activeChat),pres=peer?presenceLabel(peer.uid):"";
+   $("roomStatus").textContent=pres||usernameLabel(peer)||"တစ်ဦးချင်း စကားဝိုင်း"}}}
 function openChat(id){const chat=chats.find(c=>c.id===id);if(!chat)return;
- saveDraft();activeChat=chat;msgLimit=100;replyTo=null;editing=null;emojiFor=null;updateComposerBanner();
+ saveDraft();activeChat=chat;activeChatListed=chats.some(c=>c.id===chat.id);msgLimit=100;replyTo=null;editing=null;emojiFor=null;updateComposerBanner();
+ messagesLoaded=false;messagesHasMore=false;clearPendingPhoto();closeChatSearch();
  $("welcome").classList.add("hidden");$("roomHeader").classList.remove("hidden");
  $("messages").classList.remove("hidden");$("composerWrap").classList.remove("hidden");
  $("shell").classList.add("room-open");refreshRoomHeader();renderChats();
  $("messageInput").value=localStorage.getItem("fc-draft-"+id)||"";autoGrow();
- listenMessages();listenTyping();
+ listenMessages();listenTyping();listenCallLog();
  if(innerWidth>760)$("messageInput").focus()}
-function closeChat(){saveDraft();setTyping(false);activeChat=null;messages=[];
+function closeChat(){saveDraft();setTyping(false);activeChat=null;messages=[];callLog=[];
+ messagesLoaded=false;clearPendingPhoto();closeChatSearch();
  if(messageUnsub)messageUnsub();messageUnsub=null;
  if(typingUnsub)typingUnsub();typingUnsub=null;
+ if(typingTicker)clearInterval(typingTicker);typingTicker=null;typingDocs=[];
+ delete $("roomStatus").dataset.typing;
+ stopCallLog();
  $("shell").classList.remove("room-open");$("roomHeader").classList.add("hidden");
  $("messages").classList.add("hidden");$("composerWrap").classList.add("hidden");
  $("welcome").classList.remove("hidden");renderChats()}
 $("backBtn").onclick=closeChat;
-function saveDraft(){if(activeChat)localStorage.setItem("fc-draft-"+activeChat.id,$("messageInput").value)}
+$("roomPerson").onclick=e=>{if(e.target.closest("#backBtn")||!activeChat)return;
+ if(activeChat.type==="group")openGroupInfo(activeChat);
+ else{const peer=peerFor(activeChat);if(peer)openPersonSheet(peer)}};
+function saveDraft(){if(activeChat&&!editing)localStorage.setItem("fc-draft-"+activeChat.id,$("messageInput").value)}
+
+/* ---------- Call log entries in the thread ----------
+   Derived live from the calls collection; no message docs are written, so
+   old clients are unaffected and no Worker notification is involved.
+   Rules: list on calls requires the query to prove the viewer is the
+   caller or callee, so each query constrains chatId AND callerId/calleeId
+   (a chatId-only query would be denied). Two equality filters need no
+   composite index; no orderBy, sorted client-side, limit 50 per query.
+   A legacy duplicate direct chat may differ from the canonical chatId the
+   call was created under, so both ids are queried and merged by doc id. */
+function stopCallLog(){callLogUnsubs.forEach(f=>{try{f()}catch(_){}});callLogUnsubs=[]}
+function callDurationLabel(sec){const s=Math.round(sec),h=Math.floor(s/3600),
+ m=Math.floor(s%3600/60),r=String(s%60).padStart(2,"0");
+ return myDigits(h?`${h}:${String(m).padStart(2,"0")}:${r}`:`${m}:${r}`)}
+/* What the call doc can honestly say: it has no answeredAt, so talk time
+   cannot be separated from ringing. Ring timeout is 45s on web+Android,
+   therefore: span>50s means it was answered and the span is shown only as
+   an approximate ("ခန့်") duration; an "ended" span of 43–50s ended by the
+   caller is the no-answer timeout (ဖုန်းမကိုင် / လွတ်သွားသော); shorter
+   ended calls are ambiguous (cancelled, or answered briefly) and get a
+   neutral label with no invented outcome or duration. */
+function callEntryInfo(c){const start=tsMs(c.createdAt);if(!start||!currentUser)return null;
+ const uid=currentUser.uid,outgoing=c.callerId===uid,video=c.mode==="video";
+ const mode=video?"ဗီဒီယို ခေါ်ဆိုမှု":"အသံခေါ်ဆိုမှု";
+ const end=tsMs(c.updatedAt),span=end>start?(end-start)/1000:0;
+ let label=null,missed=false;
+ if(c.status==="rejected"){missed=outgoing;
+  label=outgoing?`${mode} • တစ်ဖက်က ငြင်းပယ်ခဲ့သည်`:`${mode} • ငြင်းပယ်ခဲ့သည်`}
+ else if(c.status==="ringing"){if(Date.now()-start<180000)return null; // still ringing (or just stale)
+  missed=true;label=outgoing?`${mode} • ဖုန်းမကိုင်`:`လွတ်သွားသော ${mode}`} // >3min: past the 120s answer window, never answered
+ else if(c.status==="ended"){
+  if(span>50&&span<=4*3600)label=`${mode} • ${callDurationLabel(span)} ခန့်`;
+  else if(span>4*3600)label=mode; // stale-sweep/late sync: span is not a real duration
+  else if(span>=43&&c.endedBy===c.callerId){missed=true;
+   label=outgoing?`${mode} • ဖုန်းမကိုင်`:`လွတ်သွားသော ${mode}`}
+  else label=mode}
+ else return null; // active: entry appears once it ends
+ return {ms:start,label,missed,outgoing,video}}
+function listenCallLog(){stopCallLog();callLog=[];
+ if(!activeChat||activeChat.type==="group"||!currentUser)return;
+ const chatId=activeChat.id,uid=currentUser.uid;
+ const peer=(activeChat.memberIds||[]).find(id=>id!==uid);
+ const ids=[chatId];
+ if(peer){const canon="direct_"+[uid,peer].sort().join("_");if(canon!==chatId)ids.push(canon)}
+ const byId=new Map();
+ const apply=()=>{if(activeChat?.id!==chatId)return;
+  callLog=[...byId.values()].sort((a,b)=>tsMs(a.createdAt)-tsMs(b.createdAt));
+  const infos=callLog.map(callEntryInfo).filter(Boolean);
+  if(infos.length){const last=infos[infos.length-1];
+   for(const id of ids)latestCallByChat.set(id,last);renderChats()}
+  renderMessages(messages.length>=msgLimit)};
+ for(const id of ids)for(const field of ["callerId","calleeId"])
+  callLogUnsubs.push(onSnapshot(
+   query(collection(db,"calls"),where("chatId","==",id),where(field,"==",uid),limit(50)),
+   s=>{for(const d of s.docs)byId.set(d.id,{id:d.id,...d.data()});apply()},
+   e=>console.warn("call log",e)))}
 
 function listenMessages(){if(messageUnsub)messageUnsub();const chatId=activeChat.id;
  messageUnsub=onSnapshot(query(collection(db,"chats",chatId,"messages"),orderBy("createdAt","desc"),limit(msgLimit)),
   s=>{if(activeChat?.id!==chatId)return;
-   messages=s.docs.map(d=>({id:d.id,...d.data()})).reverse();
-   renderMessages(s.docs.length>=msgLimit);
+   messagesLoaded=true;messagesHasMore=s.docs.length>=msgLimit;
+   messages=s.docs.map(d=>({id:d.id,...d.data(),
+    _pending:d.metadata.hasPendingWrites})).reverse();
+   renderMessages(messagesHasMore);updateChatSearchMeta();
    if(!document.hidden){const unseen=messages.filter(m=>m.senderId!==currentUser.uid&&!(m.seenBy||[]).includes(currentUser.uid)).map(m=>m.id);
     if(unseen.length)markReceipt(chatId,unseen,"seenBy")}},
-  e=>{console.error(e);$("messages").innerHTML='<div class="notice">Message တွေ မရပါ။ အင်တာနက်/rules စစ်ပေးပါ။</div>'})}
+  e=>{console.error(e);
+   /* Keep the last messages on a transient error. */
+   if(messagesLoaded){toast("Message update မရပါ။ နောက်ဆုံး data ကိုပဲ ပြထားပါသည်။");return}
+   $("messages").innerHTML='<div class="notice">Message တွေ မရပါ။ အင်တာနက်/rules စစ်ပေးပါ။</div>'})}
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&activeChat){
  const unseen=messages.filter(m=>m.senderId!==currentUser.uid&&!(m.seenBy||[]).includes(currentUser.uid)).map(m=>m.id);
  if(unseen.length)markReceipt(activeChat.id,unseen,"seenBy")}});
 
-const EMOJIS=["❤️","😂","😮","😢","😡","👍"];
+const EMOJIS=["👍","❤️","😂","😮","😢","😡","🙏","🔥"];
+/* Search-in-chat v1: loaded window only (labelled as such in the UI). */
+function chatSearchMatches(){
+ const q=chatSearchQuery.trim().toLowerCase();
+ if(!chatSearchOpen||!q)return [];
+ return messages.filter(m=>!m.deletedAt&&(m.text||"").toLowerCase().includes(q))}
+function updateChatSearchMeta(){
+ const meta=$("chatSearchMeta");if(!meta)return;
+ const matches=chatSearchMatches();
+ $("chatSearchOlder").classList.toggle("hidden",!messagesHasMore);
+ $("chatSearchPrev").disabled=!matches.length;
+ $("chatSearchNext").disabled=!matches.length;
+ meta.textContent=!chatSearchQuery.trim()
+  ?`ဖွင့်ထားသော message ${myDigits(messages.length)} ခုထဲတွင်သာ ရှာပါသည်။`
+  :matches.length
+   ?`${myDigits(Math.min(chatSearchIndex,matches.length-1)+1)} / ${myDigits(matches.length)} ကိုက်ညီမှု (ဖွင့်ထားသည်များထဲတွင်သာ)`
+   :"ဖွင့်ထားသော message များထဲတွင် ကိုက်ညီမှု မရှိပါ။"}
+function jumpToMessageId(id,flash=true){
+ const el=document.querySelector(`[data-wrap="${CSS.escape(id)}"]`);
+ if(!el)return false;
+ el.scrollIntoView({block:"center",behavior:"smooth"});
+ if(flash){el.classList.add("flash");setTimeout(()=>el.classList.remove("flash"),1600)}
+ return true}
+function jumpToChatSearchMatch(index){
+ const matches=chatSearchMatches();if(!matches.length)return;
+ chatSearchIndex=((index%matches.length)+matches.length)%matches.length;
+ renderMessages(messagesHasMore);updateChatSearchMeta();
+ jumpToMessageId(matches[chatSearchIndex].id,false)}
+function closeChatSearch(){
+ chatSearchOpen=false;chatSearchQuery="";chatSearchIndex=0;
+ $("chatSearchBar")?.classList.add("hidden");
+ const input=$("chatSearchInput");if(input)input.value=""}
+$("chatSearchBtn").onclick=()=>{
+ chatSearchOpen=!chatSearchOpen;
+ $("chatSearchBar").classList.toggle("hidden",!chatSearchOpen);
+ if(chatSearchOpen){updateChatSearchMeta();$("chatSearchInput").focus()}
+ else{chatSearchQuery="";$("chatSearchInput").value="";renderMessages(messagesHasMore)}};
+$("chatSearchClose").onclick=()=>{closeChatSearch();renderMessages(messagesHasMore)};
+$("chatSearchInput").addEventListener("input",e=>{
+ chatSearchQuery=e.target.value;
+ const matches=chatSearchMatches();
+ chatSearchIndex=Math.max(0,matches.length-1);
+ renderMessages(messagesHasMore);updateChatSearchMeta();
+ if(matches.length)jumpToMessageId(matches[chatSearchIndex].id,false)});
+$("chatSearchPrev").onclick=()=>jumpToChatSearchMatch(chatSearchIndex-1);
+$("chatSearchNext").onclick=()=>jumpToChatSearchMatch(chatSearchIndex+1);
+$("chatSearchOlder").onclick=()=>{msgLimit+=100;listenMessages()};
 function renderMessages(hasMore){const box=$("messages");if(!activeChat)return;
  const nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<160;
  const prevHeight=box.scrollHeight,prevTop=box.scrollTop;
  let html=hasMore?'<button class="load-older" id="loadOlder">အဟောင်းများ ထပ်ကြည့်ရန်</button>':"";
  let lastDay="",lastSender="",lastMs=0;
- const lastMineIdx=[...messages].map((m,i)=>m.senderId===currentUser.uid?i:-1).filter(i=>i>=0).pop();
- messages.forEach((m,i)=>{const ms=tsMs(m.createdAt)||Date.now();
+ const searchIds=chatSearchMatches().map(x=>x.id);
+ const lastMineMsg=[...messages].reverse().find(m=>m.senderId===currentUser.uid);
+ const items=[...messages.map(m=>({m,ms:tsMs(m.createdAt)||Date.now()})),
+  ...callLog.map(c=>({call:callEntryInfo(c)})).filter(x=>x.call).map(x=>({call:x.call,ms:x.call.ms}))]
+  .sort((a,b)=>a.ms-b.ms);
+ items.forEach(item=>{const ms=item.ms;
   const day=dayLabel(ms);if(day!==lastDay){html+=`<div class="day-label">${esc(day)}</div>`;lastDay=day;lastSender=""}
+  if(item.call){const ci=item.call;lastSender="";
+   html+=`<div class="call-log ${ci.missed?"missed":""}" title="${ci.outgoing?"ထွက်သွားသော ခေါ်ဆိုမှု":"ဝင်လာသော ခေါ်ဆိုမှု"}"><span class="cl-ico">${ci.video?"▣":"☎"}${ci.outgoing?"↗":"↙"}</span><span>${esc(ci.label)}</span><span class="cl-time">${myTime(ms)}</span></div>`;
+   return}
+  const m=item.m;
   const mine=m.senderId===currentUser.uid;
   const grouped=m.senderId===lastSender&&ms-lastMs<5*60000;
   lastSender=m.senderId;lastMs=ms;
@@ -454,98 +1057,256 @@ function renderMessages(hasMore){const box=$("messages");if(!activeChat)return;
   const reactions=m.reactions||{};
   const counts={};for(const [uid,em] of Object.entries(reactions))counts[em]=(counts[em]||0)+1;
   const chips=Object.entries(counts).map(([em,n])=>
-   `<button class="react-chip ${reactions[currentUser.uid]===em?"me":""}" data-react="${esc(m.id)}" data-emoji="${esc(em)}">${esc(em)} ${n>1?n:""}</button>`).join("");
+   `<button class="react-chip ${reactions[currentUser.uid]===em?"me":""}" data-react="${esc(m.id)}" data-emoji="${esc(em)}" aria-label="${esc(REACTION_LABELS[em]||"တုံ့ပြန်မှု")} ${myDigits(n)}">${esc(em)} ${n>1?myDigits(n):""}</button>`).join("");
   let receipt="";
-  if(mine&&i===lastMineIdx&&!deleted){const others=(activeChat.memberIds||[]).filter(id=>id!==currentUser.uid);
+  if(mine&&(m===lastMineMsg||m._pending)&&!deleted){
+   const others=(activeChat.memberIds||[]).filter(id=>id!==currentUser.uid);
    const seen=others.filter(id=>(m.seenBy||[]).includes(id)).length;
    const delivered=others.filter(id=>(m.deliveredTo||[]).includes(id)).length;
-   receipt=seen===others.length&&others.length?"✓✓ မြင်ပြီးသား":seen>0?`✓✓ ${seen} ယောက် မြင်ပြီး`:delivered>0?"✓✓ ပို့ပြီး":"✓ ပို့နေသည်"}
+   receipt=m._pending?"ပို့နေသည်…"
+    :activeChat.type==="group"&&seen>0?`✓✓ ကြည့်ပြီး ${myDigits(seen)} ဦး`
+    :seen>0?"✓✓ ကြည့်ပြီး":delivered>0?"✓✓ ရောက်ပြီး":"✓ ပို့ပြီး"}
+  const isSearchHit=searchIds.includes(m.id);
+  const isSearchCurrent=isSearchHit
+   &&searchIds[Math.min(chatSearchIndex,searchIds.length-1)]===m.id;
+  const imgUrl=deleted?"":safeChatImage(m);
+  const caption=m.type==="image"?(m.text===PHOTO_PLACEHOLDER?"":(m.text||"")):shown;
   html+=`<div class="bubble-row ${mine?"mine":""} ${grouped?"grouped":""}">
    ${!mine?(grouped?'<div class="row-avatar spacer"></div>':avatarHtml(senderName,sender?.photoUrl,"row-avatar")):""}
-   <div class="bubble-wrap" data-wrap="${esc(m.id)}">
+   <div class="bubble-wrap ${isSearchHit?"search-hit":""} ${isSearchCurrent?"search-current":""}" data-wrap="${esc(m.id)}"${m._pending?' style="opacity:.65"':""}>
     ${!deleted?`<div class="msg-actions">
-      <button data-act="reply" data-id="${esc(m.id)}" title="ပြန်ဖြေရန်">↩</button>
-      <button data-act="emoji" data-id="${esc(m.id)}" title="Reaction">😊</button>
-      <button data-act="copy" data-id="${esc(m.id)}" title="ကူးယူရန်">⧉</button>
-      ${mine?`<button data-act="edit" data-id="${esc(m.id)}" title="ပြင်ရန်">✎</button>
-      <button data-act="delete" data-id="${esc(m.id)}" title="ဖျက်ရန်">🗑</button>`:""}
+      <button data-act="reply" data-id="${esc(m.id)}" title="ပြန်ဖြေရန်" aria-label="ပြန်ဖြေရန်">↩</button>
+      <button data-act="emoji" data-id="${esc(m.id)}" title="တုံ့ပြန်ရန်" aria-label="တုံ့ပြန်ရန်">😊</button>
+      <button data-act="copy" data-id="${esc(m.id)}" title="ကူးယူရန်" aria-label="ကူးယူရန်">⧉</button>
+      ${mine?`<button data-act="edit" data-id="${esc(m.id)}" title="${m.type==="image"?"caption ပြင်ရန်":"ပြင်ရန်"}" aria-label="${m.type==="image"?"caption ပြင်ရန်":"ပြင်ရန်"}">✎</button>
+      <button data-act="delete" data-id="${esc(m.id)}" title="ဖျက်ရန်" aria-label="ဖျက်ရန်">🗑</button>`:""}
      </div>`:""}
-    ${emojiFor===m.id?`<div class="emoji-bar">${EMOJIS.map(em=>`<button data-pick="${esc(m.id)}" data-emoji="${em}">${em}</button>`).join("")}</div>`:""}
+    ${emojiFor===m.id?`<div class="emoji-bar" role="group" aria-label="တုံ့ပြန်မှု ရွေးရန်">${EMOJIS.map(em=>`<button data-pick="${esc(m.id)}" data-emoji="${em}" aria-label="${esc(REACTION_LABELS[em]||em)}${reactions[currentUser.uid]===em?" (ရွေးထားသည်)":""}" title="${esc(REACTION_LABELS[em]||em)}">${em}</button>`).join("")}</div>`:""}
     <div class="bubble">
      ${!mine&&activeChat.type==="group"&&!grouped?`<div class="sender-name">${esc(senderName)}</div>`:""}
-     ${m.replyToText&&!deleted?`<div class="reply-quote">${esc(m.replyToText)}</div>`:""}
-     <span${deleted?' style="opacity:.65;font-style:italic"':""}>${esc(shown)}</span>${m.editedAt&&!deleted?' <span style="opacity:.6;font-size:11px">(ပြင်ပြီး)</span>':""}
-     <div class="bubble-time">${new Date(ms).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}</div>
+     ${m.replyToText&&!deleted?`<button type="button" class="reply-quote" data-quote="${esc(m.replyToMessageId||"")}" aria-label="မူရင်း message သို့ သွားရန်">↪ ${esc(m.replyToText)}</button>`:""}
+     ${imgUrl?`<img class="msg-img" src="${esc(imgUrl)}" alt="${esc(caption||"ဓာတ်ပုံ")}" data-photo="${esc(m.id)}" ${m.imageWidth&&m.imageHeight?`width="${m.imageWidth}" height="${m.imageHeight}"`:""} loading="lazy">`:""}
+     ${deleted?`<span style="opacity:.65;font-style:italic">${esc(shown)}</span>`
+       :caption?`<span>${linkifyHtml(caption)}</span>`
+       :imgUrl?"":`<span>${esc(shown)}</span>`}${m.editedAt&&!deleted?' <span style="opacity:.6;font-size:11px">(ပြင်ထားသည်)</span>':""}
+     <div class="bubble-time">${myTime(ms)}</div>
     </div>
     ${chips?`<div class="reactions">${chips}</div>`:""}
     ${receipt?`<div class="receipt">${receipt}</div>`:""}
    </div></div>`});
- if(!messages.length)html+='<div style="margin:auto;color:var(--muted);font-size:13px;text-align:center;padding:30px">Message မရှိသေးပါ။<br>ပထမဆုံး message ပို့လိုက်ပါ။</div>';
+ if(!items.length)html+='<div style="margin:auto;color:var(--muted);font-size:13px;text-align:center;padding:30px">Message မရှိသေးပါ။<br>ပထမဆုံး message ပို့လိုက်ပါ။</div>';
  box.innerHTML=html;
  const older=$("loadOlder");if(older)older.onclick=()=>{msgLimit+=100;listenMessages()};
  box.querySelectorAll("[data-act]").forEach(b=>b.onclick=()=>messageAction(b.dataset.act,b.dataset.id));
  box.querySelectorAll("[data-pick]").forEach(b=>b.onclick=()=>setReaction(b.dataset.pick,b.dataset.emoji));
  box.querySelectorAll("[data-react]").forEach(b=>b.onclick=()=>setReaction(b.dataset.react,b.dataset.emoji));
+ box.querySelectorAll("[data-quote]").forEach(b=>b.onclick=()=>{
+  if(b.dataset.quote&&jumpToMessageId(b.dataset.quote))return;
+  toast(messagesHasMore
+   ?"မူရင်း message ကို ဖွင့်ထားသည်များထဲတွင် မတွေ့ပါ။ နှိပ်ပြီး အရင်များ ထပ်ဖွင့်ပါ။"
+   :"မူရင်း message ကို မတွေ့ပါ။",
+   messagesHasMore?()=>{msgLimit+=100;listenMessages()}:null)});
+ box.querySelectorAll("[data-photo]").forEach(img=>img.onclick=()=>{
+  const m=messages.find(x=>x.id===img.dataset.photo);if(!m)return;
+  const cap=m.text===PHOTO_PLACEHOLDER?"":(m.text||"");
+  openModal("ဓာတ်ပုံ",`<img class="lightbox-img" src="${esc(safeChatImage(m))}" alt="${esc(cap||"ဓာတ်ပုံ")}">`
+   +(cap?`<p style="font-size:14px;margin:12px 0 0">${linkifyHtml(cap)}</p>`:""))});
  if(nearBottom||prevTop===0)box.scrollTop=box.scrollHeight;
  else box.scrollTop=prevTop+(box.scrollHeight-prevHeight)}
 function messageAction(act,id){const m=messages.find(x=>x.id===id);if(!m)return;
  if(act==="reply"){replyTo=m;editing=null;updateComposerBanner();$("messageInput").focus()}
  else if(act==="emoji"){emojiFor=emojiFor===id?null:id;renderMessages(messages.length>=msgLimit)}
  else if(act==="copy"){navigator.clipboard?.writeText(m.text||"").then(()=>toast("ကူးယူပြီးပါပြီ။")).catch(()=>toast("ကူးယူ၍ မရပါ။"))}
- else if(act==="edit"){editing=m;replyTo=null;$("messageInput").value=m.text||"";autoGrow();updateComposerBanner();$("messageInput").focus()}
+ else if(act==="edit"){editing=m;replyTo=null;
+  $("messageInput").value=m.type==="image"
+   ?(m.text===PHOTO_PLACEHOLDER?"":(m.text||"")):(m.text||"");
+  autoGrow();updateComposerBanner();$("messageInput").focus()}
  else if(act==="delete"){confirmModal("Message ဖျက်မလား?","ဖျက်ပြီးရင် ပြန်ယူ၍ မရပါ။",async()=>{
-   try{await updateDoc(doc(db,"chats",activeChat.id,"messages",id),
-     {text:"ဖျက်ထားသော message",deletedAt:serverTimestamp(),deletedBy:currentUser.uid})}
+   try{await updateMessageWithPreview(activeChat.id,m,
+     {text:"ဖျက်ထားသော message",deletedAt:serverTimestamp(),
+      deletedBy:currentUser.uid},"ဖျက်ထားသော message");
+    if(m.type==="image"&&m.imagePath)
+     deleteObject(storageRef(storage,m.imagePath)).catch(()=>{})}
    catch(e){toast(friendlyError(e))}})}}
 async function setReaction(id,emoji){emojiFor=null;const m=messages.find(x=>x.id===id);
  const current=m?.reactions?.[currentUser.uid];
  try{const {deleteField}=await import("https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js");
   await updateDoc(doc(db,"chats",activeChat.id,"messages",id),
-   {[`reactions.${currentUser.uid}`]:current===emoji?deleteField():emoji})}
+   {[`reactions.${currentUser.uid}`]:current===emoji?deleteField():emoji});
+  if(current!==emoji)playTone("reaction")}
  catch(e){toast(friendlyError(e))}}
 function updateComposerBanner(){const b=$("composerBanner");
- if(editing){$("composerBannerText").textContent="✎ Message ပြင်နေသည်";b.classList.remove("hidden")}
+ if(editing){$("composerBannerText").textContent=editing.type==="image"
+   ?"✎ ဓာတ်ပုံ caption ပြင်နေသည်":"✎ Message ပြင်နေသည်";b.classList.remove("hidden")}
  else if(replyTo){$("composerBannerText").textContent="↩ ပြန်ဖြေနေသည်: "+(replyTo.text||"").slice(0,80);b.classList.remove("hidden")}
- else b.classList.add("hidden")}
-$("composerBannerClose").onclick=()=>{replyTo=null;editing=null;updateComposerBanner()};
+ else b.classList.add("hidden");
+ $("photoBtn").disabled=!!editing||sendPending}
+$("composerBannerClose").onclick=()=>{
+ const wasEditing=!!editing;replyTo=null;editing=null;
+ if(wasEditing&&activeChat){
+  $("messageInput").value=localStorage.getItem("fc-draft-"+activeChat.id)||"";
+  autoGrow()}
+ updateComposerBanner()};
 
 function autoGrow(){const t=$("messageInput");t.style.height="auto";t.style.height=Math.min(t.scrollHeight,130)+"px"}
-$("messageInput").addEventListener("input",()=>{autoGrow();saveDraft();
+$("messageInput").addEventListener("input",()=>{autoGrow();saveDraft();renderChats();
  const now=Date.now();if(now-lastTypingWrite>3000){lastTypingWrite=now;setTyping(true)}
  clearTimeout(typingTimer);typingTimer=setTimeout(()=>setTyping(false),3500)});
 $("messageInput").addEventListener("keydown",e=>{
- if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("composer").requestSubmit()}});
+ if(e.key==="Enter"&&enterToSend&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("composer").requestSubmit()}});
 async function setTyping(on){if(!activeChat||!currentUser)return;
  try{await setDoc(doc(db,"chats",activeChat.id,"typing",currentUser.uid),
   {uid:currentUser.uid,isTyping:on,updatedAt:serverTimestamp()})}catch(_){}}
-function listenTyping(){if(typingUnsub)typingUnsub();const chatId=activeChat.id;
+function renderTyping(){if(!activeChat)return;const now=Date.now();
+ const names=typingDocs.filter(d=>d.id!==currentUser.uid&&now-tsMs(d.data.updatedAt)<10000)
+  .map(d=>{const u=users.find(x=>x.uid===d.id);return u?.displayName||u?.username||"တစ်ယောက်"});
+ const st=$("roomStatus");
+ if(names.length){st.dataset.typing="1";st.textContent=names.join(", ")+" စာရိုက်နေသည်…"}
+ else{delete st.dataset.typing;refreshRoomHeader()}}
+function listenTyping(){if(typingUnsub)typingUnsub();
+ if(typingTicker)clearInterval(typingTicker);
+ const chatId=activeChat.id;typingDocs=[];
  typingUnsub=onSnapshot(query(collection(db,"chats",chatId,"typing"),where("isTyping","==",true)),
-  s=>{if(activeChat?.id!==chatId)return;const now=Date.now();
-   const names=s.docs.filter(d=>d.id!==currentUser.uid&&now-tsMs(d.data().updatedAt)<10000)
-    .map(d=>{const u=users.find(x=>x.uid===d.id);return u?.displayName||u?.username||"တစ်ယောက်"});
-   const st=$("roomStatus");
-   if(names.length){st.dataset.typing="1";st.textContent=names.join(", ")+" စာရိုက်နေသည်…"}
-   else{delete st.dataset.typing;refreshRoomHeader()}},
-  e=>console.warn("typing",e))}
+  s=>{if(activeChat?.id!==chatId)return;
+   typingDocs=s.docs.map(d=>({id:d.id,data:d.data()}));renderTyping()},
+  e=>console.warn("typing",e));
+ /* Firestore only emits on change; re-evaluate expiry locally so a
+    stopped typist disappears even when no further write arrives. */
+ typingTicker=setInterval(()=>{if(activeChat?.id===chatId)renderTyping()},1000)}
 
-$("composer").addEventListener("submit",async e=>{e.preventDefault();
- const text=$("messageInput").value.trim();if(!text||!activeChat)return;
- $("sendBtn").disabled=true;
+/* Edit/delete + preview correction in one transaction: the chat
+   preview is only rewritten when lastMessageId points at this
+   message (legacy chats without the field keep their preview). */
+async function updateMessageWithPreview(chatId,msg,updates,preview){
+ const chatRef=doc(db,"chats",chatId);
+ const msgRef=doc(db,"chats",chatId,"messages",msg.id);
+ if(!previewCorrectionDenied){
+  try{await runTransaction(db,async tx=>{
+   const chatSnap=await tx.get(chatRef);
+   tx.update(msgRef,updates);
+   if(chatSnap.exists()&&chatSnap.data().lastMessageId===msg.id)
+    tx.update(chatRef,{lastMessage:preview})});return}
+  catch(e){if(!isPermissionDenied(e))throw e}}
+ /* Old published rules deny the preview-only chat update, which would
+    block the edit/delete itself: plain message update, preview stays
+    stale until the next message. Cached for the session once it works. */
+ await updateDoc(msgRef,updates);previewCorrectionDenied=true}
+function setSendPending(on,text="ပို့နေသည်…"){
+ sendPending=on;
+ $("sendBtn").disabled=on;$("photoBtn").disabled=on||!!editing;
+ const el=$("sendPending");el.textContent=text;
+ el.classList.toggle("hidden",!on)}
+function renderPhotoStrip(){
+ const strip=$("photoStrip");
+ if(!pendingPhoto){strip.classList.add("hidden");return}
+ strip.classList.remove("hidden");
+ strip.classList.toggle("failed",!!pendingPhoto.failed);
+ $("photoStripImg").src=pendingPhoto.url;
+ $("photoStripText").textContent=pendingPhoto.uploading
+  ?`ဓာတ်ပုံ ပို့နေသည်… ${myDigits(pendingPhoto.percent||0)}%`
+  :pendingPhoto.failed
+   ?"ဓာတ်ပုံ ပို့မရပါ။ ထပ်ပို့ရန် ပို့ရန် နှိပ်ပါ။"
+   :"ဓာတ်ပုံ အဆင်သင့် — caption ရေးပြီး ပို့ပါ။";
+ $("photoProgressWrap").classList.toggle("hidden",!pendingPhoto.uploading);
+ $("photoProgressBar").style.width=(pendingPhoto.percent||0)+"%";
+ $("photoStripRemove").disabled=!!pendingPhoto.uploading}
+function clearPendingPhoto(){
+ if(pendingPhoto?.url)URL.revokeObjectURL(pendingPhoto.url);
+ pendingPhoto=null;renderPhotoStrip();
+ const f=$("photoFile");if(f)f.value=""}
+$("photoBtn").onclick=()=>{if(!editing)$("photoFile").click()};
+$("photoStripRemove").onclick=()=>{if(!pendingPhoto?.uploading)clearPendingPhoto()};
+$("photoFile").addEventListener("change",async e=>{
+ const file=e.target.files[0];e.target.value="";
+ if(!file||!activeChat)return;
+ try{const resized=await resizePhotoBlob(file,1280,0.75);
+  clearPendingPhoto();
+  pendingPhoto={...resized,url:URL.createObjectURL(resized.blob),
+   messageId:doc(collection(db,"chats",activeChat.id,"messages")).id,
+   caption:"",replyToId:"",replyToText:"",failed:false,uploading:false,percent:0};
+  renderPhotoStrip();$("messageInput").focus()}
+ catch(_){toast("ဓာတ်ပုံ ဖတ်၍ မရပါ။ အခြားပုံ ရွေးပါ။")}});
+async function sendPendingPhoto(caption){
+ const chatId=activeChat.id,photo=pendingPhoto;
+ photo.caption=caption;photo.failed=false;photo.uploading=true;photo.percent=0;
+ if(replyTo){photo.replyToId=replyTo.id;photo.replyToText=(replyTo.text||"").slice(0,500)}
+ renderPhotoStrip();setSendPending(true,"ဓာတ်ပုံ ပို့နေသည်…");
  try{
-  if(editing){await updateDoc(doc(db,"chats",activeChat.id,"messages",editing.id),
-    {text,editedAt:serverTimestamp()});editing=null}
+  const messageRef=doc(db,"chats",chatId,"messages",photo.messageId);
+  const existing=await getDoc(messageRef).catch(()=>null);
+  if(!(existing?.exists()&&existing.data().senderId===currentUser.uid
+       &&existing.data().type==="image")){
+   const path=`chats/${chatId}/${currentUser.uid}/${photo.messageId}.jpg`;
+   const ref=storageRef(storage,path);
+   const task=uploadBytesResumable(ref,photo.blob,{contentType:"image/jpeg"});
+   await new Promise((resolve,reject)=>{
+    task.on("state_changed",
+     snap=>{photo.percent=snap.totalBytes
+       ?Math.round(snap.bytesTransferred*100/snap.totalBytes):0;
+      renderPhotoStrip();
+      $("sendPending").textContent=`ဓာတ်ပုံ ပို့နေသည်… ${myDigits(photo.percent)}%`},
+     reject,resolve)});
+   const imageUrl=await getDownloadURL(ref);
+   const text=caption||PHOTO_PLACEHOLDER;
+   const data={senderId:currentUser.uid,text,type:"image",
+    createdAt:serverTimestamp(),deliveredTo:[currentUser.uid],
+    seenBy:[currentUser.uid],imageUrl,imagePath:path,
+    imageWidth:photo.width,imageHeight:photo.height};
+   if(photo.replyToId){data.replyToMessageId=photo.replyToId;
+    data.replyToText=photo.replyToText}
+   await withLastMessageIdFallback(async includeId=>{
+    const batch=writeBatch(db);batch.set(messageRef,data);
+    const preview={lastMessage:messagePreviewText("image",text),
+     lastMessageAt:serverTimestamp(),lastMessageSenderId:currentUser.uid};
+    if(includeId)preview.lastMessageId=photo.messageId;
+    batch.update(doc(db,"chats",chatId),preview);
+    await batch.commit()})}
+  replyTo=null;playTone("sent");
+  notifyWorker("message-notification",{chatId,messageId:photo.messageId});
+  clearPendingPhoto();
+  $("messageInput").value="";saveDraft();autoGrow();updateComposerBanner();
+  setTyping(false);
+ }catch(err){
+  photo.failed=true;photo.uploading=false;renderPhotoStrip();
+  if(!$("messageInput").value)$("messageInput").value=photo.caption;
+  autoGrow();
+  toast((err?.code||"").includes("permission-denied")||(err?.code||"").includes("unauthorized")
+   ?"ဓာတ်ပုံ ပို့၍မရပါ။ Firestore/Storage rules အသစ် publish လုပ်ရန် လိုအပ်နိုင်ပါသည်။"
+   :"ဓာတ်ပုံ ပို့၍မရပါ။ အင်တာနက်စစ်ပြီး ထပ်ပို့ပါ။");
+ }finally{
+  if(pendingPhoto)pendingPhoto.uploading=false;
+  renderPhotoStrip();setSendPending(false);$("messageInput").focus()}}
+$("composer").addEventListener("submit",async e=>{e.preventDefault();
+ const text=$("messageInput").value.trim();if(!activeChat||sendPending)return;
+ if(pendingPhoto&&!editing){await sendPendingPhoto(text);return}
+ if(!text&&!(editing&&editing.type==="image"))return;
+ setSendPending(true);
+ try{
+  if(editing){const msg=editing;
+   const newText=msg.type==="image"&&!text?PHOTO_PLACEHOLDER:text;
+   await updateMessageWithPreview(activeChat.id,msg,
+    {text:newText,editedAt:serverTimestamp()},
+    messagePreviewText(msg.type,newText));
+   editing=null;
+   $("messageInput").value=localStorage.getItem("fc-draft-"+activeChat.id)||""}
   else{const chatId=activeChat.id;
    const messageRef=doc(collection(db,"chats",chatId,"messages"));
    const data={senderId:currentUser.uid,text,type:"text",createdAt:serverTimestamp(),
     deliveredTo:[currentUser.uid],seenBy:[currentUser.uid]};
    if(replyTo){data.replyToMessageId=replyTo.id;data.replyToText=(replyTo.text||"").slice(0,500)}
-   const batch=writeBatch(db);batch.set(messageRef,data);
-   batch.update(doc(db,"chats",chatId),{lastMessage:text,lastMessageAt:serverTimestamp(),lastMessageSenderId:currentUser.uid});
-   await batch.commit();replyTo=null;notifyWorker("message-notification",{chatId,messageId:messageRef.id})}
-  $("messageInput").value="";saveDraft();autoGrow();updateComposerBanner();setTyping(false);
+   await withLastMessageIdFallback(async includeId=>{
+    const batch=writeBatch(db);batch.set(messageRef,data);
+    const preview={lastMessage:text,lastMessageAt:serverTimestamp(),
+     lastMessageSenderId:currentUser.uid};
+    if(includeId)preview.lastMessageId=messageRef.id;
+    batch.update(doc(db,"chats",chatId),preview);
+    await batch.commit()});
+   replyTo=null;playTone("sent");
+   notifyWorker("message-notification",{chatId,messageId:messageRef.id});
+   $("messageInput").value="";saveDraft()}
+  autoGrow();updateComposerBanner();setTyping(false);renderChats();
  }catch(err){toast(friendlyError(err))}
- finally{$("sendBtn").disabled=false;$("messageInput").focus()}});
-
+ finally{setSendPending(false);$("messageInput").focus()}});
 async function notifyWorker(action,extra){if(!currentUser)return null;
  try{const idToken=await currentUser.getIdToken();
   const res=await fetch(WORKER_URL,{method:"POST",
@@ -555,13 +1316,14 @@ async function notifyWorker(action,extra){if(!currentUser)return null;
 
 /* ---------- People / group / profile ---------- */
 function openModal(title,bodyHtml){$("modalTitle").textContent=title;$("modalBody").innerHTML=bodyHtml;
+ $("modalBody").dataset.profileOpen="";$("modalBody").dataset.dirty="";
  $("modalMessage").textContent="";$("modalBack").classList.remove("hidden")}
 function closeModal(){$("modalBack").classList.add("hidden")}
 $("closeModal").onclick=closeModal;
 $("modalBack").addEventListener("click",e=>{if(e.target===$("modalBack"))closeModal()});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"){closeModal();hideMenu()}});
-function confirmModal(title,text,fn){openModal(title,`<p style="color:var(--muted);font-size:14px">${esc(text)}</p>
- <div style="display:flex;gap:10px;margin-top:18px"><button class="primary" id="confirmYes" style="margin:0;background:var(--red);color:#fff">ဖျက်ရန်</button>
+function confirmModal(title,text,fn,confirmLabel="ဖျက်ရန်"){openModal(title,`<p style="color:var(--muted);font-size:14px">${esc(text)}</p>
+ <div style="display:flex;gap:10px;margin-top:18px"><button class="primary" id="confirmYes" style="margin:0;background:var(--red);color:#fff">${esc(confirmLabel)}</button>
  <button class="primary" id="confirmNo" style="margin:0;background:var(--soft);color:var(--ink)">မလုပ်တော့ပါ</button></div>`);
  $("confirmNo").onclick=closeModal;
  $("confirmYes").onclick=async()=>{closeModal();await fn()}}
@@ -571,19 +1333,40 @@ $("newChat").onclick=()=>{openModal("စကားဝိုင်းအသစ်"
  <input class="field" id="peopleSearch" placeholder="အမည် / username ရှာရန်" style="margin-top:10px">
  <div id="groupFields" class="hidden"><label class="field-label" for="groupTitle">Group အမည်</label>
  <input class="field" id="groupTitle" maxlength="60" placeholder="ဥပမာ — မိသားစု">
- <div class="hint">အဖွဲ့ဝင် ရွေးပါ (ကိုယ်အပါအဝင် ၂–၁၀ ယောက်)</div></div>
+ <div class="hint" id="groupCountHint">အဖွဲ့ဝင် ရွေးပါ (ကိုယ်အပါအဝင် ၂–၁၀ ယောက်)</div></div>
  <div class="people-list" id="peopleList"></div>
  <button class="primary hidden" id="createGroupBtn" type="button">Group ဖွဲ့ရန်</button>`);
  let groupMode=false;const selected=new Set();
- const render=()=>{const q=$("peopleSearch").value.trim().toLowerCase();
-  const list=users.filter(u=>u.uid!==currentUser.uid&&((u.username||"").includes(q)||(u.displayName||"").toLowerCase().includes(q)));
-  $("peopleList").innerHTML=list.length?list.map(u=>groupMode
-   ?`<label class="check-row"><input type="checkbox" data-check="${esc(u.uid)}" ${selected.has(u.uid)?"checked":""}>${avatarHtml(u.displayName||u.username,u.photoUrl)}<div class="chat-meta"><div class="chat-name">${esc(u.displayName||u.username)}</div><div class="chat-preview">@${esc(u.username)}</div></div></label>`
-   :`<button class="check-row" data-person="${esc(u.uid)}">${avatarHtml(u.displayName||u.username,u.photoUrl)}<div class="chat-meta"><div class="chat-name">${esc(u.displayName||u.username)}</div><div class="chat-preview">@${esc(u.username)}${u.bio?" · "+esc(u.bio):""}</div></div><span style="color:var(--gold);font-weight:700;font-size:12px">Message →</span></button>`).join("")
-   :'<div class="hint">အခြားအဖွဲ့ဝင် မတွေ့ပါ။</div>';
+ const updateCount=()=>{const el=$("groupCountHint");if(el)el.textContent=
+  `အဖွဲ့ဝင် ရွေးပါ — ရွေးထားသူ ${selected.size} / ၉ ယောက် (ကိုယ်အပါအဝင် အများဆုံး ၁၀ ယောက်)`};
+ const render=()=>{const q=$("peopleSearch").value.trim().toLowerCase().replace(/^@/,"");
+  if(usersLoadError){$("peopleList").innerHTML=
+   `<div class="notice error">${esc(usersLoadError)}</div>
+    <button class="primary" id="peopleRetry" type="button">ထပ်မံကြိုးစားရန်</button>`;
+   $("peopleRetry").onclick=()=>{startUsersListener();
+    $("peopleList").innerHTML='<div class="hint">မိသားစုဝင်စာရင်း ဖွင့်နေသည်…</div>';
+    setTimeout(()=>{if($("peopleList"))render()},1200)};return}
+  if(!usersLoaded){$("peopleList").innerHTML=
+   '<div class="hint">မိသားစုဝင်စာရင်း ဖွင့်နေသည်…</div>';return}
+  const list=users.filter(u=>u.uid!==currentUser.uid&&
+   ((u.username||"").toLowerCase().includes(q)||
+    (u.displayName||"").toLowerCase().includes(q)||
+    (u.status||"").toLowerCase().includes(q)));
+  $("peopleList").innerHTML=list.length?list.map(u=>{const pres=presenceLabel(u.uid);
+   const sub=[usernameLabel(u),u.status||pres].filter(Boolean).join(" · ");
+   return groupMode
+   ?`<label class="check-row"><input type="checkbox" data-check="${esc(u.uid)}" ${selected.has(u.uid)?"checked":""}>${avatarWithPresence(u.displayName||u.username,u.photoUrl,u.uid)}<div class="chat-meta"><div class="chat-name">${esc(u.displayName||u.username||"မိသားစုဝင်")}</div><div class="chat-preview">${esc(sub)}</div></div></label>`
+   :`<button class="check-row" data-person="${esc(u.uid)}">${avatarWithPresence(u.displayName||u.username,u.photoUrl,u.uid)}<div class="chat-meta"><div class="chat-name">${esc(u.displayName||u.username||"မိသားစုဝင်")}</div><div class="chat-preview">${esc(sub)}${u.bio?" · "+esc(u.bio):""}</div></div><span style="color:var(--gold);font-weight:700;font-size:12px">Message →</span></button>`}).join("")
+   :`<div class="hint">${q?"ရှာဖွေမှုနှင့် ကိုက်ညီသူ မရှိပါ။":"အခြား အကောင့်များ မရှိသေးပါ။ အရင်ဆုံး အကောင့်ဖွင့်ခိုင်းပါ။"}</div>`;
   document.querySelectorAll("[data-person]").forEach(b=>b.onclick=()=>createDirect(b.dataset.person));
-  document.querySelectorAll("[data-check]").forEach(c=>c.onchange=()=>c.checked?selected.add(c.dataset.check):selected.delete(c.dataset.check))};
- $("peopleSearch").oninput=render;render();
+  document.querySelectorAll("[data-check]").forEach(c=>c.onchange=()=>{
+   if(c.checked&&selected.size>=9&&!selected.has(c.dataset.check)){
+    c.checked=false;
+    $("modalMessage").textContent="အဖွဲ့ဝင် အများဆုံး ၁၀ ယောက် (အခြား ၉ ယောက်) သာ ရွေးနိုင်ပါသည်။";
+    return}
+   c.checked?selected.add(c.dataset.check):selected.delete(c.dataset.check);
+   $("modalMessage").textContent="";updateCount()})};
+ $("peopleSearch").oninput=render;render();updateCount();
  const setMode=g=>{groupMode=g;$("segDirect").classList.toggle("on",!g);$("segGroup").classList.toggle("on",g);
   $("groupFields").classList.toggle("hidden",!g);$("createGroupBtn").classList.toggle("hidden",!g);render()};
  $("segDirect").onclick=()=>setMode(false);$("segGroup").onclick=()=>setMode(true);
@@ -593,77 +1376,288 @@ $("newChat").onclick=()=>{openModal("စကားဝိုင်းအသစ်"
   if(members.length<2||members.length>10)return $("modalMessage").textContent="အဖွဲ့ဝင် ၂–၁၀ ယောက် ရွေးပါ။";
   $("createGroupBtn").disabled=true;
   try{const ref=doc(collection(db,"chats"));
-   await setDoc(ref,{memberIds:members,createdBy:currentUser.uid,createdAt:serverTimestamp(),
-    type:"group",title,lastMessage:"",lastMessageAt:serverTimestamp(),lastMessageSenderId:""});
+   await withLastMessageIdFallback(async includeId=>{
+    const data={memberIds:members,createdBy:currentUser.uid,createdAt:serverTimestamp(),
+     type:"group",title,lastMessage:"",lastMessageAt:serverTimestamp(),lastMessageSenderId:""};
+    if(includeId)data.lastMessageId="";
+    await setDoc(ref,data)});
    closeModal();toast("Group ဖွဲ့ပြီးပါပြီ။");
    const wait=setInterval(()=>{if(chats.some(c=>c.id===ref.id)){clearInterval(wait);openChat(ref.id)}},300);
    setTimeout(()=>clearInterval(wait),6000);
   }catch(e){$("modalMessage").textContent=friendlyError(e)}
   finally{$("createGroupBtn").disabled=false}}};
 
-async function createDirect(otherUid){$("modalMessage").textContent="ဖွင့်နေသည်…";
+async function createDirect(otherUid,callMode=null){$("modalMessage").textContent="ဖွင့်နေသည်…";
  try{const pair=[currentUser.uid,otherUid].sort();
   const snapAll=await getDocs(query(collection(db,"chats"),where("memberIds","array-contains",currentUser.uid)));
   const duplicates=snapAll.docs.map(d=>({id:d.id,...d.data()})).filter(c=>c.type==="direct"&&new Set(c.memberIds||[]).size===2&&(c.memberIds||[]).includes(otherUid));
   duplicates.sort((a,b)=>((b.lastMessage?1:0)-(a.lastMessage?1:0))||(tsMs(b.lastMessageAt)-tsMs(a.lastMessageAt)));
   let chat=duplicates[0];
   if(!chat){const chatId="direct_"+pair.join("_");const ref=doc(db,"chats",chatId);
-   await runTransaction(db,async tx=>{const snap=await tx.get(ref);
+   await withLastMessageIdFallback(includeId=>runTransaction(db,async tx=>{
+    const snap=await tx.get(ref);
     if(snap.exists()){const members=snap.data().memberIds||[];
      if(members.length!==2||!pair.every(id=>members.includes(id)))throw Error("ဒီ conversation ID ကို သုံးပြီးသားပါ။");return}
-    tx.set(ref,{memberIds:pair,createdBy:currentUser.uid,createdAt:serverTimestamp(),type:"direct",
-     lastMessage:"",lastMessageAt:serverTimestamp(),lastMessageSenderId:""})});
+    const data={memberIds:pair,createdBy:currentUser.uid,createdAt:serverTimestamp(),type:"direct",
+     lastMessage:"",lastMessageAt:serverTimestamp(),lastMessageSenderId:""};
+    if(includeId)data.lastMessageId="";
+    tx.set(ref,data)}));
    chat={id:chatId,type:"direct",memberIds:pair,lastMessage:""};
    if(!chats.some(c=>c.id===chatId))chats=[chat,...chats]}
   const unhide=writeBatch(db);
   [...duplicates.map(c=>c.id),chat.id].filter((id,i,a)=>a.indexOf(id)===i)
    .forEach(id=>unhide.delete(doc(db,"users",currentUser.uid,"hiddenChats",id)));
-  await unhide.commit();closeModal();openChat(chat.id);
+  await unhide.commit();closeModal();
+  if(!chats.some(c=>c.id===chat.id))chats=[chat,...chats];
+  openChat(chat.id);
+  if(callMode)startCall(callMode);
  }catch(e){$("modalMessage").textContent=friendlyError(e)}}
 
+function openPersonSheet(user){if(!user)return;
+ const pres=presenceLabel(user.uid);
+ const joined=tsMs(user.createdAt);
+ openModal("မိသားစုဝင် အချက်အလက်",`
+  <div class="person-head">
+   <div style="display:inline-block">${avatarWithPresence(user.displayName||user.username,user.photoUrl,user.uid)}</div>
+   <div style="font-size:19px;font-weight:800;margin-top:8px">${esc(user.displayName||user.username||"မိသားစုဝင်")}</div>
+   ${usernameLabel(user)?`<div class="me-id">${esc(usernameLabel(user))}</div>`:""}
+   ${pres?`<div style="font-size:12px;color:${isOnlineNow(presenceMap.get(user.uid)||0)?"#1f9d66":"var(--muted)"}">${esc(pres)}</div>`:""}
+   ${user.status?`<div style="color:var(--green);font-size:13px;margin-top:4px">${esc(user.status)}</div>`:""}
+   ${user.bio?`<div style="color:var(--muted);font-size:13px;margin-top:4px">${esc(user.bio)}</div>`:""}
+   ${joined?`<div class="hint">စတင်သုံးစွဲသည့်ရက် · ${esc(myDate(joined,true))}</div>`:""}
+  </div>
+  <button class="primary" id="personMessage" type="button">💬 Message ပို့ရန်</button>
+  <div class="person-actions">
+   <button class="primary" id="personVoice" type="button" style="background:var(--soft);color:var(--ink)">☎ အသံ ခေါ်ရန်</button>
+   <button class="primary" id="personVideo" type="button" style="background:var(--soft);color:var(--ink)">▣ Video ခေါ်ရန်</button>
+  </div>`);
+ const av=$("modalBody").querySelector(".avatar");
+ if(av){av.style.width="84px";av.style.height="84px";av.style.fontSize="30px"}
+ const busy=()=>{["personMessage","personVoice","personVideo"].forEach(id=>{
+   const b=$(id);if(b)b.disabled=true});
+  $("modalMessage").textContent="ဖွင့်နေသည်…"};
+ $("personMessage").onclick=()=>{busy();createDirect(user.uid)};
+ $("personVoice").onclick=()=>{busy();createDirect(user.uid,"audio")};
+ $("personVideo").onclick=()=>{busy();createDirect(user.uid,"video")}}
+
+function openGroupInfo(chat){if(!chat||chat.type!=="group")return;
+ const uid=currentUser.uid,isCreator=!!chat.createdBy&&chat.createdBy===uid;
+ const memberIds=chat.memberIds||[];
+ const members=memberIds.map(id=>users.find(u=>u.uid===id)||{uid:id})
+  .sort((a,b)=>String(a.displayName||a.username||"￿").toLowerCase()
+   .localeCompare(String(b.displayName||b.username||"￿").toLowerCase()));
+ const candidates=users.filter(u=>!memberIds.includes(u.uid));
+ openModal("အဖွဲ့ အချက်အလက်",`
+  <div class="person-head">
+   <div style="display:inline-block">${avatarHtml(chat.title||"အဖွဲ့","")}</div>
+   <div style="font-size:19px;font-weight:800;margin-top:8px">${esc(chat.title||"အဖွဲ့ Chat")}</div>
+   <div class="me-id">အဖွဲ့ဝင် ${memberIds.length} ယောက်</div>
+  </div>
+  <label class="field-label" for="groupRename">အဖွဲ့အမည်</label>
+  <div style="display:flex;gap:10px">
+   <input class="field" id="groupRename" maxlength="60" value="${esc(chat.title||"")}" style="flex:1">
+   <button class="mini-btn" id="groupRenameBtn" type="button">ပြောင်းရန်</button>
+  </div>
+  <div class="set-group"><h3>အဖွဲ့ဝင်များ</h3>
+  ${members.map(m=>{const pres=m.username?presenceLabel(m.uid):"";
+   return `<div class="member-row">
+    ${avatarWithPresence(m.displayName||m.username||"?",m.photoUrl,m.uid)}
+    <div class="chat-meta"><div class="chat-name">${esc(m.displayName||m.username||"အကောင့် မတွေ့တော့သော အဖွဲ့ဝင်")}${m.uid===uid?" (သင်)":""}
+     ${m.uid===chat.createdBy?' <span class="admin-badge">အဖွဲ့ခေါင်းဆောင်</span>':""}</div>
+    <div class="chat-preview">${esc([usernameLabel(m),pres].filter(Boolean).join(" · "))}</div></div>
+    ${isCreator&&m.uid!==uid?`<button class="mini-btn danger" data-remove-member="${esc(m.uid)}" type="button">ဖယ်ရှားရန်</button>`:""}
+   </div>`}).join("")}
+  </div>
+  <div class="set-group"><h3>အဖွဲ့ဝင် ထပ်ထည့်ရန်</h3>
+  ${memberIds.length>=10?'<div class="hint">အဖွဲ့ဝင် ၁၀ ယောက် ပြည့်နေပါပြီ။ ထပ်ထည့်၍မရပါ။</div>'
+   :`<input class="field" id="groupAddSearch" placeholder="အမည် / username ရှာရန်">
+     <div id="groupCandidates"></div>`}
+  </div>
+  ${memberIds.length<=1?'<div class="hint">သင်တစ်ဦးတည်းသာ ကျန်သောကြောင့် အဖွဲ့မှ ထွက်၍မရပါ။</div>':""}
+  <button class="primary" id="groupLeaveBtn" type="button"
+   style="background:var(--soft);color:var(--red)" ${memberIds.length<=1?"disabled":""}>အဖွဲ့မှ ထွက်ရန်</button>`);
+ const av=$("modalBody").querySelector(".avatar");
+ if(av){av.style.width="72px";av.style.height="72px";av.style.fontSize="26px"}
+ const fail=e=>{$("modalMessage").textContent=groupError(e)};
+ $("groupRenameBtn").onclick=async()=>{const title=$("groupRename").value.trim();
+  if(!title||title.length>60)return $("modalMessage").textContent="အဖွဲ့အမည် ၁–၆၀ လုံး ထည့်ပါ။";
+  if(title===chat.title)return $("modalMessage").textContent="ပြောင်းလဲမှု မရှိပါ။";
+  $("groupRenameBtn").disabled=true;
+  try{await updateDoc(doc(db,"chats",chat.id),{title});
+   toast("အဖွဲ့အမည် ပြောင်းပြီးပါပြီ။");openGroupInfo({...chat,title})}
+  catch(e){fail(e)}finally{const b=$("groupRenameBtn");if(b)b.disabled=false}};
+ document.querySelectorAll("[data-remove-member]").forEach(b=>b.onclick=()=>{
+  const target=users.find(u=>u.uid===b.dataset.removeMember);
+  confirmModal("အဖွဲ့ဝင် ဖယ်ရှားရန်",
+   `${target?.displayName||target?.username||"ဒီအဖွဲ့ဝင်"} ကို ဒီအဖွဲ့မှ ဖယ်ရှားမည်လား။ ဖယ်ရှားခံရသူသည် ဒီ Chat ကို ဆက်ဖွင့်၍မရတော့ပါ။`,
+   async()=>{try{const next=memberIds.filter(id=>id!==b.dataset.removeMember);
+     await updateDoc(doc(db,"chats",chat.id),{memberIds:next});
+     toast("ဖယ်ရှားပြီးပါပြီ။");openGroupInfo({...chat,memberIds:next})}
+    catch(e){openGroupInfo(chat);fail(e)}},"ဖယ်ရှားရန်")});
+ const renderCandidates=()=>{const box=$("groupCandidates");if(!box)return;
+  const q=($("groupAddSearch")?.value||"").trim().toLowerCase().replace(/^@/,"");
+  const list=candidates.filter(u=>(u.displayName||"").toLowerCase().includes(q)||
+   (u.username||"").toLowerCase().includes(q));
+  box.innerHTML=list.length?list.map(u=>`<div class="member-row">
+    ${avatarWithPresence(u.displayName||u.username,u.photoUrl,u.uid)}
+    <div class="chat-meta"><div class="chat-name">${esc(u.displayName||u.username||"မိသားစုဝင်")}</div>
+    <div class="chat-preview">${esc(usernameLabel(u))}</div></div>
+    <button class="mini-btn" data-add-member="${esc(u.uid)}" type="button">ထည့်ရန်</button></div>`).join("")
+   :`<div class="hint">${q?"ရှာဖွေမှုနှင့် ကိုက်ညီသူ မရှိပါ။":"ထည့်စရာ အခြားမိသားစုဝင် မရှိတော့ပါ။"}</div>`;
+  box.querySelectorAll("[data-add-member]").forEach(b=>b.onclick=async()=>{
+   b.disabled=true;
+   try{const next=[...memberIds,b.dataset.addMember];
+    await updateDoc(doc(db,"chats",chat.id),{memberIds:next});
+    toast("အဖွဲ့ဝင် ထည့်ပြီးပါပြီ။");openGroupInfo({...chat,memberIds:next})}
+   catch(e){fail(e);b.disabled=false}})};
+ if($("groupAddSearch")){$("groupAddSearch").oninput=renderCandidates;renderCandidates()}
+ $("groupLeaveBtn").onclick=()=>confirmModal("အဖွဲ့မှ ထွက်ရန်",
+  isCreator?"သင်သည် အဖွဲ့ခေါင်းဆောင်ဖြစ်သောကြောင့် ထွက်လိုက်လျှင် ခေါင်းဆောင်တာဝန်ကို ကျန်အဖွဲ့ဝင်တစ်ဦးထံ လွှဲပေးပါမည်။ ဒီအဖွဲ့မှ ထွက်မည်မှာ သေချာပါသလား။"
+   :"ဒီအဖွဲ့မှ ထွက်မည်မှာ သေချာပါသလား။ ထွက်ပြီးလျှင် ဒီ Chat ကို ဆက်ဖွင့်၍မရတော့ပါ။",
+  async()=>{try{const remaining=memberIds.filter(id=>id!==uid);
+    const upd={memberIds:remaining};
+    if(isCreator)upd.createdBy=remaining[0];
+    await updateDoc(doc(db,"chats",chat.id),upd);
+    activeChatListed=false;closeChat();toast("အဖွဲ့မှ ထွက်ပြီးပါပြီ။")}
+   catch(e){openGroupInfo(chat);fail(e)}},"ထွက်ရန်")}
+
+/* Re-seed the open profile form from a fresh snapshot, but only while
+   the user has not typed anything (dirty flag on the modal body). */
+function refreshProfileModalIfClean(){const body=$("modalBody");
+ if(!body||body.dataset.profileOpen!=="1"||body.dataset.dirty==="1"||!profile)return;
+ const set=(id,v)=>{const el=$(id);if(el)el.value=v||""};
+ set("profileName",profile.displayName);set("profileStatus",profile.status);
+ set("profileBio",profile.bio)}
 $("meAvatar").onclick=()=>{if(!profile)return;
+ const joined=tsMs(profile.createdAt);
  openModal("ကိုယ်ရေးအချက်အလက်",`
   <div style="text-align:center;margin-bottom:6px"><div id="profileAvatar" style="display:inline-block">${avatarHtml(profile.displayName||profile.username,profile.photoUrl)}</div>
-  <div><label class="hint" style="cursor:pointer;color:var(--gold);font-weight:700">📷 ဓာတ်ပုံ ပြောင်းရန်<input type="file" id="photoInput" accept="image/*" class="hidden"></label></div>
-  <div class="me-id">@${esc(profile.username)}</div></div>
+  <div><label class="hint" style="cursor:pointer;color:var(--gold);font-weight:700">📷 ဓာတ်ပုံ ပြောင်းရန်<input type="file" id="photoInput" accept="image/*" class="hidden"></label>
+  ${profile.photoUrl?' <button type="button" class="hint" id="removePhotoBtn" style="color:var(--red);font-weight:700;cursor:pointer">ဓာတ်ပုံ ဖယ်ရှားရန်</button>':""}</div>
+  <div class="me-id">${esc(usernameLabel(profile))}</div>
+  ${joined?`<div class="hint">စတင်သုံးစွဲသည့်ရက် · ${esc(myDate(joined,true))}</div>`:""}</div>
   <label class="field-label" for="profileName">ပြသမည့်အမည်</label>
   <input class="field" id="profileName" maxlength="60" value="${esc(profile.displayName||"")}">
-  <label class="field-label" for="profileBio">Bio</label>
+  <label class="field-label" for="profileStatus">အခြေအနေ (မထည့်လည်းရသည်)</label>
+  <input class="field" id="profileStatus" maxlength="80" value="${esc(profile.status||"")}" placeholder="ဥပမာ — အလုပ်များနေသည်">
+  <label class="field-label" for="profileBio">ကိုယ်ရေးအကျဉ်း (မထည့်လည်းရသည်)</label>
   <input class="field" id="profileBio" maxlength="160" value="${esc(profile.bio||"")}" placeholder="ကိုယ့်အကြောင်း တိုတို">
-  <button class="primary" id="profileSave" type="button">သိမ်းရန်</button>`);
- $("profileAvatar").firstElementChild.style.width="84px";$("profileAvatar").firstElementChild.style.height="84px";
- $("profileAvatar").firstElementChild.style.fontSize="30px";
- let pendingPhoto=null;
+  <button class="primary" id="profileSave" type="button">သိမ်းရန်</button>
+  <div class="set-group"><h3>ကိုယ်ရေးလုံခြုံမှု</h3>
+  ${switchRow("hide-last-seen","နောက်ဆုံးအွန်လိုင်းအချိန် ဖျောက်ထားရန်",
+    "ဖွင့်ထားလျှင် သင့်အွန်လိုင်းအခြေအနေကို အခြားသူများ မမြင်ရပါ။ အပြန်အလှန်အားဖြင့် အခြားသူများ၏ အခြေအနေကိုလည်း သင် မမြင်ရပါ။",hideLastSeen)}
+  </div>
+  <div class="set-group"><h3>PASSWORD ပြောင်းရန်</h3>
+  <label class="field-label" for="currentPassword">လက်ရှိ Password</label>
+  <input class="field" id="currentPassword" type="password" autocomplete="current-password">
+  <label class="field-label" for="newPassword">Password အသစ် (အနည်းဆုံး ၈ လုံး)</label>
+  <input class="field" id="newPassword" type="password" autocomplete="new-password">
+  <label class="field-label" for="confirmNewPassword">Password အသစ် ထပ်မံရိုက်ထည့်ရန်</label>
+  <input class="field" id="confirmNewPassword" type="password" autocomplete="new-password">
+  <button class="primary" id="changePasswordBtn" type="button" style="background:var(--soft);color:var(--ink)">Password ပြောင်းရန်</button>
+  </div>`);
+ const body=$("modalBody");body.dataset.profileOpen="1";body.dataset.dirty="";
+ body.querySelectorAll("input").forEach(el=>el.addEventListener("input",()=>{
+  if(el.id!=="currentPassword"&&el.id!=="newPassword"&&el.id!=="confirmNewPassword")
+   body.dataset.dirty="1"}));
+ const sizeAvatar=()=>{const av=$("profileAvatar")?.firstElementChild;
+  if(av){av.style.width="84px";av.style.height="84px";av.style.fontSize="30px"}};
+ sizeAvatar();
+ let pendingPhoto=null,removePhoto=false;
  $("photoInput").onchange=async e=>{const file=e.target.files[0];if(!file)return;
-  try{pendingPhoto=await resizePhoto(file);
+  try{pendingPhoto=await resizePhoto(file);removePhoto=false;body.dataset.dirty="1";
    $("profileAvatar").innerHTML=`<img src="${URL.createObjectURL(pendingPhoto)}" style="width:84px;height:84px;border-radius:50%;object-fit:cover;border:2px solid var(--gold)">`}
   catch(_){$("modalMessage").textContent="ဓာတ်ပုံ ဖတ်၍ မရပါ။ အခြားပုံ ရွေးပါ။"}};
- $("profileSave").onclick=async()=>{const name=$("profileName").value.trim(),bio=$("profileBio").value.trim();
+ const removeBtn=$("removePhotoBtn");
+ if(removeBtn)removeBtn.onclick=()=>{removePhoto=true;pendingPhoto=null;
+  body.dataset.dirty="1";
+  $("profileAvatar").innerHTML=avatarHtml(profile.displayName||profile.username,"");
+  sizeAvatar();removeBtn.textContent="ဓာတ်ပုံ ဖယ်ရှားမည် (သိမ်းရန် နှိပ်ပါ)";removeBtn.disabled=true};
+ const hideToggle=body.querySelector('[data-toggle="hide-last-seen"]');
+ if(hideToggle)hideToggle.onchange=()=>setHideLastSeen(hideToggle.checked);
+ $("profileSave").onclick=async()=>{
+  const name=$("profileName").value.trim(),status=$("profileStatus").value.trim(),
+   bio=$("profileBio").value.trim();
   if(!name||name.length>60)return $("modalMessage").textContent="အမည် ၁–၆၀ လုံး ထည့်ပါ။";
+  /* Save only changed fields so a stale form cannot overwrite a newer
+     value written from another device. */
+  const updates={};
+  if(name!==(profile.displayName||""))updates.displayName=name;
+  if(status!==(profile.status||""))updates.status=status;
+  if(bio!==(profile.bio||""))updates.bio=bio;
+  if(!pendingPhoto&&!removePhoto&&!Object.keys(updates).length)
+   return $("modalMessage").textContent="ပြောင်းလဲမှု မရှိပါ။";
   $("profileSave").disabled=true;$("profileSave").textContent="သိမ်းနေသည်…";
-  try{let photoUrl=profile.photoUrl||"";
-   if(pendingPhoto){const r=storageRef(storage,`users/${currentUser.uid}/profile.jpg`);
-    await uploadBytes(r,pendingPhoto,{contentType:"image/jpeg"});
-    photoUrl=await getDownloadURL(r)}
-   await updateDoc(doc(db,"users",currentUser.uid),
-    {displayName:name,bio,photoUrl,updatedAt:serverTimestamp()});
-   profile={...profile,displayName:name,bio,photoUrl};renderMe();closeModal();toast("သိမ်းပြီးပါပြီ။");
+  try{if(pendingPhoto){const r=storageRef(storage,`users/${currentUser.uid}/profile.jpg`);
+     await uploadBytes(r,pendingPhoto,{contentType:"image/jpeg"});
+     updates.photoUrl=await getDownloadURL(r)}
+   else if(removePhoto)updates.photoUrl="";
+   updates.updatedAt=serverTimestamp();
+   await updateDoc(doc(db,"users",currentUser.uid),updates);
+   if(removePhoto)deleteObject(storageRef(storage,
+    `users/${currentUser.uid}/profile.jpg`)).catch(()=>{});
+   profile={...profile,...updates};delete profile.updatedAt;
+   renderMe();closeModal();toast("သိမ်းပြီးပါပြီ။");
   }catch(e){$("modalMessage").textContent=friendlyError(e)}
-  finally{$("profileSave").disabled=false;$("profileSave").textContent="သိမ်းရန်"}}};
-function resizePhoto(file){return new Promise((resolve,reject)=>{
- const img=new Image();const url=URL.createObjectURL(file);
- img.onload=()=>{const size=Math.min(512,Math.max(img.width,img.height));
-  const scale=size/Math.max(img.width,img.height);
-  const c=document.createElement("canvas");
-  c.width=Math.round(img.width*scale);c.height=Math.round(img.height*scale);
-  c.getContext("2d").drawImage(img,0,0,c.width,c.height);
-  URL.revokeObjectURL(url);
-  c.toBlob(b=>b?resolve(b):reject(new Error("blob")),"image/jpeg",0.85)};
- img.onerror=reject;img.src=url})}
-
-$("logoutBtn").onclick=async()=>{saveDraft();setTyping(false);
- if(callState)await endCall("ended").catch(()=>{});
- await signOut(auth)};
+  finally{const b=$("profileSave");if(b){b.disabled=false;b.textContent="သိမ်းရန်"}}};
+ $("changePasswordBtn").onclick=async()=>{
+  const current=$("currentPassword").value,next=$("newPassword").value,
+   confirm=$("confirmNewPassword").value;
+  if(!current)return $("modalMessage").textContent="လက်ရှိ Password ကို ထည့်ပေးပါ။";
+  if(next.length<8)return $("modalMessage").textContent=
+   "Password အသစ်သည် အနည်းဆုံး အက္ခရာ ၈ လုံး ရှိရပါမည်။";
+  if(next!==confirm)return $("modalMessage").textContent=
+   "Password အသစ် နှစ်ခု မတူပါ။ ပြန်စစ်ပြီး ရိုက်ထည့်ပါ။";
+  if(next===current)return $("modalMessage").textContent=
+   "Password အသစ်သည် လက်ရှိ Password နှင့် မတူရပါ။";
+  $("changePasswordBtn").disabled=true;$("changePasswordBtn").textContent="ပြောင်းနေသည်…";
+  try{const email=currentUser.email||alias(profile.username||"");
+   await reauthenticateWithCredential(currentUser,
+    EmailAuthProvider.credential(email,current));
+   await updatePassword(currentUser,next);
+   $("currentPassword").value="";$("newPassword").value="";
+   $("confirmNewPassword").value="";
+   $("modalMessage").textContent="";
+   toast("Password ပြောင်းပြီးပါပြီ။ နောက်တစ်ကြိမ် ဝင်လျှင် Password အသစ်ကို သုံးပါ။");
+  }catch(e){const c=e?.code||"";
+   $("modalMessage").textContent=(c.includes("invalid-credential")||
+    c.includes("wrong-password"))
+    ?"လက်ရှိ Password မှားနေပါသည်။ ပြန်စစ်ပြီး ထပ်ကြိုးစားပါ။":friendlyError(e)}
+  finally{const b=$("changePasswordBtn");
+   if(b){b.disabled=false;b.textContent="Password ပြောင်းရန်"}}}};
+function resizePhotoBlob(file,maxSide=512,quality=0.85){
+ return new Promise((resolve,reject)=>{
+  const finish=(src,w,h)=>{
+   const scale=Math.min(1,maxSide/Math.max(w,h));
+   const c=document.createElement("canvas");
+   c.width=Math.max(1,Math.round(w*scale));
+   c.height=Math.max(1,Math.round(h*scale));
+   c.getContext("2d").drawImage(src,0,0,c.width,c.height);
+   c.toBlob(b=>b?resolve({blob:b,width:c.width,height:c.height})
+     :reject(new Error("blob")),"image/jpeg",quality)};
+  /* createImageBitmap honours EXIF orientation where supported. */
+  if(window.createImageBitmap){
+   createImageBitmap(file,{imageOrientation:"from-image"})
+    .then(bmp=>finish(bmp,bmp.width,bmp.height))
+    .catch(()=>createImageBitmap(file)
+     .then(bmp=>finish(bmp,bmp.width,bmp.height)).catch(reject));
+   return}
+  const img=new Image();const url=URL.createObjectURL(file);
+  img.onload=()=>{finish(img,img.width,img.height);URL.revokeObjectURL(url)};
+  img.onerror=e=>{URL.revokeObjectURL(url);reject(e)};
+  img.src=url})}
+function resizePhoto(file){
+ return resizePhotoBlob(file,512,0.85).then(r=>r.blob)}
+$("logoutBtn").onclick=()=>confirmModal("အကောင့်မှ ထွက်ရန်",
+ "Family Chat အကောင့်မှ ထွက်မည်မှာ သေချာပါသလား။ ပြန်ဝင်ရန် Username နှင့် Password လိုအပ်ပါမည်။ မပို့ရသေးသော message အကြမ်းများကိုလည်း ဒီ browser မှ ရှင်းပစ်ပါမည်။",
+ async()=>{setTyping(false);
+  /* Draft cleanup: no unsent text survives sign-out on a shared browser. */
+  Object.keys(localStorage).filter(k=>k.startsWith("fc-draft-"))
+   .forEach(k=>localStorage.removeItem(k));
+  $("messageInput").value="";
+  stopPresenceHeartbeat();await deletePresenceDoc();
+  if(callState)await endCall("ended").catch(()=>{});
+  await signOut(auth)},"ထွက်ရန်");
 function applyTheme(){const dark=localStorage.getItem("fc-theme")==="dark";
  document.body.classList.toggle("dark",dark);$("themeBtn").textContent=dark?"☀":"☾"}
 $("themeBtn").onclick=()=>{document.body.classList.toggle("dark");
@@ -699,20 +1693,26 @@ async function startCall(mode){if(callState||!activeChat||activeChat.type!=="dir
    const found=snapAll.docs.map(d=>({id:d.id,...d.data()})).find(canonical);
    if(found)callChatId=found.id;
    else{callChatId="direct_"+pair.join("_");const ref=doc(db,"chats",callChatId);
-    await runTransaction(db,async tx=>{const snap=await tx.get(ref);
-     if(!snap.exists())tx.set(ref,{memberIds:pair,createdBy:currentUser.uid,createdAt:serverTimestamp(),
-      type:"direct",lastMessage:"",lastMessageAt:serverTimestamp(),lastMessageSenderId:""})})}
+    await withLastMessageIdFallback(includeId=>runTransaction(db,async tx=>{
+     const snap=await tx.get(ref);
+     if(!snap.exists()){const data={memberIds:pair,createdBy:currentUser.uid,
+       createdAt:serverTimestamp(),type:"direct",lastMessage:"",
+       lastMessageAt:serverTimestamp(),lastMessageSenderId:""};
+      if(includeId)data.lastMessageId="";
+      tx.set(ref,data)}}))}
    callState.chatId=callChatId}
   await setDoc(callRef,{chatId:callChatId,callerId:currentUser.uid,calleeId,mode,
    status:"ringing",createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
- }catch(e){toast(friendlyError(e)+" [stage: create_call]");cleanupCall();return}
+ }catch(e){toast(friendlyError(e)+" [stage: create_call]");playTone("error");cleanupCall();return}
+ if(callState?.callId===callRef.id)startRing("ringback");
  notifyWorker("incoming-call",{callId:callRef.id});
  watchCallDoc();
  callState.timer=setTimeout(()=>{if(callState&&!callState.startedAt){
    toast("အဖြေ မရပါ။");endCall("ended")}},CALL_TIMEOUT_MS);
  connectLiveKit().catch(e=>{if(!callState)return;
+  stopRing();playTone("error");
   setCallStateText("ချိတ်ဆက်၍ မရပါ — "+callErrorText(e));
-  setTimeout(()=>endCall("ended"),2500)})}
+  setTimeout(()=>endCall("ended",null),2500)})}
 
 function listenForIncomingCalls(){if(incomingCallUnsub)incomingCallUnsub();
  let fellBack=false;
@@ -734,10 +1734,11 @@ function listenForIncomingCalls(){if(incomingCallUnsub)incomingCallUnsub();
     peerName:caller?.displayName||caller?.username||"မိသားစုဝင်",peerPhoto:caller?.photoUrl||"",
     room:null,unsub:null,timer:null,startedAt:0,micOn:true,camOn:d.mode==="video",chatId:d.chatId,incoming:true};
    showCallOverlay(callState.mode==="video"?"ဗီဒီယို ခေါ်ဆိုမှု ဝင်လာသည်":"အသံ ခေါ်ဆိုမှု ဝင်လာသည်");
+   startRing("incoming");
    watchCallDoc();
    if("Notification" in window&&Notification.permission==="granted"&&document.hidden){
     try{new Notification("Family Chat — ခေါ်ဆိုမှု",{body:callState.peerName+" ခေါ်နေသည်",tag:"fc-call"})}catch(_){}}
-   callState.timer=setTimeout(()=>{if(callState?.incoming){toast("ခေါ်ဆိုမှု လွတ်သွားပါပြီ။");cleanupCall()}},CALL_TIMEOUT_MS);
+   callState.timer=setTimeout(()=>{if(callState?.incoming){toast("ခေါ်ဆိုမှု လွတ်သွားပါပြီ။");cleanupCall("ended")}},CALL_TIMEOUT_MS);
   },e=>{console.error("incoming calls",e);
    if(ordered&&!fellBack){fellBack=true;if(incomingCallUnsub)incomingCallUnsub();listen(false)}})};
  listen(true)}
@@ -748,34 +1749,39 @@ function watchCallDoc(){if(!callState)return;const id=callState.callId;
   if(!snap.exists()){cleanupCall();return}
   const d=snap.data();
   if(d.status==="active"&&callState.role==="caller"&&!callState.startedAt)markConnected();
-  else if(d.status==="rejected"){toast("တစ်ဖက်က ငြင်းလိုက်ပါတယ်။");cleanupCall()}
+  else if(d.status==="rejected"){toast("တစ်ဖက်က ငြင်းလိုက်ပါတယ်။");cleanupCall("ended")}
   else if(d.status==="ended"){if(callState.startedAt)toast("ခေါ်ဆိုမှု ပြီးပါပြီ။");
-   else if(callState.incoming)toast("ခေါ်ဆိုမှု လွတ်သွားပါပြီ။");cleanupCall()}
+   else if(callState.incoming)toast("ခေါ်ဆိုမှု လွတ်သွားပါပြီ။");cleanupCall("ended")}
  },e=>console.warn("call doc",e))}
 
 async function acceptCall(){if(!callState?.incoming)return;
- callState.incoming=false;clearTimeout(callState.timer);
+ callState.incoming=false;clearTimeout(callState.timer);stopRing();
  setCallStateText("ချိတ်ဆက်နေသည်…");renderCallControls();
  try{await updateDoc(doc(db,"calls",callState.callId),{status:"active",updatedAt:serverTimestamp()})}
- catch(e){toast(friendlyError(e)+" [stage: accept_call]");cleanupCall();return}
+ catch(e){toast(friendlyError(e)+" [stage: accept_call]");playTone("error");cleanupCall();return}
  connectLiveKit().then(()=>markConnected()).catch(e=>{if(!callState)return;
+  stopRing();playTone("error");
   setCallStateText("ချိတ်ဆက်၍ မရပါ — "+callErrorText(e));
-  setTimeout(()=>endCall("ended"),2500)})}
+  setTimeout(()=>endCall("ended",null),2500)})}
 async function declineCall(){if(!callState)return;const id=callState.callId;
- cleanupCall();
+ cleanupCall("ended");
  try{await updateDoc(doc(db,"calls",id),{status:"rejected",endedBy:currentUser.uid,updatedAt:serverTimestamp()})}catch(_){}}
-async function endCall(status="ended"){if(!callState)return;const id=callState.callId;
- const wasIncoming=callState.incoming;cleanupCall();
+async function endCall(status="ended",tone="ended"){if(!callState)return;const id=callState.callId;
+ const wasIncoming=callState.incoming;cleanupCall(tone);
  try{await updateDoc(doc(db,"calls",id),
   wasIncoming?{status:"rejected",endedBy:currentUser.uid,updatedAt:serverTimestamp()}
              :{status,endedBy:currentUser.uid,updatedAt:serverTimestamp()})}catch(_){}}
-function cleanupCall(){if(!callState)return;
+function cleanupCall(tone=null){if(!callState)return;
+ stopRing(); /* accept/decline/timeout/end/error all funnel through here */
  clearTimeout(callState.timer);clearInterval(callState.tick);
  if(callState.unsub)callState.unsub();
  if(callState.room){try{callState.room.disconnect()}catch(_){}}
  for(const el of[$("remoteVideo"),$("localVideo"),$("remoteAudio")]){el.srcObject=null}
- callState=null;$("callOverlay").classList.add("hidden");$("callVideos").classList.add("hidden")}
+ callState=null;$("callOverlay").classList.add("hidden");$("callOverlay").classList.remove("ringing");
+ $("callVideos").classList.add("hidden");
+ if(tone)playTone(tone)}
 function markConnected(){if(!callState||callState.startedAt)return;
+ stopRing();playTone("connected");
  callState.startedAt=Date.now();clearTimeout(callState.timer);
  const tick=()=>{if(!callState)return;const s=Math.floor((Date.now()-callState.startedAt)/1000);
   setCallStateText(`ချိတ်ဆက်ပြီး · ${String(Math.floor(s/60)).padStart(2,"0")}:${String(s%60).padStart(2,"0")}`)};
@@ -802,7 +1808,7 @@ async function connectLiveKit(){const st=callState;if(!st)return;
  room.on(LK.RoomEvent.TrackUnsubscribed,track=>track.detach());
  room.on(LK.RoomEvent.ParticipantConnected,()=>{if(callState===st)markConnected()});
  room.on(LK.RoomEvent.ParticipantDisconnected,()=>{if(callState===st){toast("တစ်ဖက်က ထွက်သွားပါပြီ။");endCall("ended")}});
- room.on(LK.RoomEvent.Disconnected,()=>{if(callState===st&&st.startedAt){toast("ချိတ်ဆက်မှု ပြတ်သွားပါပြီ။");cleanupCall()}});
+ room.on(LK.RoomEvent.Disconnected,()=>{if(callState===st&&st.startedAt){toast("ချိတ်ဆက်မှု ပြတ်သွားပါပြီ။");cleanupCall("error")}});
  room.on(LK.RoomEvent.Reconnecting,()=>{if(callState===st)setCallStateText("ပြန်ချိတ်ဆက်နေသည်…")});
  room.on(LK.RoomEvent.Reconnected,()=>{if(callState===st&&st.startedAt)markConnected()});
  await room.connect(data.serverUrl,data.participantToken);
@@ -823,24 +1829,26 @@ function showCallOverlay(stateText){const st=callState;if(!st)return;
  $("callVideos").classList.toggle("hidden",st.mode!=="video"||!!st.incoming);
  $("callOverlay").classList.remove("hidden");renderCallControls()}
 function renderCallControls(){const st=callState;if(!st)return;const box=$("callControls");
+ /* Avatar pulse while ringing (incoming, or outgoing not yet connected). */
+ $("callOverlay").classList.toggle("ringing",!!st.incoming||(st.role==="caller"&&!st.startedAt));
  if(st.incoming){box.innerHTML=`
-  <button class="call-btn decline" id="declineBtn" aria-label="ငြင်းရန်">✕</button>
-  <button class="call-btn accept" id="acceptBtn" aria-label="ကိုင်ရန်">☎</button>`;
+  <div class="call-btn-wrap"><button class="call-btn decline" id="declineBtn" aria-label="ငြင်းရန်">✕</button><span>ငြင်းရန်</span></div>
+  <div class="call-btn-wrap"><button class="call-btn accept" id="acceptBtn" aria-label="ကိုင်ရန်">☎</button><span>ကိုင်ရန်</span></div>`;
   $("acceptBtn").onclick=acceptCall;$("declineBtn").onclick=declineCall;return}
  box.innerHTML=`
-  <button class="call-btn ${st.micOn?"on":""}" id="micBtn" aria-label="Mic ဖွင့်/ပိတ်">${st.micOn?"🎙":"🔇"}</button>
-  ${st.mode==="video"?`<button class="call-btn ${st.camOn?"on":""}" id="camBtn" aria-label="Camera ဖွင့်/ပိတ်">${st.camOn?"📷":"🚫"}</button>`:""}
-  <button class="call-btn decline" id="hangBtn" aria-label="ချရန်">✕</button>`;
+  <div class="call-btn-wrap"><button class="call-btn ${st.micOn?"on":""}" id="micBtn" aria-label="Mic ဖွင့်/ပိတ်">${st.micOn?"🎙":"🔇"}</button><span>Mic ${st.micOn?"ဖွင့်":"ပိတ်"}</span></div>
+  ${st.mode==="video"?`<div class="call-btn-wrap"><button class="call-btn ${st.camOn?"on":""}" id="camBtn" aria-label="Camera ဖွင့်/ပိတ်">${st.camOn?"📷":"🚫"}</button><span>Camera ${st.camOn?"ဖွင့်":"ပိတ်"}</span></div>`:""}
+  <div class="call-btn-wrap"><button class="call-btn decline" id="hangBtn" aria-label="ချရန်">✕</button><span>ချရန်</span></div>`;
  $("hangBtn").onclick=()=>endCall("ended");
  $("micBtn").onclick=async()=>{st.micOn=!st.micOn;renderCallControls();
   try{await st.room?.localParticipant.setMicrophoneEnabled(st.micOn)}
-  catch(e){toast(callErrorText(e));st.micOn=!st.micOn;renderCallControls()}};
+  catch(e){toast(callErrorText(e));playTone("error");st.micOn=!st.micOn;renderCallControls()}};
  const cam=$("camBtn");if(cam)cam.onclick=async()=>{st.camOn=!st.camOn;renderCallControls();
   try{await st.room?.localParticipant.setCameraEnabled(st.camOn);
    if(st.camOn){const LK=await loadLiveKit();
     const pub=st.room?.localParticipant.getTrackPublication(LK.Track.Source.Camera);
     if(pub?.track)pub.track.attach($("localVideo"))}}
-  catch(e){toast(callErrorText(e));st.camOn=!st.camOn;renderCallControls()}}}
+  catch(e){toast(callErrorText(e));playTone("error");st.camOn=!st.camOn;renderCallControls()}}}
 window.addEventListener("beforeunload",()=>{if(activeChat)saveDraft()});
 </script>
 </body></html>

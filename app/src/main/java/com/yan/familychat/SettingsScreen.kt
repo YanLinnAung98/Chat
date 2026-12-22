@@ -18,6 +18,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -29,9 +31,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * Outgoing-bubble colors for a stored "chat_color" key, as (background, text).
@@ -53,23 +60,97 @@ internal fun chatBubbleColors(key: String, darkMode: Boolean): Pair<Color, Color
     else Color(0xFF17324D) to Color(0xFFFFFFFF)
 }
 
+/** Chat message text size in sp for a stored "message_font_size" key. */
+internal fun messageFontSizeSp(key: String): Float = when (key) {
+    "small" -> 14f
+    "large" -> 18.5f
+    else -> 16f
+}
+
+private fun directorySize(file: File?): Long {
+    if (file == null || !file.exists()) return 0L
+    if (file.isFile) return file.length()
+    return file.listFiles()?.sumOf { directorySize(it) } ?: 0L
+}
+
+private fun formatBytes(bytes: Long): String = when {
+    bytes < 0 -> "…"
+    bytes < 1024 -> "$bytes B"
+    bytes < 1024 * 1024 -> "%.0f KB".format(bytes / 1024.0)
+    else -> "%.1f MB".format(bytes / (1024.0 * 1024.0))
+}
+
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun SettingsScreen(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+fun SettingsScreen(
+    darkMode: Boolean,
+    themeMode: String,
+    onThemeModeChange: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("family_chat_settings", Context.MODE_PRIVATE) }
     var chatColor by remember { mutableStateOf(prefs.getString("chat_color", "navy") ?: "navy") }
+    var messageFontSize by remember {
+        mutableStateOf(prefs.getString("message_font_size", "normal") ?: "normal")
+    }
     // "notifications" now means message notifications only; incoming-call
     // ringing has its own switch so muting messages can never silence calls.
     var messageNotifications by remember { mutableStateOf(prefs.getBoolean("notifications", true)) }
     var callNotifications by remember { mutableStateOf(prefs.getBoolean("call_notifications", true)) }
+    var notificationPreview by remember {
+        mutableStateOf(prefs.getBoolean("notification_preview", true))
+    }
     var callSound by remember { mutableStateOf(prefs.getBoolean("call_sound", true)) }
     var messageSound by remember { mutableStateOf(prefs.getBoolean("message_sound", true)) }
     var sendSound by remember { mutableStateOf(prefs.getBoolean("send_sound", true)) }
+    var inAppSounds by remember { mutableStateOf(prefs.getBoolean("in_app_sounds", true)) }
+    var ringtoneChoice by remember {
+        mutableStateOf(prefs.getString("ringtone_choice", "burmese") ?: "burmese")
+    }
+    var messageToneChoice by remember {
+        mutableStateOf(prefs.getString("message_tone_choice", "chime") ?: "chime")
+    }
     var callVibration by remember { mutableStateOf(prefs.getBoolean("call_vibration", true)) }
     var messageVibration by remember { mutableStateOf(prefs.getBoolean("message_vibration", true)) }
+    var vibrationPattern by remember {
+        mutableStateOf(prefs.getString("vibration_pattern", "standard") ?: "standard")
+    }
     // Video calls start with the camera on unless the user turned this off.
     var callCameraDefault by remember { mutableStateOf(prefs.getBoolean("camera_default", true)) }
+    var speakerDefault by remember {
+        mutableStateOf(prefs.getString("speaker_default", "auto") ?: "auto")
+    }
+    var keepScreenOnCall by remember {
+        mutableStateOf(prefs.getBoolean("keep_screen_on_call", false))
+    }
+    // Which tone the preview button is currently playing ("ring:<key>" /
+    // "msg:<key>"), so the button can offer Stop.
+    var previewingKey by remember { mutableStateOf<String?>(null) }
+    DisposableEffect(Unit) {
+        onDispose { AppSounds.stopPreview() }
+    }
+    fun togglePreview(previewKey: String, resId: Int) {
+        if (previewingKey == previewKey) {
+            AppSounds.stopPreview()
+            previewingKey = null
+        } else {
+            previewingKey = previewKey
+            AppSounds.playPreview(context, resId) {
+                if (previewingKey == previewKey) previewingKey = null
+            }
+        }
+    }
+
+    // Cache size + clear (app cache only; chats/account are untouched).
+    var cacheSizeBytes by remember { mutableLongStateOf(-1L) }
+    var cacheCleared by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        cacheSizeBytes = withContext(Dispatchers.IO) {
+            directorySize(context.cacheDir) + directorySize(context.externalCacheDir)
+        }
+    }
 
     // Re-check the system notification permission whenever the user returns
     // from Android settings so the recovery banner clears itself.
@@ -87,9 +168,27 @@ fun SettingsScreen(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit, modif
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
     }
-    val versionName = remember {
+    // A channel blocked in Android settings silently swallows its alerts
+    // and no in-app toggle can override it; surface which ones are blocked.
+    // Recomputed on resume and whenever a sound/vibration/tone choice
+    // switches the selected channel combination.
+    val blockedChannels = remember(
+        resumeTick, callSound, messageSound, callVibration, messageVibration,
+        ringtoneChoice, messageToneChoice, vibrationPattern
+    ) {
+        runCatching { CallNotificationChannels.blockedChannelLabels(context) }
+            .getOrDefault(emptyList())
+    }
+    val versionLabel = remember {
         runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info.longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                info.versionCode.toLong()
+            }
+            "ဗားရှင်း ${info.versionName} ($code)"
         }.getOrNull().orEmpty()
     }
 
@@ -133,9 +232,77 @@ fun SettingsScreen(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit, modif
                 }
             }
         }
+        if (!notificationsDenied && blockedChannels.isNotEmpty()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.errorContainer
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Notification channel ပိတ်ထားပါသည်",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        "Android Settings တွင် ${blockedChannels.joinToString(", ")} channel ကို ပိတ်ထားသောကြောင့် ထိုအကြောင်းကြားချက်များ မရောက်နိုင်ပါ။ app အတွင်းရှိ ခလုတ်များဖြင့် ပြန်ဖွင့်၍ မရပါ။",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                    Button(
+                        onClick = {
+                            val intent = Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                putExtra(AndroidSettings.EXTRA_APP_PACKAGE, context.packageName)
+                            }
+                            runCatching { context.startActivity(intent) }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) { Text("Notification Settings ဖွင့်ရန်") }
+                }
+            }
+        }
 
         SettingsGroup("အသွင်အပြင်") {
-            SettingsSwitch("အမှောင်မုဒ်", "App ကို အမှောင်အရောင်ဖြင့် ပြသရန်", darkMode, onDarkModeChange)
+            Text(
+                "အရောင်မုဒ်",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            SettingsChoiceRow(
+                options = listOf(
+                    "system" to "စနစ်အတိုင်း",
+                    "light" to "အလင်း",
+                    "dark" to "အမှောင်"
+                ),
+                selectedKey = themeMode,
+                onSelect = onThemeModeChange
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Text(
+                "message စာလုံးအရွယ်",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            SettingsChoiceRow(
+                options = listOf(
+                    "small" to "သေး",
+                    "normal" to "ပုံမှန်",
+                    "large" to "ကြီး"
+                ),
+                selectedKey = messageFontSize
+            ) { key ->
+                messageFontSize = key
+                prefs.edit().putString("message_font_size", key).apply()
+            }
+            Text(
+                "မင်္ဂလာပါ၊ နေကောင်းလား 🙏",
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontSize = messageFontSizeSp(messageFontSize).sp,
+                    lineHeight = (messageFontSizeSp(messageFontSize) * 1.55f).sp
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Text(
                 "ကိုယ်ပို့ message အရောင်",
@@ -193,6 +360,89 @@ fun SettingsScreen(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit, modif
             }
         }
 
+        SettingsGroup("အသံများ") {
+            Text(
+                "ဖုန်းခေါ်ဆိုမှု မြည်သံ",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            AppSounds.ringtoneOptions.forEach { option ->
+                ToneOptionRow(
+                    label = option.label,
+                    selected = ringtoneChoice == option.key,
+                    previewing = previewingKey == "ring:${option.key}",
+                    canPreview = option.resId != 0,
+                    onSelect = {
+                        ringtoneChoice = option.key
+                        prefs.edit().putString("ringtone_choice", option.key).apply()
+                        // Channel sound is fixed at creation, so the new
+                        // choice posts to its own versioned channel.
+                        CallNotificationChannels.refreshIncoming(context)
+                        if (option.resId != 0) {
+                            togglePreview("ring:${option.key}", option.resId)
+                        } else {
+                            AppSounds.stopPreview()
+                            previewingKey = null
+                        }
+                    },
+                    onPreviewToggle = { togglePreview("ring:${option.key}", option.resId) }
+                )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Text(
+                "Message မြည်သံ",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            AppSounds.messageToneOptions.forEach { option ->
+                ToneOptionRow(
+                    label = option.label,
+                    selected = messageToneChoice == option.key,
+                    previewing = previewingKey == "msg:${option.key}",
+                    canPreview = true,
+                    onSelect = {
+                        messageToneChoice = option.key
+                        prefs.edit().putString("message_tone_choice", option.key).apply()
+                        CallNotificationChannels.refreshMessages(context)
+                        togglePreview("msg:${option.key}", option.resId)
+                    },
+                    onPreviewToggle = { togglePreview("msg:${option.key}", option.resId) }
+                )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            SettingsSwitch(
+                "ခေါ်ဆိုမှု အသံ",
+                "ခေါ်ဆိုမှု ရောက်လာချိန်၊ ခေါ်နေချိန်၊ ချိတ်ဆက်ချိန်နှင့် ပြီးဆုံးချိန် အသံများ",
+                callSound
+            ) {
+                callSound = it; prefs.edit().putBoolean("call_sound", it).apply()
+                CallNotificationChannels.refreshIncoming(context)
+            }
+            SettingsSwitch(
+                "Message အသံ",
+                "message အကြောင်းကြားချက်နှင့် App အတွင်း message အသစ် မြည်သံ",
+                messageSound
+            ) {
+                messageSound = it; prefs.edit().putBoolean("message_sound", it).apply()
+                CallNotificationChannels.refreshMessages(context)
+            }
+            SettingsSwitch("ပို့ပြီး အသံ", "message ပို့ပြီးလျှင် အသံတိုလေး မြည်ရန်", sendSound) {
+                sendSound = it; prefs.edit().putBoolean("send_sound", it).apply()
+            }
+            SettingsSwitch(
+                "App အတွင်း အသံများ",
+                "တုံ့ပြန်မှု၊ နှိပ်သံနှင့် App ဖွင့်ထားချိန် message မြည်သံများ",
+                inAppSounds
+            ) {
+                inAppSounds = it; prefs.edit().putBoolean("in_app_sounds", it).apply()
+            }
+            Text(
+                "Android ၏ silent / vibrate mode တွင် ခေါ်ဆိုမှုနှင့် message မြည်သံများ မမြည်ပါ။ အသံအားလုံးသည် Family Chat အတွက် သီးသန့်ဖန်တီးထားသော မူရင်းသံများဖြစ်သည်။",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
         SettingsGroup("အကြောင်းကြားချက်များ") {
             SettingsSwitch(
                 "Message အကြောင်းကြားချက်",
@@ -211,21 +461,32 @@ fun SettingsScreen(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit, modif
                 callNotifications = it
                 prefs.edit().putBoolean("call_notifications", it).apply()
             }
+            SettingsSwitch(
+                "အကြောင်းကြားချက်တွင် အကြောင်းအရာ ပြရန်",
+                "ပိတ်ထားလျှင် ပို့သူနာမည်နှင့် message စာသား မပြပါ",
+                notificationPreview
+            ) {
+                notificationPreview = it
+                prefs.edit().putBoolean("notification_preview", it).apply()
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Text(
-                "အသံနှင့် တုန်ခါမှု ရွေးချယ်ချက်များ။ Android ၏ silent mode သည်လည်း အသံများကို သက်ရောက်နိုင်ပါသည်။",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                "တုန်ခါမှု ပုံစံ",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
             )
-            SettingsSwitch("ခေါ်ဆိုမှု အသံ", "ဖုန်း/Video ခေါ်ဆိုမှု ရောက်လာလျှင် အသံမြည်ရန်", callSound) {
-                callSound = it; prefs.edit().putBoolean("call_sound", it).apply()
+            SettingsChoiceRow(
+                options = listOf(
+                    "gentle" to "နူးညံ့",
+                    "standard" to "ပုံမှန်",
+                    "strong" to "ပြင်းထန်"
+                ),
+                selectedKey = vibrationPattern
+            ) { key ->
+                vibrationPattern = key
+                prefs.edit().putString("vibration_pattern", key).apply()
                 CallNotificationChannels.refreshIncoming(context)
-            }
-            SettingsSwitch("Message အသံ", "message အကြောင်းကြားချက်အတွက် အသံမြည်ရန်", messageSound) {
-                messageSound = it; prefs.edit().putBoolean("message_sound", it).apply()
                 CallNotificationChannels.refreshMessages(context)
-            }
-            SettingsSwitch("ပို့ပြီး အသံ", "message ပို့ပြီးလျှင် အသံတိုလေး မြည်ရန်", sendSound) {
-                sendSound = it; prefs.edit().putBoolean("send_sound", it).apply()
             }
             SettingsSwitch("ခေါ်ဆိုမှု တုန်ခါမှု", "ဖုန်းခေါ်ဆိုမှုအတွက် တုန်ခါရန်", callVibration) {
                 callVibration = it; prefs.edit().putBoolean("call_vibration", it).apply()
@@ -235,11 +496,6 @@ fun SettingsScreen(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit, modif
                 messageVibration = it; prefs.edit().putBoolean("message_vibration", it).apply()
                 CallNotificationChannels.refreshMessages(context)
             }
-            Text(
-                "Ringtone နှင့် notification အသံ အတိအကျကို Android notification settings တွင် ရွေးချယ်နိုင်ပါသည်။",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
             OutlinedButton(
                 onClick = {
                     val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -264,8 +520,81 @@ fun SettingsScreen(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit, modif
                 callCameraDefault = it
                 prefs.edit().putBoolean("camera_default", it).apply()
             }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Text(
+                "ခေါ်ဆိုမှု စတင်ချိန် အသံထွက်ရန်",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            SettingsChoiceRow(
+                options = listOf(
+                    "auto" to "အလိုအလျောက်",
+                    "speaker" to "စပီကာ",
+                    "earpiece" to "နားကပ်သံ"
+                ),
+                selectedKey = speakerDefault
+            ) { key ->
+                speakerDefault = key
+                prefs.edit().putString("speaker_default", key).apply()
+            }
+            Text(
+                "အလိုအလျောက် ဆိုသည်မှာ Video call တွင် စပီကာ၊ အသံ call တွင် နားကပ်သံ ဖြစ်သည်။",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            SettingsSwitch(
+                "အသံ call တွင်လည်း screen မပိတ်ရန်",
+                "Video call တွင် screen အမြဲဖွင့်ထားသည်။ အသံ call အတွက်ပါ ဖွင့်ထားရန်",
+                keepScreenOnCall
+            ) {
+                keepScreenOnCall = it
+                prefs.edit().putBoolean("keep_screen_on_call", it).apply()
+            }
             Text(
                 "Microphone နှင့် Camera ခွင့်ပြုချက်များကို လိုအပ်ချိန်မှသာ တောင်းခံပါမည်။",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        SettingsGroup("သိုလှောင်မှု") {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        "Cache အရွယ်အစား",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        if (cacheCleared) "ရှင်းပြီးပါပြီ · ${formatBytes(cacheSizeBytes)}"
+                        else formatBytes(cacheSizeBytes),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            withContext(Dispatchers.IO) {
+                                context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+                                context.externalCacheDir?.listFiles()
+                                    ?.forEach { it.deleteRecursively() }
+                            }
+                            cacheSizeBytes = withContext(Dispatchers.IO) {
+                                directorySize(context.cacheDir) +
+                                    directorySize(context.externalCacheDir)
+                            }
+                            cacheCleared = true
+                        }
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("Cache ရှင်းရန်") }
+            }
+            Text(
+                "Cache ရှင်းခြင်းသည် Chat များနှင့် အကောင့်ကို မထိခိုက်ပါ။ ပုံများကို လိုအပ်လျှင် ပြန်ဒေါင်းလုပ်ဆွဲပါမည်။",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -279,13 +608,25 @@ fun SettingsScreen(darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit, modif
             )
         }
 
-        Text(
-            if (versionName.isNotBlank()) "Family Chat · ဗားရှင်း $versionName" else "Family Chat",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-        )
+        SettingsGroup("အကြောင်း") {
+            Text(
+                "Family Chat",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            if (versionLabel.isNotBlank()) {
+                Text(
+                    versionLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text(
+                "မိသားစုအတွက် သီးသန့် message နှင့် ဖုန်း/Video ခေါ်ဆိုမှု App ဖြစ်သည်။ မြည်သံများအားလုံးကို Family Chat အတွက် မူရင်းဖန်တီးထားသည်။",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 
@@ -328,5 +669,87 @@ private fun SettingsSwitch(title: String, subtitle: String, checked: Boolean, on
             )
         }
         Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+/** Segmented single-choice row (theme, font size, vibration, speaker). */
+@Composable
+private fun SettingsChoiceRow(
+    options: List<Pair<String, String>>,
+    selectedKey: String,
+    onSelect: (String) -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        options.forEach { (key, label) ->
+            val selected = key == selectedKey
+            Surface(
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    .clip(MaterialTheme.shapes.medium)
+                    .clickable { onSelect(key) }
+                    .semantics { contentDescription = label },
+                shape = MaterialTheme.shapes.medium,
+                color = if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.surfaceContainerLow,
+                contentColor = if (selected) MaterialTheme.colorScheme.onPrimary
+                else MaterialTheme.colorScheme.onSurface,
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    if (selected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.outlineVariant
+                )
+            ) {
+                Box(
+                    Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** One selectable tone with a preview play/stop button. */
+@Composable
+private fun ToneOptionRow(
+    label: String,
+    selected: Boolean,
+    previewing: Boolean,
+    canPreview: Boolean,
+    onSelect: () -> Unit,
+    onPreviewToggle: () -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .clickable { onSelect() }
+            .padding(start = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(selected = selected, onClick = onSelect)
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            modifier = Modifier.weight(1f).padding(start = 4.dp)
+        )
+        if (canPreview) {
+            IconButton(onClick = onPreviewToggle) {
+                Icon(
+                    if (previewing) Icons.Default.Stop else Icons.Default.PlayArrow,
+                    contentDescription = if (previewing) "ရပ်ရန်" else "နားထောင်ရန်",
+                    tint = MaterialTheme.colorScheme.secondary
+                )
+            }
+        }
     }
 }

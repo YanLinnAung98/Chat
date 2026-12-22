@@ -1,15 +1,37 @@
 {
   "indexes": [
     {
-      "collectionGroup": "chats",
+      "collectionGroup": "calls",
       "queryScope": "COLLECTION",
       "fields": [
         {
-          "fieldPath": "memberIds",
-          "arrayConfig": "CONTAINS"
+          "fieldPath": "calleeId",
+          "order": "ASCENDING"
         },
         {
-          "fieldPath": "lastMessageAt",
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "calls",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "callerId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "calleeId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "createdAt",
           "order": "DESCENDING"
         }
       ]
@@ -23,7 +45,7 @@
           "order": "ASCENDING"
         },
         {
-          "fieldPath": "status",
+          "fieldPath": "callerId",
           "order": "ASCENDING"
         },
         {
