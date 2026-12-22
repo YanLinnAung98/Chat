@@ -419,7 +419,7 @@ class FirebaseCallRepository(
                 val callerName = runCatching {
                     withTimeoutOrNull(5_000) {
                         db.collection("users").document(call.callerId).get().await()
-                    }?.getString("displayName")?.take(60)?.ifBlank { null }
+                    }?.getString("displayName")?.take(60)?.takeIf { it.isNotBlank() }
                 }.getOrNull() ?: "Family Chat member"
                 CallNotifications.showMissed(context, call.id, call.mode, callerName)
                 notified += call.id
