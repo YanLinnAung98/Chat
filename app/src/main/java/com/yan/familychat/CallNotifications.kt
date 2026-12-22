@@ -290,7 +290,7 @@ class CallActionReceiver : BroadcastReceiver() {
             CallNotifications.ACTION_END_ACTIVE_CALL -> {
                 // End tap on the ongoing-call notification. The call screen
                 // observes the Firestore status, so writing "ended" makes it
-                // disconnect LiveKit and close itself; this receiver does not
+                // close the WebRTC peer connection and itself; this receiver does not
                 // touch the room.
                 if (uid != null) {
                     FirebaseCallRepository().updateStatusFireAndForget(callId, "ended", uid)

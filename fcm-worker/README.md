@@ -5,11 +5,11 @@ One Cloudflare Worker provides three authenticated actions for Family Chat
 
 - Default action (`incoming-call`): sends data-only FCM incoming-call notifications.
 - `action: "message-notification"`: sends data-only FCM new-message notifications.
-- `action: "livekit-token"`: issues short-lived LiveKit Cloud participant tokens.
+- `action: "ice-servers"`: issues short-lived STUN/TURN (ICE) configuration for peer-to-peer WebRTC calls.
 
 Firebase Cloud Functions are not used. Firestore Rules still need to be published separately.
 
-Current release: app **v0.5.0**. Publish order for every release:
+Current release: app **v0.6.0**. Publish order for every release:
 **Firestore rules + indexes + Storage rules → this Worker → app/web**
 (wait for all indexes to show **Enabled** first). Full checklist,
 including TTL policies and post-publish verification: `../FAMILY_SETUP.md`.
@@ -18,11 +18,11 @@ including TTL policies and post-publish verification: `../FAMILY_SETUP.md`.
 
 - Verifies Firebase sign-in through Firebase Authentication `accounts:lookup`; UID is derived from the verified token, never from client-supplied UID.
 - Reads call/chat/profile/FCM token data from Firestore using a service-account OAuth token.
-- Checks exact direct-chat membership and call participants before either notification or LiveKit token issuance.
+- Checks exact direct-chat membership and call participants before either notification or ICE credential issuance.
 - FCM path accepts only fresh ringing calls, validates Android FCM tokens, caps sends at **5 devices per recipient** (the per-account device cap; a sixth sign-in prunes the oldest registration), and uses atomic Firestore replay/rate-limit claims.
-- LiveKit path permits only the caller while ringing; the callee must accept first. Both participants must be members of the same two-person direct chat.
-- LiveKit JWT is scoped to a deterministic room `fc_<callId>`, verified Firebase UID, audio/video publish sources, subscribe permission, and no data publishing. JWT lifetime is 15 minutes, deliberately not shortened: the Android call screen fetches the token once and has no refresh path, so a shorter expiry would break reconnects/long calls. Shorten only together with client token refresh.
-- LiveKit API key and secret stay in Cloudflare encrypted Secrets. They are never sent to Android.
+- ICE path permits only the caller while ringing; the callee must accept first. Both participants must be members of the same two-person direct chat. Requests are rate-limited per user+call (10s claim); clients cache TURN-bearing configs in-process for ~50 minutes.
+- TURN credentials are minted per call from Cloudflare Realtime TURN (`POST https://rtc.live.cloudflare.com/v1/turn/keys/{TURN_KEY_ID}/credentials/generate-ice-servers`, `ttl: 3600`). The TURN key ID/API token stay in Cloudflare Runtime Secrets and are never sent to clients; only the short-lived per-call username/credential are.
+- **Graceful degradation:** if `TURN_KEY_ID`/`TURN_KEY_API_TOKEN` are missing, or Cloudflare TURN errors, `ice-servers` still returns 200 with public STUN only (`stun.cloudflare.com`, `stun.l.google.com`) plus `turnConfigured: false` and the missing names. Direct peer-to-peer then still connects on many networks; strict-NAT networks need the TURN key added.
 - Browser CORS is enabled for exactly one origin, `https://yanlinnaung98.github.io` (the GitHub Pages web companion), with `Authorization, Content-Type` allowed headers; other origins get no CORS headers. Android native clients send no Origin and are unaffected.
 - Message push skips recipients who muted the chat (`users/{uid}/mutedChats/{chatId}`); incoming-call push is never suppressed by chat mute.
 - Message notifications are rate-limited per sender to 30/minute (claim-doc counter); excess requests return 429 and release the per-message claim for retry.
@@ -31,32 +31,33 @@ including TTL policies and post-publish verification: `../FAMILY_SETUP.md`.
 - Message fan-out processes at most **10 recipients concurrently** under one 20s deadline that is threaded into the mute/token lookups and FCM sends; recipients past the deadline are reported `skipped`.
 - Transient FCM errors (`UNAVAILABLE`, `QUOTA_EXCEEDED`/`RESOURCE_EXHAUSTED`, or a bare 503/429) get exactly **one retry** after a short jittered pause, deadline permitting. Android clients likewise retry a Worker 502/503 or network failure once, and never retry 429.
 - Stale FCM token documents are deleted only on `UNREGISTERED`; generic `INVALID_ARGUMENT` never deletes a token.
-- 5xx responses carry a `stage` naming the failed phase (`firestore_read`, `firestore_claim`, `fcm_send`, `livekit_jwt_signing`, ...).
+- 5xx responses carry a `stage` naming the failed phase (`firestore_read`, `firestore_claim`, `fcm_send`, `turn_credentials`, ...).
 
 ## Cloudflare setup
 
 1. Open Cloudflare Dashboard → Workers & Pages → Create Worker.
 2. Name it `family-chat-fcm` and deploy `src/index.js` from this folder (or connect the GitHub repository with root directory `fcm-worker`).
-3. Worker → Settings → Variables and Secrets: add the following as encrypted
-   **Secrets** (not Variables — plain dashboard Variables are wiped by the Git
-   auto-deploy; Secrets survive it):
+3. Worker → Settings → **Runtime variables and secrets** → Production: add
+   the following as encrypted **Secrets**. (Not Variables — plain dashboard
+   Variables are wiped by the Git auto-deploy. And not under Settings →
+   Builds: build secrets are never bound to the running Worker.)
    - `GOOGLE_SERVICE_ACCOUNT_EMAIL`: dedicated service-account email.
    - `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY`: private key PEM.
-   - `LIVEKIT_API_KEY`: LiveKit Cloud project API key.
-   - `LIVEKIT_API_SECRET`: LiveKit Cloud project API secret.
-   - `LIVEKIT_URL`: LiveKit Cloud WebSocket URL, for example `wss://your-project.livekit.cloud`.
+   - `TURN_KEY_ID`: Cloudflare Dashboard → Realtime → TURN keys → Create → key ID.
+   - `TURN_KEY_API_TOKEN`: API token shown once at TURN key creation. Copy it
+     straight into the Runtime Secret; never into chat or GitHub.
 4. Do **not** add `FIREBASE_WEB_API_KEY` in the dashboard: it already lives in
    `wrangler.toml` under `[vars]` so Git deploys keep it (a dashboard Variable
    would be wiped). It is the Firebase Web API key, not a service-account key.
-   Conversely, never put the service-account or LiveKit secrets above into
+   Conversely, never put the service-account or TURN secrets above into
    `wrangler.toml` — they belong only in Cloudflare Secrets.
 5. Grant the dedicated Google service account only the permissions needed for FCM HTTP v1 and Firestore document reads/writes. Enable Firebase Cloud Messaging API (V1).
-6. Create a LiveKit Cloud project on the Build plan. Copy its API key, API secret and WebSocket URL into the Worker settings above.
+6. Create the Cloudflare TURN key (step 3) and add its ID/token as Runtime Secrets, then Deploy. The old `LIVEKIT_*` secrets are no longer used and may be deleted.
 7. Deploy the Worker and copy its HTTPS URL.
 8. GitHub repository → Settings → Secrets and variables → Actions → Variables: set `FCM_WORKER_URL` to the Worker HTTPS URL.
 9. Run Android CI again and install the newly built APK.
 
-Never upload a service-account JSON key, private key, LiveKit API secret, or any credential to GitHub, the APK, or chat. Copy the service-account email/private key only into Cloudflare encrypted Secrets. Rotate keys if they are exposed.
+Never upload a service-account JSON key, private key, TURN API token, or any credential to GitHub, the APK, or chat. Copy the service-account email/private key only into Cloudflare encrypted Secrets. Rotate keys if they are exposed.
 
 ## FCM endpoint
 
@@ -91,7 +92,7 @@ that constant and redeploy the web companion. Note the web companion
 receives **no push with its tab closed** — browser notifications require
 the open tab; closed-tab alerts are Android-only.
 
-## LiveKit token endpoint
+## ICE servers endpoint
 
 `POST /` with the same Firebase ID token:
 
@@ -99,7 +100,7 @@ the open tab; closed-tab alerts are Android-only.
 Authorization: Bearer <Firebase ID token>
 Content-Type: application/json
 
-{"action":"livekit-token","callId":"<Firestore call document ID>"}
+{"action":"ice-servers","callId":"<Firestore call document ID>"}
 ```
 
 Successful response:
@@ -107,13 +108,23 @@ Successful response:
 ```json
 {
   "ok": true,
-  "serverUrl": "wss://your-project.livekit.cloud",
-  "participantToken": "<short-lived LiveKit JWT>",
-  "expiresAt": "<ISO timestamp>"
+  "iceServers": [
+    {"urls": ["stun:stun.cloudflare.com:3478",
+              "turn:turn.cloudflare.com:3478?transport=udp",
+              "turns:turn.cloudflare.com:5349?transport=tcp"],
+     "username": "<short-lived>", "credential": "<short-lived>"}
+  ],
+  "turnConfigured": true
 }
 ```
 
-The Worker verifies the Firebase identity and Firestore call/chat membership, then signs the participant token. While the call is ringing only the caller can get a token; the callee gets one after accepting the call. Audio calls may publish microphone only; video calls may publish microphone and camera. Both may subscribe, and data publishing is disabled.
+Without TURN secrets the same call returns STUN-only servers with
+`"turnConfigured": false` and `"missing": ["TURN_KEY_ID", ...]` (names
+only, never values), so calls can still try direct peer-to-peer. While
+the call is ringing only the caller may fetch; the callee fetches after
+accepting. Signaling (offer/answer/ICE candidates) travels through
+Firestore (`calls/{id}/signaling/*`, `calls/{id}/candidates/*`), never
+through this Worker or FCM.
 
 ## Firestore TTL policies (required once)
 
@@ -125,7 +136,7 @@ accumulate forever. See `../FAMILY_SETUP.md` §1.
 
 ## Cost and limits
 
-- LiveKit Cloud Build currently includes 5,000 WebRTC participant minutes, 100 concurrent participants and 50 GB downstream transfer. Free Build allowances are hard caps: new operations fail when exhausted rather than generating overage charges. All free projects under the account share allowances. Check the project's Usage and Limits page for live usage.
+- Cloudflare TURN: first **1,000 GB/month free**, then $0.05/GB. TURN only relays media when ICE cannot find a direct peer-to-peer path, so family use should stay far below the free tier. STUN (`stun.cloudflare.com`) is free.
 - Cloudflare Workers Free has request/CPU quotas. This Worker performs cryptographic signing and several external API calls; monitor actual Worker usage after deployment.
 - Firestore reads/writes still consume the Firebase Spark free quota. If Firestore free quota is exceeded, token and notification requests can fail.
 - No Firebase Blaze plan or Firebase Cloud Functions deployment is required for this Worker flow. Google Cloud API/IAM configuration is still required for the service account.
@@ -140,9 +151,9 @@ node --test fcm-worker/test/worker.test.js
 ## Secrets and redeploys
 
 Production secrets (`GOOGLE_SERVICE_ACCOUNT_EMAIL`,
-`GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY`, `LIVEKIT_API_KEY`,
-`LIVEKIT_API_SECRET`, `LIVEKIT_URL`) live in the Cloudflare dashboard as
-**Secret** entries on the `family-chat-fcm` Worker — never in this repo.
+`GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY`, `TURN_KEY_ID`,
+`TURN_KEY_API_TOKEN`) live in the Cloudflare dashboard as **Runtime
+Secret** entries on the `family-chat-fcm` Worker — never in this repo.
 `wrangler.toml` sets `keep_vars = true` so Git auto-deploys do not wipe
 dashboard variables/secrets. After adding or changing a secret in the
 dashboard, trigger a fresh deployment (any commit touching `fcm-worker/`,

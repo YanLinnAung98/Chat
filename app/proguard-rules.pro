@@ -1,6 +1,6 @@
 # Family Chat release (R8) keep rules.
 # Conservative keeps: correctness over size. Most libraries ship consumer
-# rules; these cover reflection/JNI-heavy surfaces (LiveKit/WebRTC, Firebase).
+# rules; these cover reflection/JNI-heavy surfaces (WebRTC, Firebase).
 # A signed release build has not yet been device-tested — verify calls,
 # sign-in, chat and profile upload on a release APK before distributing.
 
@@ -11,12 +11,12 @@
 -keepattributes EnclosingMethod
 -keepattributes SourceFile,LineNumberTable
 
-# LiveKit + WebRTC (JNI / reflection heavy).
--keep class io.livekit.** { *; }
--keep interface io.livekit.** { *; }
+# WebRTC (JNI / reflection heavy).
 -keep class org.webrtc.** { *; }
 -keep interface org.webrtc.** { *; }
--dontwarn io.livekit.**
+-keep class org.webrtc.** { *; }
+-keep interface org.webrtc.** { *; }
+-dontwarn org.webrtc.**
 -dontwarn org.webrtc.**
 
 # Firebase (Auth / Firestore / Messaging / Storage model mapping).

@@ -91,7 +91,7 @@ async function handleRequest(request, env) {
     }
     const callId = body?.callId;
     const action = body?.action || "incoming-call";
-    if (action !== "incoming-call" && action !== "livekit-token" && action !== "message-notification") {
+    if (action !== "incoming-call" && action !== "ice-servers" && action !== "message-notification") {
       return json({ error: "unsupported_action" }, 400);
     }
     // Cheap input validation before any upstream call (identity lookup/OAuth).
@@ -117,28 +117,24 @@ async function handleRequest(request, env) {
       stage = "verify_firebase_identity";
       const identity = await verifyFirebaseIdToken(match[1], env.FIREBASE_WEB_API_KEY.trim());
       stage = "validate_configuration";
-      const requiredConfig = [
+      // TURN secrets are deliberately NOT required here: without them the
+      // ice-servers action degrades to STUN-only so peer-to-peer calls can
+      // still connect on many networks before Yan adds the TURN key.
+      const missingConfig = missingSecrets(env, [
         "GOOGLE_SERVICE_ACCOUNT_EMAIL",
-        "GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY",
-        ...(action === "livekit-token"
-          ? ["LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "LIVEKIT_URL"]
-          : [])
-      ];
-      const missingConfig = missingSecrets(env, requiredConfig);
+        "GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY"
+      ]);
       if (missingConfig.length) {
         return json({
-          error: action === "livekit-token" ? "livekit_not_configured" : "worker_not_configured",
+          error: "worker_not_configured",
           stage, missing: missingConfig
         }, 503);
       }
-      if (action === "livekit-token" && !isValidLiveKitUrl(env.LIVEKIT_URL)) {
-        return json({ error: "livekit_url_invalid", stage }, 503);
-      }
       stage = "google_service_account_oauth";
       const googleToken = await getGoogleAccessToken(env);
-      if (action === "livekit-token") {
+      if (action === "ice-servers") {
         stage = "firestore_read";
-        return await issueLiveKitToken(callId, identity.localId, googleToken, env,
+        return await issueIceServers(callId, identity.localId, googleToken, env,
           (next) => { stage = next; });
       }
       if (action === "message-notification") {
@@ -388,7 +384,7 @@ export function messageRateLimitDecision(existing, now = Date.now()) {
   return { allowed: true, count: count + 1, windowStartedAt: started };
 }
 
-// Claim-doc pattern (same as the call/LiveKit limiters): read the sender's
+// Claim-doc pattern (same as the call/ICE limiters): read the sender's
 // counter doc, then commit the increment under an updateTime/exists
 // precondition so concurrent sends cannot both slip past the limit. A lost
 // race re-reads and re-decides, up to 3 attempts; persistent contention
@@ -436,7 +432,7 @@ async function claimMessageRateLimit(accessToken, senderId) {
   return false;
 }
 
-// Age caps for token issuance: a ringing call may only be joined within
+// Age caps for ICE credential issuance: a ringing call may only be joined within
 // 120s of creation, an active call within 4h. Returns true when expired.
 export function isCallExpiredForToken(call, now = Date.now()) {
   const createdAt = Date.parse(call?.createdAt || "");
@@ -445,7 +441,57 @@ export function isCallExpiredForToken(call, now = Date.now()) {
   return now - createdAt > cap;
 }
 
-async function issueLiveKitToken(callId, uid, googleToken, env, setStage = () => {}) {
+// Free public STUN (Cloudflare + Google). STUN only helps peers discover
+// their public address; it never relays media, so it is safe to hand out
+// without credentials and is the fallback until TURN secrets exist.
+export function stunOnlyIceServers() {
+  return [
+    { urls: ["stun:stun.cloudflare.com:3478"] },
+    { urls: ["stun:stun.l.google.com:19302"] }
+  ];
+}
+
+// Normalize Cloudflare's generate-ice-servers response into the array shape
+// RTCPeerConnection / org.webrtc consume. Cloudflare returns
+// { iceServers: { urls: [...], username, credential } } (an array form is
+// also tolerated). Anything malformed is dropped, never passed through:
+// a bad entry makes some WebRTC stacks reject the whole configuration.
+export function normalizeIceServers(payload) {
+  const raw = payload?.iceServers;
+  const entries = Array.isArray(raw) ? raw : (raw && typeof raw === "object" ? [raw] : []);
+  const out = [];
+  for (const entry of entries.slice(0, 8)) {
+    if (!entry || typeof entry !== "object") continue;
+    const rawUrls = Array.isArray(entry.urls) ? entry.urls : [entry.urls];
+    const urls = rawUrls
+      .filter(u => typeof u === "string" && u.length <= 256 &&
+        /^(stun|turn|turns):[A-Za-z0-9._-]+(:[0-9]{1,5})?(\?transport=(udp|tcp))?$/.test(u))
+      .slice(0, 12);
+    if (!urls.length) continue;
+    const server = { urls };
+    if (typeof entry.username === "string" && entry.username.length <= 256) {
+      server.username = entry.username;
+    }
+    if (typeof entry.credential === "string" && entry.credential.length <= 512) {
+      server.credential = entry.credential;
+    }
+    out.push(server);
+  }
+  return out;
+}
+
+export function hasTurnServer(iceServers) {
+  return (iceServers || []).some(server =>
+    (server.urls || []).some(url => url.startsWith("turn:") || url.startsWith("turns:")));
+}
+
+// Short-lived ICE configuration for one 1-to-1 WebRTC call. The caller may
+// fetch while ringing; the callee only after accepting, so TURN
+// credentials are never minted for a call nobody answered. Without TURN
+// secrets (or if Cloudflare TURN errors) this still returns 200 with
+// STUN-only servers plus an honest turnConfigured flag, so the call can
+// try direct peer-to-peer instead of failing outright.
+async function issueIceServers(callId, uid, googleToken, env, setStage = () => {}) {
   if (!isSafeDocumentId(uid)) return json({ error: "invalid_user" }, 403);
   const call = await getDocument(googleToken, `calls/${callId}`);
   if (!call) return json({ error: "call_not_found" }, 404);
@@ -470,67 +516,59 @@ async function issueLiveKitToken(callId, uid, googleToken, env, setStage = () =>
     return json({ error: "chat_membership_invalid" }, 403);
   }
   setStage("firestore_claim");
-  if (!(await claimLiveKitTokenRateLimit(googleToken, uid, callId))) {
-    return json({ error: "token_rate_limited" }, 429);
+  if (!(await claimIceRateLimit(googleToken, uid, callId))) {
+    return json({ error: "ice_rate_limited" }, 429);
   }
-  setStage("firestore_read");
-  const profile = await getDocument(googleToken, `users/${uid}`);
-  if (!profile) return json({ error: "user_profile_missing" }, 403);
-  const now = Math.floor(Date.now() / 1000);
-  const room = `fc_${callId}`;
-  const allowedSources = call.mode === "video" ? ["microphone", "camera"] : ["microphone"];
-  const claims = {
-    iss: env.LIVEKIT_API_KEY.trim(),
-    sub: uid,
-    name: String(profile.displayName || "Family Chat member").slice(0, 60),
-    nbf: now - 5,
-    iat: now,
-    // 15 minutes, deliberately NOT shortened to 300s: NativeCallScreen
-    // fetches this token once before room.connect() and has no refresh
-    // path, so a 5-minute expiry would break reconnects and long calls.
-    // Shorten only together with a client token-refresh implementation.
-    exp: now + 900,
-    video: {
-      room,
-      roomJoin: true,
-      canPublish: true,
-      canSubscribe: true,
-      canPublishData: false,
-      canUpdateOwnMetadata: false,
-      canPublishSources: allowedSources
-    }
-  };
-  setStage("livekit_jwt_signing");
-  let token;
+  const missingTurn = missingSecrets(env, ["TURN_KEY_ID", "TURN_KEY_API_TOKEN"]);
+  if (missingTurn.length) {
+    return json({
+      ok: true,
+      iceServers: stunOnlyIceServers(),
+      turnConfigured: false,
+      missing: missingTurn
+    });
+  }
+  setStage("turn_credentials");
   try {
-    token = await signLiveKitJwt(claims, env.LIVEKIT_API_SECRET.trim());
+    const response = await fetchWithTimeout(
+      `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(env.TURN_KEY_ID.trim())}/credentials/generate-ice-servers`,
+      {
+        method: "POST",
+        headers: {
+          "authorization": `Bearer ${env.TURN_KEY_API_TOKEN.trim()}`,
+          "content-type": "application/json"
+        },
+        body: JSON.stringify({ ttl: 3600 })
+      }
+    );
+    logUpstreamStatus("cloudflare_turn", response.status);
+    if (!response.ok) throw stageError("turn_credentials_failed", "turn_credentials");
+    const iceServers = normalizeIceServers(await response.json().catch(() => null));
+    if (!iceServers.length) throw stageError("turn_credentials_invalid", "turn_credentials");
+    return json({
+      ok: true,
+      iceServers,
+      turnConfigured: hasTurnServer(iceServers)
+    });
   } catch (error) {
-    error.stage = "livekit_jwt_signing";
-    throw error;
+    // Degrade, never fail the call outright: direct peer-to-peer may still
+    // connect. Only the stage is reported; no upstream body is exposed.
+    console.error("turn_credentials_unavailable", JSON.stringify({
+      stage: "turn_credentials",
+      errorName: typeof error?.name === "string" ? error.name.slice(0, 40) : "Error"
+    }));
+    return json({
+      ok: true,
+      iceServers: stunOnlyIceServers(),
+      turnConfigured: false,
+      turnError: "turn_credentials_unavailable"
+    });
   }
-  return json({
-    ok: true,
-    serverUrl: normalizeLiveKitUrl(env.LIVEKIT_URL),
-    participantToken: token,
-    expiresAt: new Date((now + 900) * 1000).toISOString()
-  });
 }
 
-// Tolerate copy/paste whitespace and one trailing slash in the configured
-// LiveKit URL (a common dashboard paste artifact).
-export function normalizeLiveKitUrl(value) {
-  if (typeof value !== "string") return "";
-  const trimmed = value.trim();
-  return trimmed.endsWith("/") ? trimmed.slice(0, -1) : trimmed;
-}
-
-export function isValidLiveKitUrl(value) {
-  return /^wss:\/\/[a-z0-9.-]+(?::[0-9]{1,5})?$/i.test(normalizeLiveKitUrl(value));
-}
-
-async function claimLiveKitTokenRateLimit(accessToken, uid, callId) {
+async function claimIceRateLimit(accessToken, uid, callId) {
   const base = `projects/${PROJECT_ID}/databases/(default)/documents`;
-  const path = `users/${uid}/serverRateLimits/livekit_${callId}`;
+  const path = `users/${uid}/serverRateLimits/ice_${callId}`;
   const url = `https://firestore.googleapis.com/v1/${base}/${path}`;
   const current = await googleFetch(accessToken, url, {}, "firestore");
   let precondition;
@@ -540,10 +578,10 @@ async function claimLiveKitTokenRateLimit(accessToken, uid, callId) {
     const doc = await current.json();
     const last = Date.parse(doc.fields?.createdAt?.timestampValue || "");
     if (Number.isFinite(last) && Date.now() - last < 10_000) return false;
-    if (!doc.updateTime) throw stageError("livekit_rate_limit_state_invalid", "firestore_claim");
+    if (!doc.updateTime) throw stageError("ice_rate_limit_state_invalid", "firestore_claim");
     precondition = { updateTime: doc.updateTime };
   } else {
-    throw stageError("livekit_rate_limit_read_failed", "firestore_claim");
+    throw stageError("ice_rate_limit_read_failed", "firestore_claim");
   }
   const response = await googleFetch(accessToken, `https://firestore.googleapis.com/v1/${base}:commit`, {
     method: "POST",
@@ -552,28 +590,15 @@ async function claimLiveKitTokenRateLimit(accessToken, uid, callId) {
       writes: [{
         update: {
           name: `${base}/${path}`,
-          fields: claimFields("livekit_token")
+          fields: claimFields("ice_servers")
         },
         currentDocument: precondition
       }]
     })
   }, "firestore");
   if (response.status === 409 || response.status === 400) return false;
-  if (!response.ok) throw stageError("livekit_rate_limit_claim_failed", "firestore_claim");
+  if (!response.ok) throw stageError("ice_rate_limit_claim_failed", "firestore_claim");
   return true;
-}
-
-async function signLiveKitJwt(claims, secret) {
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"]
-  );
-  const unsigned = `${base64url(JSON.stringify({ alg: "HS256", typ: "JWT" }))}.${base64url(JSON.stringify(claims))}`;
-  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(unsigned));
-  return `${unsigned}.${base64urlBytes(new Uint8Array(signature))}`;
 }
 
 // Recipients come from the chat document; only well-formed, unique user IDs

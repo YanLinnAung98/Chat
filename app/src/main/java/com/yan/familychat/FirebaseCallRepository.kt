@@ -30,7 +30,11 @@ data class FamilyCall(
     val answeredAtMillis: Long = 0L,
     val endedAtMillis: Long = 0L,
     val updatedAtMillis: Long = 0L,
-    val endedBy: String = ""
+    val endedBy: String = "",
+    // Media transport marker. v0.6.0+ writes "webrtc-v1"; older clients
+    // omit it, which is how a new client recognises an old-version peer.
+    val transport: String = "",
+    val calleeTransport: String = ""
 )
 
 /** Centered call-log entry derived from a call document. */
@@ -137,7 +141,10 @@ internal fun callPreviewLabel(
 }
 
 /**
- * Firestore stores call invitations and state. LiveKit Cloud carries all audio/video media.
+ * Firestore stores call invitations, state and WebRTC signaling
+ * (offer/answer/ICE candidates). Audio/video media flows peer-to-peer
+ * between the two devices, relayed by Cloudflare TURN only when a direct
+ * path is impossible — no LiveKit Cloud, so no VPN is needed.
  */
 class FirebaseCallRepository(
     private val db: FirebaseFirestore = FirebaseFirestore.getInstance()
@@ -190,17 +197,25 @@ class FirebaseCallRepository(
         if (!callId.isNullOrBlank() && runCatching { ref.get().await().exists() }.getOrDefault(false)) {
             return ref.id
         }
-        ref.set(
-            mapOf(
-                "chatId" to resolvedChatId,
-                "callerId" to callerId,
-                "calleeId" to calleeId,
-                "mode" to mode,
-                "status" to "ringing",
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-        ).await()
+        val base = mapOf<String, Any>(
+            "chatId" to resolvedChatId,
+            "callerId" to callerId,
+            "calleeId" to calleeId,
+            "mode" to mode,
+            "status" to "ringing",
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        try {
+            ref.set(base + ("transport" to "webrtc-v1")).await()
+        } catch (e: Exception) {
+            // Rules without the transport whitelist (not yet published):
+            // create with the legacy field set so the call still rings.
+            // Signaling will still need the new rules; the call screen
+            // reports that stage clearly instead of failing silently.
+            if (!isPermissionDenied(e)) throw e
+            ref.set(base).await()
+        }
         return ref.id
     }
 
@@ -551,26 +566,44 @@ class FirebaseCallRepository(
 
     suspend fun acceptCall(callId: String) {
         val ref = db.collection("calls").document(callId)
-        try {
-            ref.update(
-                mapOf(
-                    "status" to "active",
-                    // Talk-time start for the call-log duration.
-                    "answeredAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-        } catch (e: Exception) {
-            // Rules without the answeredAt whitelist (not yet deployed):
-            // accept with the legacy field set; duration just won't show.
-            ref.update(
-                mapOf(
-                    "status" to "active",
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+        // Fallback chain for rules that are not published yet: full field
+        // set, then answeredAt only, then the legacy set. Each denied
+        // update wrote nothing, so retrying can never double-accept.
+        val attempts = listOf(
+            mapOf<String, Any>(
+                "status" to "active",
+                // Talk-time start for the call-log duration.
+                "answeredAt" to FieldValue.serverTimestamp(),
+                // Lets the caller tell a v0.6.0+ callee from an old one.
+                "calleeTransport" to "webrtc-v1",
+                "updatedAt" to FieldValue.serverTimestamp()
+            ),
+            mapOf<String, Any>(
+                "status" to "active",
+                "answeredAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ),
+            mapOf<String, Any>(
+                "status" to "active",
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        )
+        var lastError: Exception? = null
+        for (attempt in attempts) {
+            try {
+                ref.update(attempt).await()
+                return
+            } catch (e: Exception) {
+                if (!isPermissionDenied(e)) throw e
+                lastError = e
+            }
         }
+        throw lastError ?: IllegalStateException("accept failed")
     }
+
+    private fun isPermissionDenied(e: Exception): Boolean =
+        e is com.google.firebase.firestore.FirebaseFirestoreException &&
+            e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
 
     suspend fun updateStatus(callId: String, status: String, uid: String) {
         require(status in setOf("rejected", "ended"))
@@ -589,7 +622,9 @@ class FirebaseCallRepository(
             answeredAtMillis = getTimestamp("answeredAt")?.toDate()?.time ?: 0L,
             endedAtMillis = getTimestamp("endedAt")?.toDate()?.time ?: 0L,
             updatedAtMillis = getTimestamp("updatedAt")?.toDate()?.time ?: 0L,
-            endedBy = getString("endedBy").orEmpty()
+            endedBy = getString("endedBy").orEmpty(),
+            transport = getString("transport").orEmpty(),
+            calleeTransport = getString("calleeTransport").orEmpty()
         )
     }
 }

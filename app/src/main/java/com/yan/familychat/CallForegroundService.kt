@@ -53,7 +53,7 @@ class CallForegroundService : Service() {
                 // End action, shown when the call screen has published the
                 // active call id. It writes "ended" to Firestore via
                 // CallActionReceiver; the call screen observes that status
-                // and disconnects LiveKit/closes itself, so room ownership
+                // and closes the WebRTC peer connection/itself, so room ownership
                 // stays with the screen.
                 val activeCallId = AppForegroundState.activeCallId
                 if (!activeCallId.isNullOrBlank()) {

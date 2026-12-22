@@ -16,8 +16,8 @@ android {
         applicationId = "com.yan.familychat"
         minSdk = 24
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.5.0"
+        versionCode = 9
+        versionName = "0.6.0"
         buildConfigField("String", "FCM_WORKER_URL", "\"$escapedFcmWorkerUrl\"")
     }
 
@@ -120,8 +120,11 @@ dependencies {
     implementation("com.google.firebase:firebase-storage")
     implementation("io.coil-kt:coil-compose:2.7.0")
 
-    // LiveKit Cloud SFU media engine for voice and video calls.
-    implementation("io.livekit:livekit-android:2.32.0")
+    // Peer-to-peer WebRTC media engine (org.webrtc). Media goes directly
+    // between the two phones, with Cloudflare TURN as relay fallback, so
+    // calls no longer depend on LiveKit Cloud being reachable (VPN-free).
+    // 125.6422.07 is the maintained webrtc-sdk build matching compileSdk 35.
+    implementation("io.github.webrtc-sdk:android:125.6422.07")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")

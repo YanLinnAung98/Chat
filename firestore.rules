@@ -465,9 +465,14 @@ service cloud.firestore {
           && request.auth.uid in get(chatPath).data.memberIds
           && request.resource.data.calleeId in get(chatPath).data.memberIds;
       }
+      // transport is optional: v0.6.0+ writes 'webrtc-v1' (peer-to-peer
+      // WebRTC, no LiveKit). Older clients omit it, which is how a new
+      // client recognises an old-version peer and fails gracefully.
       allow create: if familyMember()
-        && request.resource.data.keys().hasOnly(['chatId','callerId','calleeId','mode','status','createdAt','updatedAt'])
+        && request.resource.data.keys().hasOnly(['chatId','callerId','calleeId','mode','status','createdAt','updatedAt','transport'])
         && request.resource.data.keys().hasAll(['chatId','callerId','calleeId','mode','status','createdAt','updatedAt'])
+        && (!('transport' in request.resource.data)
+          || request.resource.data.transport == 'webrtc-v1')
         && request.resource.data.callerId == request.auth.uid
         && request.resource.data.calleeId is string
         && request.resource.data.calleeId != request.auth.uid
@@ -481,16 +486,18 @@ service cloud.firestore {
       // answeredAt/endedAt are optional call-log timestamps written by
       // newer clients; older clients omit them and still pass.
       allow update: if participant()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt','endedBy','answeredAt','endedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt','endedBy','answeredAt','endedAt','calleeTransport'])
         && request.resource.data.updatedAt == request.time
         && (
           (
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt','answeredAt'])
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt','answeredAt','calleeTransport'])
             && resource.data.status == 'ringing'
             && request.resource.data.status == 'active'
             && request.auth.uid == resource.data.calleeId
             && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['answeredAt'])
               || request.resource.data.answeredAt == request.time)
+            && (!('calleeTransport' in request.resource.data)
+              || request.resource.data.calleeTransport == 'webrtc-v1')
             && request.time <= resource.data.createdAt + duration.value(120, 's')
           )
           ||
@@ -514,6 +521,75 @@ service cloud.firestore {
           )
         );
       allow delete: if false;
+
+      // WebRTC signaling (v0.6.0): offer/answer SDP documents. Only the
+      // two call participants may read them; only the caller writes the
+      // offer and only the callee writes the answer, while the call is
+      // ringing/active. Epoch increments on renegotiation (rotation /
+      // process recreation / ICE restart). SDP is size-bounded.
+      match /signaling/{signalId} {
+        function parentCall() {
+          return get(/databases/$(database)/documents/calls/$(callId)).data;
+        }
+        function signalParticipant() {
+          return familyMember()
+            && (request.auth.uid == parentCall().callerId
+              || request.auth.uid == parentCall().calleeId);
+        }
+        allow get, list: if signalParticipant();
+        allow create, update: if signalParticipant()
+          && signalId in ['offer', 'answer']
+          && parentCall().status in ['ringing', 'active']
+          && request.resource.data.keys().hasOnly(['from','sdp','epoch','answerId','createdAt'])
+          && request.resource.data.keys().hasAll(['from','sdp','epoch','createdAt'])
+          && request.resource.data.from == request.auth.uid
+          && ((signalId == 'offer' && request.auth.uid == parentCall().callerId)
+            || (signalId == 'answer' && request.auth.uid == parentCall().calleeId))
+          && request.resource.data.sdp is string
+          && request.resource.data.sdp.size() >= 10
+          && request.resource.data.sdp.size() <= 20000
+          && request.resource.data.epoch is int
+          && request.resource.data.epoch >= 1
+          && request.resource.data.epoch <= 1000
+          && (!('answerId' in request.resource.data)
+            || (request.resource.data.answerId is string
+              && request.resource.data.answerId.size() <= 64))
+          && request.resource.data.createdAt == request.time;
+        allow delete: if false;
+      }
+
+      // ICE candidates, one document each, tagged with the signaling
+      // epoch they belong to so stale candidates from before a
+      // renegotiation are ignored by clients.
+      match /candidates/{candidateId} {
+        function parentCall() {
+          return get(/databases/$(database)/documents/calls/$(callId)).data;
+        }
+        function candidateParticipant() {
+          return familyMember()
+            && (request.auth.uid == parentCall().callerId
+              || request.auth.uid == parentCall().calleeId);
+        }
+        allow get, list: if candidateParticipant();
+        allow create: if candidateParticipant()
+          && parentCall().status in ['ringing', 'active']
+          && request.resource.data.keys().hasOnly(['from','epoch','candidate','sdpMid','sdpMLineIndex','createdAt'])
+          && request.resource.data.keys().hasAll(['from','epoch','candidate','sdpMid','sdpMLineIndex','createdAt'])
+          && request.resource.data.from == request.auth.uid
+          && request.resource.data.epoch is int
+          && request.resource.data.epoch >= 1
+          && request.resource.data.epoch <= 1000
+          && request.resource.data.candidate is string
+          && request.resource.data.candidate.size() >= 1
+          && request.resource.data.candidate.size() <= 1000
+          && request.resource.data.sdpMid is string
+          && request.resource.data.sdpMid.size() <= 32
+          && request.resource.data.sdpMLineIndex is int
+          && request.resource.data.sdpMLineIndex >= 0
+          && request.resource.data.sdpMLineIndex <= 32
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
     }
   }
 }

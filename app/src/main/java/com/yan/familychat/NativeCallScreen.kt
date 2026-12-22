@@ -2,7 +2,9 @@ package com.yan.familychat
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
 import android.view.WindowManager
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CallEnd
+import androidx.compose.material.icons.filled.FlipCameraAndroid
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Videocam
@@ -44,13 +47,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import com.google.firebase.auth.FirebaseAuth
-import io.livekit.android.LiveKit
-import io.livekit.android.events.RoomEvent
-import io.livekit.android.events.collect
-import io.livekit.android.renderer.TextureViewRenderer
-import io.livekit.android.room.Room
-import io.livekit.android.room.track.Track
-import io.livekit.android.room.track.VideoTrack
+import org.webrtc.RendererCommon
+import org.webrtc.SurfaceViewRenderer
+import org.webrtc.VideoTrack
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -105,10 +104,20 @@ fun NativeCallScreen(
             }
         )
     }
-    var remoteVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
-    var localVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
-    var room by remember { mutableStateOf<Room?>(null) }
-    var roomConnected by remember { mutableStateOf(false) }
+    // Reuse the process-level engine across rotation so the peer
+    // connection (and the call) survives activity recreation.
+    val existingEngine = ActiveCallSession.engine
+        ?.takeIf { ActiveCallSession.callId == (incomingCall?.id ?: callId) }
+    var engine by remember { mutableStateOf<WebRtcCallEngine?>(existingEngine) }
+    var remoteVideoTrack by remember {
+        mutableStateOf<VideoTrack?>(existingEngine?.remoteVideoTrack)
+    }
+    var localVideoTrack by remember {
+        mutableStateOf<VideoTrack?>(existingEngine?.localVideoTrack)
+    }
+    var localMirror by remember { mutableStateOf(existingEngine?.localMirror ?: true) }
+    var mediaConnected by remember { mutableStateOf(existingEngine?.isConnected == true) }
+    var turnConfigured by remember { mutableStateOf<Boolean?>(null) }
     var closing by remember { mutableStateOf(false) }
     // Call tones fire at most once per call screen, whichever path ends it.
     var endedTonePlayed by remember { mutableStateOf(false) }
@@ -141,8 +150,8 @@ fun NativeCallScreen(
     }
 
     fun applySpeakerRoute(on: Boolean) {
-        // Platform audio routing. LiveKit's audio handler may re-select a
-        // device on headset hot-plug; the toggle reapplies on demand.
+        // Platform audio routing for the WebRTC audio device module; the
+        // toggle reapplies on demand (e.g. after headset hot-plug).
         runCatching {
             val audioManager = context.getSystemService(AudioManager::class.java) ?: return
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -159,6 +168,55 @@ fun NativeCallScreen(
         }
     }
 
+    var audioFocusRequest by remember { mutableStateOf<AudioFocusRequest?>(null) }
+    fun requestCallAudioFocus() {
+        runCatching {
+            val audioManager = context.getSystemService(AudioManager::class.java) ?: return
+            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                    .build()
+                audioFocusRequest = request
+                audioManager.requestAudioFocus(request)
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager.requestAudioFocus(
+                    null, AudioManager.STREAM_VOICE_CALL,
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+                )
+            }
+        }
+    }
+    fun releaseCallAudioFocus() {
+        runCatching {
+            val audioManager = context.getSystemService(AudioManager::class.java) ?: return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager.abandonAudioFocus(null)
+            }
+            audioFocusRequest = null
+            audioManager.mode = AudioManager.MODE_NORMAL
+        }
+    }
+    fun closeEngine() {
+        val current = engine
+        engine = null
+        mediaConnected = false
+        remoteVideoTrack = null
+        localVideoTrack = null
+        current?.listener = null
+        current?.close()
+        releaseCallAudioFocus()
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { result ->
@@ -172,13 +230,7 @@ fun NativeCallScreen(
             cameraEnabled = true
             // Restart the FGS so it can now claim the camera type legally.
             CallForegroundService.start(context, "video")
-            scope.launch {
-                runCatching {
-                    room?.localParticipant?.setCameraEnabled(true)
-                    localVideoTrack = room?.localParticipant
-                        ?.getTrackPublication(Track.Source.CAMERA)?.track as? VideoTrack
-                }
-            }
+            engine?.setCameraEnabled(true, cameraPermissionGranted = true)
         }
         pendingCameraEnable = false
         if (!permissionsGranted) {
@@ -205,6 +257,7 @@ fun NativeCallScreen(
             repository.updateStatusFireAndForget(id, "ended", localUid)
         }
         CallNotifications.cancelIncoming(context, callId)
+        closeEngine()
         CallForegroundService.stop(context)
         onClose()
     }
@@ -248,15 +301,16 @@ fun NativeCallScreen(
         }
     }
 
-    // Connected tone exactly on the ringing -> active transition (not on
-    // rotation restore, where the call was already active).
-    var wasActive by remember { mutableStateOf(callActive) }
-    LaunchedEffect(callActive) {
-        if (callActive && !wasActive) {
+    // Connected tone exactly when media actually connects (not on
+    // rotation restore, where media was already connected, and not merely
+    // when the callee taps accept but ICE has not connected yet).
+    var wasMediaConnected by remember { mutableStateOf(mediaConnected) }
+    LaunchedEffect(mediaConnected) {
+        if (mediaConnected && !wasMediaConnected) {
             AppSounds.stopLoop(context)
             AppSounds.playCallConnected(context)
         }
-        wasActive = callActive
+        wasMediaConnected = mediaConnected
     }
 
     LaunchedEffect(Unit) {
@@ -274,8 +328,7 @@ fun NativeCallScreen(
             status = "ဖြေဆိုမှုမရှိပါ"
             repository.updateStatusFireAndForget(callId!!, "ended", localUid)
             CallForegroundService.stop(context)
-            room?.disconnect()
-            roomConnected = false
+            closeEngine()
         }
     }
 
@@ -288,12 +341,84 @@ fun NativeCallScreen(
         }
     }
 
+    // Terminal media failure: keep the reason visible, end the shared
+    // Firestore call so the peer is not left ringing/active.
+    fun failCall(stage: String, message: String) {
+        if (closing || localTerminal) return
+        AppSounds.stopLoop(context)
+        playErrorToneOnce()
+        error = "$message [stage: $stage]"
+        status = "ချိတ်ဆက်၍မရပါ"
+        localTerminal = true
+        val id = callId ?: if (isIncoming) incomingCall?.id else outgoingCallId
+        if (id != null) {
+            val terminalStatus = if (isIncoming && !callCreated) "rejected" else "ended"
+            repository.updateStatusFireAndForget(id, terminalStatus, localUid)
+        }
+        CallNotifications.cancelIncoming(context, callId)
+        closeEngine()
+        CallForegroundService.stop(context)
+    }
+
+    fun attachEngineListener(eng: WebRtcCallEngine) {
+        eng.listener = object : WebRtcCallEngine.Listener {
+            override fun onIceState(state: String) {
+                when (state) {
+                    "connected" -> {
+                        mediaConnected = true
+                        peerJoined = true
+                        reconnecting = false
+                        AppSounds.stopLoop(context)
+                        if (!callActive) {
+                            callActive = true
+                            if (activeSinceMillis <= 0L) {
+                                activeSinceMillis = System.currentTimeMillis()
+                            }
+                        }
+                        if (!localTerminal) status = "ချိတ်ဆက်ပြီးပါပြီ"
+                    }
+                    "connecting" -> {
+                        if (!localTerminal && callActive) status = "ချိတ်ဆက်နေသည်…"
+                    }
+                    "disconnected", "failed" -> {
+                        mediaConnected = false
+                        if (!closing && !localTerminal && (peerJoined || callActive)) {
+                            reconnecting = true
+                            status = "ပြန်လည်ချိတ်ဆက်နေသည်…"
+                        }
+                    }
+                    "closed" -> mediaConnected = false
+                }
+            }
+            override fun onRemoteVideoTrack(track: VideoTrack?) {
+                remoteVideoTrack = track
+            }
+            override fun onLocalVideoTrack(track: VideoTrack?, mirror: Boolean) {
+                localVideoTrack = track
+                localMirror = mirror
+            }
+            override fun onError(stage: String, message: String) {
+                failCall(stage, message)
+            }
+        }
+    }
+
     LaunchedEffect(permissionsGranted, callSessionKey) {
         if (!permissionsGranted || localUid.isBlank() || localTerminal) return@LaunchedEffect
-        var createdRoom: Room? = null
         var stage = "prepare_call"
         try {
+            // Old-version caller: no transport marker means their app
+            // speaks LiveKit and can never join this WebRTC call. Reject
+            // gracefully with an update message instead of hanging.
+            if (isIncoming && incomingCall!!.transport != "webrtc-v1" && engine == null) {
+                stage = "peer_version"
+                throw IllegalStateException(
+                    "တစ်ဖက်က app version အဟောင်း သုံးနေသည် (သို့) Firebase rules အသစ် " +
+                        "publish မလုပ်ရသေးပါ။ နှစ်ဖက်လုံး v0.6.0 သို့ update လုပ်ပြီး ပြန်ခေါ်ပါ။"
+                )
+            }
             CallForegroundService.start(context, mode)
+            requestCallAudioFocus()
             status = "ပြင်ဆင်နေသည်…"
             val id = if (isIncoming) {
                 incomingCall!!.id.also {
@@ -323,27 +448,55 @@ fun NativeCallScreen(
                 }
             }
 
-            status = "ချိတ်ဆက်နေသည်…"
-            stage = "fetch_token"
-            val credentials = LiveKitTokenRepository.fetch(id)
-            val liveRoom = LiveKit.create(appContext = context.applicationContext)
-            createdRoom = liveRoom
-            room = liveRoom
+            // Rotation restore: the engine survived in the process holder.
+            val surviving = ActiveCallSession.engine
+                ?.takeIf { ActiveCallSession.callId == id }
+            if (surviving != null) {
+                engine = surviving
+                attachEngineListener(surviving)
+                remoteVideoTrack = surviving.remoteVideoTrack
+                localVideoTrack = surviving.localVideoTrack
+                localMirror = surviving.localMirror
+                mediaConnected = surviving.isConnected
+                applySpeakerRoute(speakerOn)
+                if (!localTerminal) status = when {
+                    mediaConnected -> "ချိတ်ဆက်ပြီးပါပြီ"
+                    isIncoming -> "ချိတ်ဆက်နေသည်…"
+                    callActive -> "ချိတ်ဆက်နေသည်…"
+                    else -> "ခေါ်ဆိုနေသည်…"
+                }
+                return@LaunchedEffect
+            }
 
             status = "ချိတ်ဆက်နေသည်…"
-            stage = "connect_room"
-            liveRoom.connect(credentials.serverUrl, credentials.participantToken)
-            roomConnected = true
-            liveRoom.localParticipant.setMicrophoneEnabled(micEnabled)
-            if (mode == "video" && cameraEnabled) {
-                liveRoom.localParticipant.setCameraEnabled(true)
-                localVideoTrack = liveRoom.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? VideoTrack
-            }
+            stage = "fetch_ice"
+            val iceConfig = IceServerRepository.fetch(id)
+            turnConfigured = iceConfig.turnConfigured
+            val eng = WebRtcCallEngine(
+                context = context.applicationContext,
+                callId = id,
+                localUid = localUid,
+                isCaller = !isIncoming,
+                mode = mode
+            )
+            engine = eng
+            ActiveCallSession.callId = id
+            ActiveCallSession.engine = eng
+            attachEngineListener(eng)
+            stage = "connect_webrtc"
+            eng.start(
+                iceConfig = iceConfig,
+                micEnabled = micEnabled,
+                cameraEnabled = cameraEnabled,
+                cameraPermissionGranted = cameraPermissionGranted
+            )
+            localVideoTrack = if (cameraEnabled) eng.localVideoTrack else null
             applySpeakerRoute(speakerOn)
-            // Never claim "ချိတ်ဆက်ပြီးပါပြီ" before the callee accepts / joins.
-            status = when {
-                peerJoined || callActive -> "ချိတ်ဆက်ပြီးပါပြီ"
+            // Never claim "ချိတ်ဆက်ပြီးပါပြီ" before ICE actually connects.
+            if (!localTerminal) status = when {
+                mediaConnected -> "ချိတ်ဆက်ပြီးပါပြီ"
                 isIncoming -> "ချိတ်ဆက်နေသည်…"
+                callActive -> "ချိတ်ဆက်နေသည်…"
                 else -> "ခေါ်ဆိုနေသည်…"
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -351,100 +504,26 @@ fun NativeCallScreen(
             // shared Firestore call just because this screen/effect is recreated.
             throw e
         } catch (e: Exception) {
-            AppSounds.stopLoop(context)
-            playErrorToneOnce()
-            error = (e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName) +
-                " [stage: " + stage + "]"
-            roomConnected = false
-            status = "ချိတ်ဆက်၍မရပါ"
-            localTerminal = true
-            // End/reject the shared call so the peer is not left ringing or
-            // active; the local error stays visible until the user closes.
-            val id = callId ?: if (isIncoming) incomingCall?.id else outgoingCallId
-            if (id != null) {
-                val terminalStatus = if (isIncoming && !callCreated) "rejected" else "ended"
-                repository.updateStatusFireAndForget(id, terminalStatus, localUid)
-            }
-            CallNotifications.cancelIncoming(context, callId)
-            createdRoom?.disconnect()
-            createdRoom?.release()
-            room = null
-            CallForegroundService.stop(context)
+            failCall(
+                stage,
+                e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+            )
         }
     }
 
-    // LiveKit room events, collected for the lifetime of the current room.
-    LaunchedEffect(room) {
-        val currentRoom = room ?: return@LaunchedEffect
-        currentRoom.events.collect { event ->
-            when (event) {
-                is RoomEvent.TrackSubscribed -> {
-                    if (event.track is VideoTrack) remoteVideoTrack = event.track as VideoTrack
-                }
-                is RoomEvent.TrackUnsubscribed -> {
-                    if (event.track == remoteVideoTrack) remoteVideoTrack = null
-                }
-                is RoomEvent.ParticipantConnected -> {
-                    AppSounds.stopLoop(context)
-                    peerJoined = true
-                    if (!callActive) {
-                        callActive = true
-                        if (activeSinceMillis <= 0L) activeSinceMillis = System.currentTimeMillis()
-                    }
-                    if (!localTerminal) status = "ချိတ်ဆက်ပြီးပါပြီ"
-                }
-                is RoomEvent.ParticipantDisconnected -> {
-                    // Peer left an established call: end and close. Ignore
-                    // disconnects before the peer ever joined (reconnect
-                    // replays can also surface these).
-                    if ((peerJoined || callActive) && !closing && !localTerminal) {
-                        peerJoined = false
-                        status = "ပြန်လည်ချိတ်ဆက်နေသည်…"
-                        // A full LiveKit reconnect replays ParticipantDisconnected
-                        // for everyone before Reconnecting/Reconnected, so wait
-                        // briefly and only close if the peer does not return.
-                        // (A real hang-up also ends the Firestore call, which
-                        // closes this screen immediately via the observer.)
-                        scope.launch {
-                            delay(6_000)
-                            if (!peerJoined && !closing && !localTerminal) {
-                                status = "ခေါ်ဆိုမှု ပြီးဆုံးပြီ"
-                                closing = true
-                                AppSounds.stopLoop(context)
-                                playEndedToneOnce()
-                                callId?.let { repository.updateStatusFireAndForget(it, "ended", localUid) }
-                                CallForegroundService.stop(context)
-                                onClose()
-                            }
-                        }
-                    }
-                }
-                is RoomEvent.Reconnecting -> {
-                    reconnecting = true
-                    if (!localTerminal) status = "ပြန်လည်ချိတ်ဆက်နေသည်…"
-                }
-                is RoomEvent.Reconnected -> {
-                    reconnecting = false
-                    if (!localTerminal) {
-                        status = if (peerJoined || callActive) "ချိတ်ဆက်ပြီးပါပြီ"
-                        else if (isIncoming) "ချိတ်ဆက်နေသည်…" else "ခေါ်ဆိုနေသည်…"
-                    }
-                }
-                is RoomEvent.Disconnected -> {
-                    roomConnected = false
-                    if (!closing && !localTerminal) {
-                        // Unexpected drop: end the shared call, keep the
-                        // reason visible instead of vanishing silently.
-                        AppSounds.stopLoop(context)
-                        playErrorToneOnce()
-                        localTerminal = true
-                        status = "ချိတ်ဆက်မှု ပြတ်တောက်သွားသည်"
-                        callId?.let { repository.updateStatusFireAndForget(it, "ended", localUid) }
-                        CallForegroundService.stop(context)
-                    }
-                }
-                else -> Unit
+    // Accepted but media never connects (old-version callee, unpublished
+    // signaling rules, or strict NAT without TURN): fail with a clear
+    // reason instead of spinning forever.
+    LaunchedEffect(callActive, mediaConnected, localTerminal) {
+        if (!callActive || mediaConnected || localTerminal || closing) return@LaunchedEffect
+        delay(25_000)
+        if (callActive && !mediaConnected && !localTerminal && !closing) {
+            val hint = if (turnConfigured == false) {
+                "TURN relay မရှိသေးပါ — Cloudflare TURN key secrets ထည့်ရန် လိုနိုင်သည်။"
+            } else {
+                "တစ်ဖက် app version (v0.6.0) နှင့် အင်တာနက် စစ်ပေးပါ။"
             }
+            failCall("ice_connect", "အသံ/ရုပ် ချိတ်ဆက်၍ မရပါ။ $hint")
         }
     }
 
@@ -457,7 +536,8 @@ fun NativeCallScreen(
                         callActive = true
                         if (activeSinceMillis <= 0L) activeSinceMillis = System.currentTimeMillis()
                     }
-                    if (roomConnected && !localTerminal && !reconnecting) status = "ချိတ်ဆက်ပြီးပါပြီ"
+                    if (mediaConnected && !localTerminal && !reconnecting) status = "ချိတ်ဆက်ပြီးပါပြီ"
+                    else if (!localTerminal && !reconnecting) status = "ချိတ်ဆက်နေသည်…"
                 }
                 "rejected" -> {
                     if (!closing && !localTerminal) {
@@ -465,6 +545,7 @@ fun NativeCallScreen(
                         closing = true
                         AppSounds.stopLoop(context)
                         playEndedToneOnce()
+                        closeEngine()
                         CallForegroundService.stop(context)
                         onClose()
                     }
@@ -475,6 +556,7 @@ fun NativeCallScreen(
                         closing = true
                         AppSounds.stopLoop(context)
                         playEndedToneOnce()
+                        closeEngine()
                         CallForegroundService.stop(context)
                         onClose()
                     }
@@ -483,21 +565,29 @@ fun NativeCallScreen(
         }
     }
 
-    val currentRoom by rememberUpdatedState(room)
+    val currentEngine by rememberUpdatedState(engine)
+    val currentlyClosing by rememberUpdatedState(closing)
     DisposableEffect(Unit) {
         onDispose {
             AppSounds.stopLoop(context)
-            currentRoom?.disconnect()
-            currentRoom?.release()
-            CallForegroundService.stop(context)
-            runCatching {
-                val audioManager = context.getSystemService(AudioManager::class.java)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    audioManager?.clearCommunicationDevice()
-                } else {
-                    @Suppress("DEPRECATION")
-                    audioManager?.isSpeakerphoneOn = false
+            if (currentlyClosing) {
+                // Real hang-up: tear the peer connection down. Rotation
+                // also disposes, but closing is false then and the engine
+                // survives in ActiveCallSession for the recreated screen.
+                currentEngine?.listener = null
+                currentEngine?.close()
+                CallForegroundService.stop(context)
+                runCatching {
+                    val audioManager = context.getSystemService(AudioManager::class.java)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        audioManager?.clearCommunicationDevice()
+                    } else {
+                        @Suppress("DEPRECATION")
+                        audioManager?.isSpeakerphoneOn = false
+                    }
                 }
+            } else {
+                currentEngine?.listener = null
             }
         }
     }
@@ -555,17 +645,20 @@ fun NativeCallScreen(
                         Text(error, color = Color(0xFFFF8A80), style = MaterialTheme.typography.bodySmall)
                     }
                 }
-                if (mode == "video" && room != null && remoteVideoTrack != null) {
+                if (mode == "video" && (remoteVideoTrack != null || localVideoTrack != null)) {
                     Box(Modifier.fillMaxWidth().weight(1f).padding(vertical = 12.dp)) {
-                        LiveKitVideoSurface(
-                            room = room!!,
-                            track = remoteVideoTrack,
+                        // Remote full-screen; before it arrives, local
+                        // preview full-screen so the caller can frame
+                        // themselves while ringing.
+                        WebRtcVideoSurface(
+                            track = remoteVideoTrack ?: localVideoTrack,
+                            mirror = remoteVideoTrack == null && localMirror,
                             modifier = Modifier.fillMaxSize().clip(MaterialTheme.shapes.large)
                         )
-                        if (localVideoTrack != null) {
-                            LiveKitVideoSurface(
-                                room = room!!,
+                        if (remoteVideoTrack != null && localVideoTrack != null) {
+                            WebRtcVideoSurface(
                                 track = localVideoTrack,
+                                mirror = localMirror,
                                 modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)
                                     .size(
                                         width = if (isLandscape) 84.dp else 112.dp,
@@ -671,9 +764,7 @@ fun NativeCallScreen(
                             containerColor = if (micEnabled) Color(0xFF34465C) else Color(0xFF8C1D18),
                             onClick = {
                                 micEnabled = !micEnabled
-                                scope.launch {
-                                    runCatching { room?.localParticipant?.setMicrophoneEnabled(micEnabled) }
-                                }
+                                engine?.setMicEnabled(micEnabled)
                             }
                         )
                         CallControlButton(
@@ -692,25 +783,29 @@ fun NativeCallScreen(
                                 icon = if (cameraEnabled) Icons.Default.Videocam else Icons.Default.VideocamOff,
                                 containerColor = if (cameraEnabled) Color(0xFF34465C) else Color(0xFF8C1D18),
                                 onClick = {
-                                    // Works before connecting too: the state is
-                                    // applied when the room joins.
+                                    // Works before connecting too: the state
+                                    // is applied when the engine starts.
                                     if (!cameraEnabled && !cameraPermissionGranted) {
                                         pendingCameraEnable = true
                                         permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA))
                                     } else {
                                         cameraEnabled = !cameraEnabled
                                         if (cameraEnabled) CallForegroundService.start(context, "video")
-                                        scope.launch {
-                                            runCatching {
-                                                room?.localParticipant?.setCameraEnabled(cameraEnabled)
-                                                localVideoTrack = if (cameraEnabled) {
-                                                    room?.localParticipant
-                                                        ?.getTrackPublication(Track.Source.CAMERA)?.track as? VideoTrack
-                                                } else null
-                                            }
+                                        engine?.setCameraEnabled(
+                                            cameraEnabled, cameraPermissionGranted
+                                        )
+                                        if (!cameraEnabled) localVideoTrack = null
+                                        else if (localVideoTrack == null) {
+                                            localVideoTrack = engine?.localVideoTrack
                                         }
                                     }
                                 }
+                            )
+                            CallControlButton(
+                                label = "ကင်မရာလှည့်",
+                                icon = Icons.Default.FlipCameraAndroid,
+                                containerColor = Color(0xFF34465C),
+                                onClick = { engine?.switchCamera() }
                             )
                         }
                         CallControlButton(
@@ -739,7 +834,7 @@ private fun CallControlButton(
     val context = LocalContext.current
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.width(70.dp)
+        modifier = Modifier.width(64.dp)
     ) {
         FilledIconButton(
             onClick = {
@@ -766,23 +861,23 @@ private fun CallControlButton(
 }
 
 @Composable
-private fun LiveKitVideoSurface(
-    room: Room,
+private fun WebRtcVideoSurface(
     track: VideoTrack?,
+    mirror: Boolean,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val renderer = remember(room) { TextureViewRenderer(context) }
-    DisposableEffect(room, renderer) {
-        room.initVideoRenderer(renderer)
-        onDispose {
-            track?.removeRenderer(renderer)
-            renderer.release()
-        }
+    val renderer = remember { SurfaceViewRenderer(context) }
+    DisposableEffect(renderer) {
+        renderer.init(WebRtcCallEngine.eglBase.eglBaseContext, null)
+        renderer.setEnableHardwareScaler(true)
+        renderer.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
+        onDispose { renderer.release() }
     }
     DisposableEffect(track, renderer) {
-        track?.addRenderer(renderer)
-        onDispose { track?.removeRenderer(renderer) }
+        track?.addSink(renderer)
+        onDispose { track?.removeSink(renderer) }
     }
+    SideEffect { renderer.setMirror(mirror) }
     AndroidView(factory = { renderer }, modifier = modifier.background(Color(0xFF26384D)))
 }

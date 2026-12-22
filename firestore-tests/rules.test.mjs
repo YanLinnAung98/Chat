@@ -234,6 +234,86 @@ test("a user outside a call cannot read its record", async () => {
   await assertFails(getDoc(doc(dbFor("outsider"), "calls/call-1")));
 });
 
+test("call create may carry transport webrtc-v1, nothing else", async () => {
+  await seedBase();
+  const db = dbFor("caller");
+  await assertSucceeds(setDoc(doc(db, "calls/webrtc-call"), {
+    chatId: "direct-1", callerId: "caller", calleeId: "callee",
+    mode: "audio", status: "ringing", transport: "webrtc-v1",
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp()
+  }));
+  await assertFails(setDoc(doc(db, "calls/bad-transport-call"), {
+    chatId: "direct-1", callerId: "caller", calleeId: "callee",
+    mode: "audio", status: "ringing", transport: "livekit",
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp()
+  }));
+});
+
+test("accept may record calleeTransport webrtc-v1 only", async () => {
+  await seedBase();
+  await seedCall();
+  await assertFails(updateDoc(doc(dbFor("callee"), "calls/call-1"), {
+    status: "active", calleeTransport: "livekit",
+    updatedAt: serverTimestamp()
+  }));
+  await assertSucceeds(updateDoc(doc(dbFor("callee"), "calls/call-1"), {
+    status: "active", answeredAt: serverTimestamp(),
+    calleeTransport: "webrtc-v1", updatedAt: serverTimestamp()
+  }));
+});
+
+test("only caller writes offer, only callee writes answer, participants read", async () => {
+  await seedBase();
+  await seedCall("active");
+  const offer = { from: "caller", sdp: "v=0 fake-offer-sdp", epoch: 1, createdAt: serverTimestamp() };
+  const answer = { from: "callee", sdp: "v=0 fake-answer-sdp", epoch: 1, answerId: "a1", createdAt: serverTimestamp() };
+  await assertSucceeds(setDoc(doc(dbFor("caller"), "calls/call-1/signaling/offer"), offer));
+  await assertSucceeds(setDoc(doc(dbFor("callee"), "calls/call-1/signaling/answer"), answer));
+  // Wrong side / outsider / unknown signal id / oversized SDP all fail.
+  await assertFails(setDoc(doc(dbFor("callee"), "calls/call-1/signaling/offer"),
+    { ...offer, from: "callee", createdAt: serverTimestamp() }));
+  await assertFails(setDoc(doc(dbFor("caller"), "calls/call-1/signaling/answer"),
+    { ...answer, from: "caller", createdAt: serverTimestamp() }));
+  await assertFails(setDoc(doc(dbFor("outsider"), "calls/call-1/signaling/offer"),
+    { ...offer, from: "outsider", createdAt: serverTimestamp() }));
+  await assertFails(setDoc(doc(dbFor("caller"), "calls/call-1/signaling/bogus"),
+    { ...offer, createdAt: serverTimestamp() }));
+  await assertFails(setDoc(doc(dbFor("caller"), "calls/call-1/signaling/offer"),
+    { ...offer, sdp: "x".repeat(20001), createdAt: serverTimestamp() }));
+  await assertSucceeds(getDoc(doc(dbFor("callee"), "calls/call-1/signaling/offer")));
+  await assertFails(getDoc(doc(dbFor("outsider"), "calls/call-1/signaling/offer")));
+  // Renegotiation: caller may overwrite the offer with a new epoch.
+  await assertSucceeds(setDoc(doc(dbFor("caller"), "calls/call-1/signaling/offer"),
+    { ...offer, epoch: 2, createdAt: serverTimestamp() }));
+});
+
+test("signaling is closed once the call is terminal", async () => {
+  await seedBase();
+  await seedCall("ended");
+  await assertFails(setDoc(doc(dbFor("caller"), "calls/call-1/signaling/offer"),
+    { from: "caller", sdp: "v=0 fake-offer-sdp", epoch: 1, createdAt: serverTimestamp() }));
+  await assertFails(setDoc(doc(dbFor("caller"), "calls/call-1/candidates/c1"),
+    { from: "caller", epoch: 1, candidate: "candidate:1 1 udp 1 1.2.3.4 5000 typ host",
+      sdpMid: "0", sdpMLineIndex: 0, createdAt: serverTimestamp() }));
+});
+
+test("participants exchange ICE candidates, outsiders cannot", async () => {
+  await seedBase();
+  await seedCall("active");
+  const cand = (from) => ({ from, epoch: 1,
+    candidate: "candidate:1 1 udp 1 1.2.3.4 5000 typ host",
+    sdpMid: "0", sdpMLineIndex: 0, createdAt: serverTimestamp() });
+  await assertSucceeds(setDoc(doc(dbFor("caller"), "calls/call-1/candidates/c1"), cand("caller")));
+  await assertSucceeds(setDoc(doc(dbFor("callee"), "calls/call-1/candidates/c2"), cand("callee")));
+  await assertFails(setDoc(doc(dbFor("outsider"), "calls/call-1/candidates/c3"), cand("outsider")));
+  // Forged sender and oversized candidate fail.
+  await assertFails(setDoc(doc(dbFor("caller"), "calls/call-1/candidates/c4"), cand("callee")));
+  await assertFails(setDoc(doc(dbFor("caller"), "calls/call-1/candidates/c5"),
+    { ...cand("caller"), candidate: "x".repeat(1001) }));
+  await assertSucceeds(getDoc(doc(dbFor("callee"), "calls/call-1/candidates/c1")));
+  await assertFails(getDoc(doc(dbFor("outsider"), "calls/call-1/candidates/c1")));
+});
+
 test("only direct-chat members can read and send chat messages", async () => {
   await seedBase();
   await testEnv.withSecurityRulesDisabled(async (context) => {

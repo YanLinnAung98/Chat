@@ -1,8 +1,8 @@
 # Family Chat
 
-Native Android messaging app built with Kotlin, Jetpack Compose, Firebase Authentication, Cloud Firestore, Firebase Storage and LiveKit.
+Native Android messaging app built with Kotlin, Jetpack Compose, Firebase Authentication, Cloud Firestore, Firebase Storage and peer-to-peer WebRTC.
 
-Current version: **0.5.0** (versionCode 8). Production setup checklist: see `FAMILY_SETUP.md`.
+Current version: **0.6.0** (versionCode 9). Production setup checklist: see `FAMILY_SETUP.md`.
 
 ## Product decisions
 
@@ -11,7 +11,7 @@ Current version: **0.5.0** (versionCode 8). Production setup checklist: see `FAM
 - Voice calls and video calls are included as separate real-time features.
 - Voice messages are explicitly excluded.
 - An admin system/admin panel is explicitly excluded.
-- The repository is public. Never commit service-account keys, LiveKit secrets, signing keys or private family information.
+- The repository is public. Never commit service-account keys, TURN API tokens, signing keys or private family information.
 
 ## Platform and services
 
@@ -21,7 +21,7 @@ Current version: **0.5.0** (versionCode 8). Production setup checklist: see `FAM
 - Database: Cloud Firestore.
 - Profile photos: Firebase Storage.
 - Incoming-call push: FCM through the Cloudflare Worker.
-- Call media: LiveKit Cloud; production-grade TURN fallback and two-device call verification are still release gates.
+- Call media: peer-to-peer WebRTC (Firestore signaling, Cloudflare TURN relay fallback) — **no VPN needed**; two-device no-VPN verification is still a release gate. Both sides must run v0.6.0+ to call each other.
 - GitHub Actions requires `GOOGLE_SERVICES_JSON` or `GOOGLE_SERVICES_JSON_BASE64` as a repository Actions secret.
 
 ## Implemented in source
@@ -35,13 +35,14 @@ Current version: **0.5.0** (versionCode 8). Production setup checklist: see `FAM
 - Photo messages with captions, in-chat search (loaded window), linkified URLs/phone numbers, draft indicators, mark-as-read, and `lastMessageId`-based preview correction on edit/delete (Android + web).
 - Profile name, bio, status and profile-photo upload.
 - Dark/light theme and chat bubble color preferences.
-- Call notification/token Worker integration and LiveKit voice/video call UI.
+- Call notification/ICE Worker integration and WebRTC voice/video call UI (mic/speaker/camera/switch, ICE restart, rotation-safe session).
 - Incoming-call and new-message FCM notification channels with configurable sound/vibration; local sent-message sound controls.
 - Authenticated Cloudflare Worker message-push delivery after a message is written.
 - Firestore and Storage rules.
+- v0.6.0 (no-VPN calling): LiveKit Cloud removed. Calls are 1-to-1 peer-to-peer WebRTC with Firestore signaling (`calls/{id}/signaling/*` offer/answer with renegotiation epochs, `calls/{id}/candidates/*` ICE candidates, participants-only size-bounded rules), Cloudflare TURN relay fallback via the Worker's authenticated `ice-servers` action (short-lived credentials, STUN-only degradation until `TURN_KEY_ID`/`TURN_KEY_API_TOKEN` Runtime Secrets exist), Android `org.webrtc` engine + native `RTCPeerConnection` web client (Android↔web), old-version peers rejected gracefully with an update message. **Publish the new Firestore rules before/with this build** — signaling is denied until then.
 - v0.5.0 (notifications/Worker/reliability + docs): message/call push retries once on Worker 502/503 or network failure (never on 429) and message push is fire-and-forget off the send path; FCM token sync/save retry with backoff, sign-out token cleanup no longer blocks the main thread and is serialized against re-sync; missed-call launch sweep (stale ringing incoming calls alert once and are ended); Settings surfaces Android-blocked notification channels; Worker incoming-call rate limit is per caller+callee pair (10s), identity-service 5xx returns 503 `verify_firebase_identity` instead of 401, message fan-out is capped at 10 concurrent recipients under one deadline threaded into upstream calls, and transient FCM `UNAVAILABLE`/quota errors get one retry; unused `chats` composite index removed (three `calls` indexes remain — see `FAMILY_SETUP.md` for publish order, TTL policies, and post-publish verification).
-- v0.4.0: per-user pin/mute chat markers, sender message edit + soft-delete (placeholder text for older clients), hidden chats reappear on a newer message; Firestore rules for pin/mute/edit/delete and Storage profile-photo content types restricted to jpeg/png/webp; calls composite index; Worker CORS for the GitHub Pages web origin, chat-mute push suppression (calls never muted), 30/min per-sender message-notification rate limit, stale FCM tokens deleted only on UNREGISTERED, per-phase error stages; web deterministic direct-chat IDs with unhide, web-sent message push via the Worker, incoming-call banner ordering + 120s expiry. **Publish the new Firestore/Storage rules and indexes before or with the v0.4.0 app** — pin/mute/edit/delete are denied until then. LiveKit JWT stays 15 minutes (no client token refresh yet).
-- v0.3.0: professional audit round in progress (Android, rules, Worker, web, docs/build). Web voice/video calls disabled — web shows an "answer on your phone" banner for incoming Android LiveKit calls and never an Accept button; release build minifies/shrinks with optional env-configured signing (unsigned by default). See `PROJECT_AUDIT.md`.
+- v0.4.0: per-user pin/mute chat markers, sender message edit + soft-delete (placeholder text for older clients), hidden chats reappear on a newer message; Firestore rules for pin/mute/edit/delete and Storage profile-photo content types restricted to jpeg/png/webp; calls composite index; Worker CORS for the GitHub Pages web origin, chat-mute push suppression (calls never muted), 30/min per-sender message-notification rate limit, stale FCM tokens deleted only on UNREGISTERED, per-phase error stages; web deterministic direct-chat IDs with unhide, web-sent message push via the Worker, incoming-call banner ordering + 120s expiry. **Publish the new Firestore/Storage rules and indexes before or with the v0.4.0 app** — pin/mute/edit/delete are denied until then.
+- v0.3.0: professional audit round in progress (Android, rules, Worker, web, docs/build). Web voice/video calls disabled at that time — web showed an "answer on your phone" banner (superseded by the full web client in v0.4.1+); release build minifies/shrinks with optional env-configured signing (unsigned by default). See `PROJECT_AUDIT.md`.
 - v0.2.0: notification tap opens the chat (deep link), sign-out clears the device FCM token, scrollable Settings/Profile, chat/sender names, message timestamps, unread badges, Back returns to the chat list, draft survives rotation, message history pages in (latest 100, load older), app icon. Source only — production rules/Worker deployment and two-device verification are still required.
 
 ## Known limitations and release gates
@@ -59,10 +60,10 @@ Current version: **0.5.0** (versionCode 8). Production setup checklist: see `FAM
 - Group message receipts currently show whether any other member has seen/delivered a message, not a per-member read roster.
 - Existing duplicate direct-chat histories are not merged; the list collapses duplicates to one visible conversation.
 - Username aliases are not real mailboxes, so standard email verification/password-reset emails cannot reach users. Account recovery needs a separate trusted design.
-- LiveKit call connectivity has not yet passed two-physical-device acceptance tests. TURN relay fallback and network changes must be tested.
+- WebRTC call connectivity has not yet passed two-physical-device, VPN-off acceptance tests. Direct vs TURN-relayed paths and network changes (Wi-Fi↔mobile data) must be tested; until the TURN secrets are added, strict-NAT networks may fail to connect.
 - Firebase Functions source still contains an incoming-call notification trigger. If that legacy function is deployed alongside the Cloudflare Worker, duplicate incoming-call notifications may occur; verify deployed Functions before enabling both paths.
 - Legacy admin-panel files remain in the repository but are not part of the current product scope or GitHub Pages deployment. Do not deploy or use them; deletion awaits a decision (see `PROJECT_AUDIT.md`).
-- Web companion (GitHub Pages, `web/`): full Burmese UI matching Android v0.5.0 — login/register, 1:1 + group chat, reply/reaction/edit/delete, typing, delivered/seen, pin/mute/hide, search, profile photo, in-page + browser notifications, and LiveKit voice/video calls (same `calls` docs + Worker token as Android; callee accepts before token issue). Web↔Android call still needs Yan's live test; browser mic/camera permission required. The web `WORKER_URL` is hardcoded in `web/index.html`; **with the tab closed there is no web push** (browser notifications need the open tab) — closed-tab alerts require the Android app.
+- Web companion (GitHub Pages, `web/`): full Burmese UI matching Android v0.6.0 — login/register, 1:1 + group chat, reply/reaction/edit/delete, typing, delivered/seen, pin/mute/hide, search, profile photo, in-page + browser notifications, and peer-to-peer WebRTC voice/video calls (same `calls` docs + Firestore signaling + Worker ICE credentials as Android; callee accepts before ICE issue). Web↔Android call still needs Yan's live test; browser mic/camera permission required. The web `WORKER_URL` is hardcoded in `web/index.html`; **with the tab closed there is no web push** (browser notifications need the open tab) — closed-tab alerts require the Android app.
 - Push device cap: at most 5 registered Android devices per account; a sixth sign-in prunes the oldest token registration and the Worker sends to at most 5 devices per recipient.
 
 ## Validation
@@ -88,7 +89,7 @@ waiting for all indexes to show **Enabled** before shipping the app.
    and `serverRateLimits`, timestamp field `expireAt`.
 5. Keep `app/google-services.json` local and uncommitted.
 6. Configure `GOOGLE_SERVICES_JSON` or `GOOGLE_SERVICES_JSON_BASE64` in GitHub Actions secrets.
-7. Keep Cloudflare Worker service-account and LiveKit secrets in Cloudflare encrypted secrets only.
+7. Keep Cloudflare Worker service-account and TURN secrets in Cloudflare **Runtime** encrypted secrets only (not Builds secrets, not Variables).
 8. Review and test Firestore/Storage rules before publishing them in Firebase Console.
 
-Do not enable paid infrastructure without explicit approval. Monitor Firebase and LiveKit quotas/costs.
+Do not enable paid infrastructure without explicit approval. Monitor Firebase quotas and Cloudflare TURN usage (first 1,000 GB/month free, then $0.05/GB).

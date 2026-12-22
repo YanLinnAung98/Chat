@@ -1,12 +1,12 @@
 # Family Chat — Production setup checklist
 
-Current app version: **0.5.0** (versionCode 8). This is the single checklist
+Current app version: **0.6.0** (versionCode 9). This is the single checklist
 for putting Family Chat into production. Merging code to GitHub does **not**
 deploy Firebase rules, the Cloudflare Worker, or secrets — every step below
 must be done in the relevant console and then verified on two phones.
 
 > The repository is public. Never commit or paste into chat: service-account
-> keys, LiveKit secrets, signing keystores/passwords, or private family data.
+> keys, TURN API tokens, signing keystores/passwords, or private family data.
 
 ## Account flow (how sign-in works)
 
@@ -21,12 +21,18 @@ must be done in the relevant console and then verified on two phones.
 - Username: 3–24 lowercase Latin letters, digits, underscore, dot or hyphen.
   Password: at least 8 characters. Display name: 1–60 characters.
 - Included: 1:1 and group text chat (reply, reactions, typing, delivered/seen),
-  message + incoming-call push, profiles with photo upload, LiveKit voice and
-  video calls on Android. Excluded: voice messages, admin system/panel.
+  message + incoming-call push, profiles with photo upload, peer-to-peer
+  WebRTC voice and video calls on Android (**no VPN needed**: signaling goes
+  through Firestore, media goes directly between the phones, and Cloudflare
+  TURN relays only when a direct path is impossible). Excluded: voice
+  messages, admin system/panel.
 - The web companion (`web/`, GitHub Pages) is a full client: 1:1 + group
   chat with reply/reaction/edit/delete/typing/seen, pin/mute/hide, profile
-  photo, and LiveKit voice/video calls to/from Android (browser mic/camera
+  photo, and WebRTC voice/video calls to/from Android (browser mic/camera
   permission required; same Worker + runtime Secrets as Android calls).
+- **Both sides must run v0.6.0+ to call each other.** Older versions spoke
+  LiveKit; a v0.6.0 client rejects an old-version call gracefully with an
+  update message instead of hanging.
   **Limit:** the web companion has no push when its tab is closed — browser
   notifications only fire while the tab is open. Closed-tab alerts require
   the Android app.
@@ -86,32 +92,49 @@ risks it writing claim documents the rules do not yet describe.
 ## 2. Cloudflare Worker (`fcm-worker/`, name `family-chat-fcm`)
 
 The Worker handles three actions: incoming-call push (default),
-`message-notification`, and `livekit-token`. Deploy from GitHub with root
-directory `fcm-worker`, or with Wrangler from that folder.
+`message-notification`, and `ice-servers` (short-lived STUN/TURN
+configuration for WebRTC calls). Deploy from GitHub with root directory
+`fcm-worker`, or with Wrangler from that folder.
 
-### Required Cloudflare **Secrets** (encrypted)
+### Required Cloudflare **Runtime Secrets** (encrypted)
 
 Add each one in Cloudflare Dashboard → Workers & Pages → `family-chat-fcm` →
-Settings → Variables and Secrets → **Add → Secret**.
+Settings → **Runtime variables and secrets** → Production → **Add → Secret**,
+then **Deploy**.
 
-> ⚠️ These **must be Secrets, not Variables**. Plain dashboard **Variables are
-> wiped by the Git auto-deploy** (this already happened in production).
-> Secrets survive deploys; Variables do not.
+> ⚠️ Two traps, both already hit in production:
+> 1. They must be under **Runtime** variables and secrets — **not** under
+>    Settings → Builds → Variables and secrets. Build secrets are only
+>    visible to the build/deploy step and are **never bound to the running
+>    Worker**, so the app reports them missing forever.
+> 2. They must be **Secrets, not Variables**. Plain dashboard Variables are
+>    wiped by the Git auto-deploy. Secrets survive deploys; Variables do not.
 
 | Secret name | Where to get the value |
 |---|---|
 | `GOOGLE_SERVICE_ACCOUNT_EMAIL` | The `client_email` field of a Google service-account key JSON. Create a dedicated service account (Google Cloud Console → IAM & Admin → Service Accounts, or Firebase Console → Project settings → Service accounts → Generate new private key). Grant only what FCM HTTP v1 + Firestore document read/write need, and enable the Firebase Cloud Messaging API (V1). |
 | `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY` | The `private_key` field (PEM, including `-----BEGIN PRIVATE KEY-----`) from that same service-account key JSON. Copy it only into the Cloudflare Secret — never into GitHub, the APK, or chat. |
-| `LIVEKIT_API_KEY` | LiveKit Cloud → your project → Settings → Keys → API key. |
-| `LIVEKIT_API_SECRET` | LiveKit Cloud → your project → Settings → Keys → API secret (shown when the key is created). |
-| `LIVEKIT_URL` | LiveKit Cloud project WebSocket URL, e.g. `wss://your-project.livekit.cloud` (project dashboard / Settings). |
+| `TURN_KEY_ID` | Cloudflare Dashboard → **Realtime** → **TURN keys** → Create (name it e.g. `family-chat`) → the key ID shown. |
+| `TURN_KEY_API_TOKEN` | The API token shown **once** when that TURN key is created. Copy it straight into the Runtime Secret — never into chat or GitHub. If lost, create a new TURN key. |
 
-- [ ] All five Secrets above added **as Secrets** and the Worker redeployed.
+- [ ] The two Google Secrets added **as Runtime Secrets** and the Worker
+      redeployed. (Without them, push and ICE issuance fail with a
+      missing-config error naming the item.)
+- [ ] The two TURN Secrets added the same way. **Until they exist, calls
+      still try direct peer-to-peer with public STUN only** — that connects
+      on many networks but can fail behind strict NAT (some mobile data /
+      office Wi-Fi). Adding the TURN key is what makes calls reliable
+      everywhere. TURN pricing: first **1,000 GB/month free**, then
+      $0.05/GB; family use is far below the free tier, and TURN only
+      carries media when a direct path is impossible.
+- [ ] The old `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` / `LIVEKIT_URL`
+      Runtime Secrets are **no longer needed** (v0.6.0 removed LiveKit).
+      They may be deleted from the dashboard; leaving them is harmless.
 - [ ] `FIREBASE_WEB_API_KEY` is **not** a dashboard entry: it lives in
       `fcm-worker/wrangler.toml` under `[vars]` so Git deploys keep it. It is
       the Firebase Web API key (Firebase Console → Project settings → Your
       apps → Web app), not a service-account key. Do not add it as a dashboard
-      Variable (it would be wiped) and do not move service-account/LiveKit
+      Variable (it would be wiped) and do not move service-account/TURN
       secrets into `wrangler.toml`.
 - [ ] Copy the deployed Worker HTTPS URL for §3. The web companion's
       `WORKER_URL` is **hardcoded** as a constant in `web/index.html` (it is
@@ -167,7 +190,7 @@ Post-publish verification, before the two-phone matrix:
       `serverRateLimits` on `expireAt` exist (status may show as building
       at first; that is fine).
 - [ ] Cloudflare → `family-chat-fcm` → Deployments: the latest deployment is
-      the v0.5.0 Worker and its Secrets are bound (no missing-config error
+      the v0.6.0 Worker and its Runtime Secrets are bound (no missing-config error
       on the first call/message below).
 - [ ] Settings screen on each phone shows no notification-permission or
       blocked-channel banner.
@@ -187,8 +210,12 @@ Then run the two-phone matrix (both phones signed in, notifications allowed):
 | Group message + sender name | ☐ | ☐ |
 | Message push: foreground / background / screen-off | ☐ | ☐ |
 | Notification tap opens the right chat | ☐ | ☐ |
-| Voice call: ring, accept, talk, end | ☐ | ☐ |
-| Video call: ring, accept, camera/mic, end | ☐ | ☐ |
+| Voice call **with VPN OFF**: ring, accept, talk, end | ☐ | ☐ |
+| Video call **with VPN OFF**: ring, accept, camera/mic/switch, end | ☐ | ☐ |
+| Call on mobile data (not only Wi-Fi), VPN OFF | ☐ | ☐ |
+| Incoming call on lock screen: answer + decline | ☐ | ☐ |
+| Call log pill in thread + chat-list preview (duration/missed) | ☐ | ☐ |
+| Ringtone/sent/received tones + Settings preview | ☐ | ☐ |
 | Call declined / missed | ☐ | ☐ |
 | Incoming-call push when app backgrounded/screen-off (exactly one notification) | ☐ | ☐ |
 | Profile photo upload and display | ☐ | ☐ |

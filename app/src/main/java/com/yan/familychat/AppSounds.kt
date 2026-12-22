@@ -16,7 +16,7 @@ import android.os.SystemClock
  *
  * Short one-shot tones play through a [SoundPool]; the incoming ringtone
  * and outgoing ringback loop through a [MediaPlayer] (the ringtone with transient audio
- * focus; ringback without, so LiveKit connecting cannot pause it). Every entry point checks the user's settings in
+ * focus; ringback without, so call connecting cannot pause it). Every entry point checks the user's settings in
  * "family_chat_settings" plus the device ringer mode, so no caller can
  * accidentally ring over silent mode or a muted toggle:
  *
@@ -344,7 +344,7 @@ object AppSounds {
                 player.isLooping = true
                 // Only the ringtone takes audio focus. Ringback plays
                 // inside a call the user placed; requesting focus there
-                // would let LiveKit's own focus request pause it.
+                // would let the call's own focus request pause it.
                 if (kind == LoopKind.RINGTONE) requestFocusLocked(appContext, usage)
                 player.prepare()
                 player.start()

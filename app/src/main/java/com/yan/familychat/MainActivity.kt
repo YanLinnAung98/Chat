@@ -959,6 +959,7 @@ private fun FamilyChatApp(
     var acceptedCalleeId by rememberSaveable { mutableStateOf("") }
     var acceptedCallMode by rememberSaveable { mutableStateOf("audio") }
     var acceptedCallCreatedAt by rememberSaveable { mutableLongStateOf(0L) }
+    var acceptedCallTransport by rememberSaveable { mutableStateOf("") }
     fun acceptCall(call: FamilyCall) {
         acceptedCallId = call.id
         acceptedCallChatId = call.chatId
@@ -966,6 +967,7 @@ private fun FamilyChatApp(
         acceptedCalleeId = call.calleeId
         acceptedCallMode = call.mode
         acceptedCallCreatedAt = call.createdAtMillis
+        acceptedCallTransport = call.transport
     }
     fun clearAcceptedCall() {
         acceptedCallId = null
@@ -973,6 +975,7 @@ private fun FamilyChatApp(
         acceptedCallerId = ""
         acceptedCalleeId = ""
         acceptedCallCreatedAt = 0L
+        acceptedCallTransport = ""
     }
     // Outgoing call likewise hoisted + saveable, keyed by a per-attempt
     // session id, so rotation mid-call restores the same call screen.
@@ -1203,7 +1206,8 @@ private fun FamilyChatApp(
                 calleeId = acceptedCalleeId,
                 mode = acceptedCallMode,
                 status = "active",
-                createdAtMillis = acceptedCallCreatedAt
+                createdAtMillis = acceptedCallCreatedAt,
+                transport = acceptedCallTransport
             ),
             peerName = caller?.displayName.orEmpty(),
             peerPhotoUrl = caller?.photoUrl.orEmpty(),

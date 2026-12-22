@@ -123,7 +123,7 @@ button,input,textarea{font:inherit;color:inherit}button{cursor:pointer;backgroun
 .call-name{font-size:27px;font-weight:800;text-shadow:0 2px 14px #0009}.call-state{color:#c4cde0;font-size:14px;min-height:22px;letter-spacing:.2px}
 .call-videos{position:relative;width:min(860px,94vw);aspect-ratio:16/9;background:#000;border-radius:18px;overflow:hidden;border:1px solid #c9a24b55;box-shadow:0 18px 55px #0009}
 .call-videos video{width:100%;height:100%;object-fit:cover}
-#localVideo{position:absolute;right:12px;bottom:12px;width:26%;aspect-ratio:4/3;border-radius:12px;border:2px solid var(--gold);object-fit:cover;background:#111}
+#localVideo{transform:scaleX(-1);position:absolute;right:12px;bottom:12px;width:26%;aspect-ratio:4/3;border-radius:12px;border:2px solid var(--gold);object-fit:cover;background:#111}
 .call-controls{display:flex;gap:22px;margin-top:12px;flex-wrap:wrap;justify-content:center}
 .call-btn-wrap{display:flex;flex-direction:column;align-items:center;gap:7px}
 .call-btn-wrap span{font-size:11px;color:#c4cde0;font-weight:700}
@@ -288,13 +288,13 @@ button,input,textarea{font:inherit;color:inherit}button{cursor:pointer;backgroun
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {getAuth,createUserWithEmailAndPassword,signInWithEmailAndPassword,onAuthStateChanged,signOut,deleteUser,setPersistence,browserLocalPersistence,EmailAuthProvider,reauthenticateWithCredential,updatePassword} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import {getFirestore,doc,getDoc,setDoc,updateDoc,deleteDoc,runTransaction,collection,query,where,orderBy,limit,onSnapshot,getDocs,writeBatch,serverTimestamp,arrayUnion} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import {getFirestore,doc,getDoc,setDoc,updateDoc,deleteDoc,runTransaction,collection,query,where,orderBy,limit,onSnapshot,getDocs,addDoc,writeBatch,serverTimestamp,arrayUnion} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import {getStorage,ref as storageRef,uploadBytes,uploadBytesResumable,getDownloadURL,deleteObject} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 const firebaseConfig={apiKey:"AIzaSyD_ZVDzYMDxLXh_ebDlnSp3aqzIeHdM0Rc",authDomain:"chat-a447e.firebaseapp.com",projectId:"chat-a447e",storageBucket:"chat-a447e.firebasestorage.app",messagingSenderId:"376540218631",appId:"1:376540218631:web:ebb9f6914c63235decb1a2",measurementId:"G-YPBM12CC6L"};
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app),storage=getStorage(app);
 setPersistence(auth,browserLocalPersistence).catch(()=>{});
 // Same Cloudflare Worker as Android. CORS allows only this Pages origin.
-// Used for: message push to phones, incoming-call push, LiveKit tokens.
+// Used for: message push to phones, incoming-call push, ICE/TURN servers.
 const WORKER_URL="https://family-chat-fcm.yanlinnaunginfo.workers.dev/";
 const $=id=>document.getElementById(id);
 let registerMode=false,currentUser=null,profile=null,activeChat=null,users=[],chats=[];
@@ -420,7 +420,7 @@ async function withLastMessageIdFallback(write){
    is silent (overlay still pulses) and starts ringing on the first click
    anywhere except Accept/Decline/Hang-up. One-shot tones never queue while
    suspended, so no stale tone bursts out after a later click. */
-const WEB_VERSION="0.5.0";
+const WEB_VERSION="0.6.0";
 const VOICES={
  chime:{type:"sine",attack:.01,partials:[[1,1,1],[2,.32,.6],[3,.1,.35]]},
  pluck:{type:"triangle",attack:.006,partials:[[1,1,1],[2,.25,.5],[3,.08,.3]]},
@@ -1666,13 +1666,15 @@ $("themeBtn").onclick=()=>{document.body.classList.toggle("dark");
  localStorage.setItem("fc-theme",document.body.classList.contains("dark")?"dark":"light");applyTheme()};
 applyTheme();
 
-/* ---------- Calls (LiveKit web client, same call docs as Android) ----------
-   Caller: create calls/{id} ringing -> Worker incoming-call push -> token
-   (Worker allows caller while ringing) -> connect + publish.
-   Callee: accept = status active first (Worker requires it), then token. */
-let callState=null; // {callId,mode,role,peerName,peerPhoto,room,unsub,timer,startedAt,micOn,camOn}
+/* ---------- Calls (peer-to-peer WebRTC, same call docs as Android) ----------
+   Signaling via Firestore: calls/{id}/signaling/{offer,answer} +
+   calls/{id}/candidates/*. Media is direct peer-to-peer with Cloudflare
+   TURN relay fallback (Worker mints short-lived ICE credentials; without
+   TURN secrets it returns STUN-only). No LiveKit, so no VPN needed.
+   Caller offers (epoch increments on ICE restart); callee answers. */
+let callState=null; // {callId,mode,role,peerName,peerPhoto,pc,localStream,unsub,timer,startedAt,micOn,camOn}
+const rejectedOldCalls=new Set();
 const CALL_TIMEOUT_MS=45000;
-async function loadLiveKit(){return import("https://cdn.jsdelivr.net/npm/livekit-client@2.9.8/+esm")}
 function peerUidOf(chat){return (chat.memberIds||[]).find(id=>id!==currentUser.uid)}
 $("voiceBtn").onclick=()=>startCall("audio");
 $("videoBtn").onclick=()=>startCall("video");
@@ -1682,7 +1684,7 @@ async function startCall(mode){if(callState||!activeChat||activeChat.type!=="dir
  const peer=peerFor(activeChat);
  const callRef=doc(collection(db,"calls"));
  callState={callId:callRef.id,mode,role:"caller",peerName:peer?.displayName||peer?.username||"မိသားစုဝင်",
-  peerPhoto:peer?.photoUrl||"",room:null,unsub:null,timer:null,startedAt:0,micOn:true,camOn:mode==="video",chatId:activeChat.id};
+  peerPhoto:peer?.photoUrl||"",pc:null,localStream:null,sigUnsubs:[],unsub:null,timer:null,startedAt:0,micOn:true,camOn:mode==="video",chatId:activeChat.id};
  showCallOverlay(mode==="video"?"ဗီဒီယို ခေါ်နေသည်…":"အသံ ခေါ်နေသည်…");
  try{
   // Rules require the call's chat to be a direct chat with exactly this
@@ -1703,17 +1705,23 @@ async function startCall(mode){if(callState||!activeChat||activeChat.type!=="dir
       if(includeId)data.lastMessageId="";
       tx.set(ref,data)}}))}
    callState.chatId=callChatId}
-  await setDoc(callRef,{chatId:callChatId,callerId:currentUser.uid,calleeId,mode,
-   status:"ringing",createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
+  const callData={chatId:callChatId,callerId:currentUser.uid,calleeId,mode,
+   status:"ringing",transport:"webrtc-v1",
+   createdAt:serverTimestamp(),updatedAt:serverTimestamp()};
+  try{await setDoc(callRef,callData)}
+  catch(e){if(!isPermissionDenied(e))throw e;
+   // Rules without the transport whitelist not published yet: legacy
+   // field set so the call still rings (signaling needs the new rules).
+   delete callData.transport;await setDoc(callRef,callData)}
  }catch(e){toast(friendlyError(e)+" [stage: create_call]");playTone("error");cleanupCall();return}
  if(callState?.callId===callRef.id)startRing("ringback");
  notifyWorker("incoming-call",{callId:callRef.id});
  watchCallDoc();
  callState.timer=setTimeout(()=>{if(callState&&!callState.startedAt){
    toast("အဖြေ မရပါ။");endCall("ended")}},CALL_TIMEOUT_MS);
- connectLiveKit().catch(e=>{if(!callState)return;
+ connectWebRtc().catch(e=>{if(!callState)return;
   stopRing();playTone("error");
-  setCallStateText("ချိတ်ဆက်၍ မရပါ — "+callErrorText(e));
+  setCallStateText("ချိတ်ဆက်၍ မရပါ — "+callErrorText(e)+" [stage: connect_webrtc]");
   setTimeout(()=>endCall("ended",null),2500)})}
 
 function listenForIncomingCalls(){if(incomingCallUnsub)incomingCallUnsub();
@@ -1728,13 +1736,21 @@ function listenForIncomingCalls(){if(incomingCallUnsub)incomingCallUnsub();
     .sort((a,b)=>tsMs(b.createdAt)-tsMs(a.createdAt));
    if(!fresh.length)return;
    const d=fresh[0];
+   if(d.transport!=="webrtc-v1"){
+    // Old-version caller speaks LiveKit and can never join this WebRTC
+    // call: reject gracefully with an update message.
+    if(!rejectedOldCalls.has(d.id)){rejectedOldCalls.add(d.id);
+     toast("တစ်ဖက်က app version အဟောင်း သုံးနေပါတယ်။ v0.6.0 update လုပ်ခိုင်းပါ။");
+     updateDoc(doc(db,"calls",d.id),{status:"rejected",endedBy:currentUser.uid,
+      updatedAt:serverTimestamp()}).catch(()=>{})}
+    return}
    if(callState){if(callState.callId!==d.id){
      updateDoc(doc(db,"calls",d.id),{status:"rejected",endedBy:currentUser.uid,updatedAt:serverTimestamp()}).catch(()=>{})}
     return}
    const caller=users.find(u=>u.uid===d.callerId);
    callState={callId:d.id,mode:d.mode==="video"?"video":"audio",role:"callee",
     peerName:caller?.displayName||caller?.username||"မိသားစုဝင်",peerPhoto:caller?.photoUrl||"",
-    room:null,unsub:null,timer:null,startedAt:0,micOn:true,camOn:d.mode==="video",chatId:d.chatId,incoming:true};
+    pc:null,localStream:null,sigUnsubs:[],unsub:null,timer:null,startedAt:0,micOn:true,camOn:d.mode==="video",chatId:d.chatId,incoming:true};
    showCallOverlay(callState.mode==="video"?"ဗီဒီယို ခေါ်ဆိုမှု ဝင်လာသည်":"အသံ ခေါ်ဆိုမှု ဝင်လာသည်");
    startRing("incoming");
    watchCallDoc();
@@ -1750,7 +1766,12 @@ function watchCallDoc(){if(!callState)return;const id=callState.callId;
   if(!callState||callState.callId!==id)return;
   if(!snap.exists()){cleanupCall();return}
   const d=snap.data();
-  if(d.status==="active"&&callState.role==="caller"&&!callState.startedAt)markConnected();
+  if(d.status==="active"&&callState.role==="caller"&&!callState.startedAt){
+   // Accepted: stop ringback + ring timeout, but "connected" is only
+   // claimed when ICE actually connects (markConnected via pc state).
+   stopRing();clearTimeout(callState.timer);
+   setCallStateText("ချိတ်ဆက်နေသည်…");renderCallControls();
+   armConnectDeadline(callState)}
   else if(d.status==="rejected"){toast("တစ်ဖက်က ငြင်းလိုက်ပါတယ်။");cleanupCall("ended")}
   else if(d.status==="ended"){if(callState.startedAt)toast("ခေါ်ဆိုမှု ပြီးပါပြီ။");
    else if(callState.incoming)toast("ခေါ်ဆိုမှု လွတ်သွားပါပြီ။");cleanupCall("ended")}
@@ -1759,69 +1780,226 @@ function watchCallDoc(){if(!callState)return;const id=callState.callId;
 async function acceptCall(){if(!callState?.incoming)return;
  callState.incoming=false;clearTimeout(callState.timer);stopRing();
  setCallStateText("ချိတ်ဆက်နေသည်…");renderCallControls();
- try{await updateDoc(doc(db,"calls",callState.callId),{status:"active",updatedAt:serverTimestamp()})}
- catch(e){toast(friendlyError(e)+" [stage: accept_call]");playTone("error");cleanupCall();return}
- connectLiveKit().then(()=>markConnected()).catch(e=>{if(!callState)return;
+ const acceptRef=doc(db,"calls",callState.callId);
+ try{await updateDoc(acceptRef,{status:"active",answeredAt:serverTimestamp(),
+   calleeTransport:"webrtc-v1",updatedAt:serverTimestamp()})}
+ catch(e){try{await updateDoc(acceptRef,{status:"active",answeredAt:serverTimestamp(),
+    updatedAt:serverTimestamp()})}
+  catch(e2){try{await updateDoc(acceptRef,{status:"active",updatedAt:serverTimestamp()})}
+   catch(e3){toast(friendlyError(e3)+" [stage: accept_call]");playTone("error");
+    cleanupCall();return}}}
+ armConnectDeadline(callState);
+ connectWebRtc().catch(e=>{if(!callState)return;
   stopRing();playTone("error");
-  setCallStateText("ချိတ်ဆက်၍ မရပါ — "+callErrorText(e));
+  setCallStateText("ချိတ်ဆက်၍ မရပါ — "+callErrorText(e)+" [stage: connect_webrtc]");
   setTimeout(()=>endCall("ended",null),2500)})}
+async function writeTerminal(id,status){
+ const ref=doc(db,"calls",id);
+ try{await updateDoc(ref,{status,endedBy:currentUser.uid,
+   endedAt:serverTimestamp(),updatedAt:serverTimestamp()})}
+ catch(_){try{await updateDoc(ref,{status,endedBy:currentUser.uid,
+   updatedAt:serverTimestamp()})}catch(__){}}}
 async function declineCall(){if(!callState)return;const id=callState.callId;
- cleanupCall("ended");
- try{await updateDoc(doc(db,"calls",id),{status:"rejected",endedBy:currentUser.uid,updatedAt:serverTimestamp()})}catch(_){}}
+ cleanupCall("ended");await writeTerminal(id,"rejected")}
 async function endCall(status="ended",tone="ended"){if(!callState)return;const id=callState.callId;
  const wasIncoming=callState.incoming;cleanupCall(tone);
- try{await updateDoc(doc(db,"calls",id),
-  wasIncoming?{status:"rejected",endedBy:currentUser.uid,updatedAt:serverTimestamp()}
-             :{status,endedBy:currentUser.uid,updatedAt:serverTimestamp()})}catch(_){}}
+ await writeTerminal(id,wasIncoming?"rejected":status)}
 function cleanupCall(tone=null){if(!callState)return;
  stopRing(); /* accept/decline/timeout/end/error all funnel through here */
- clearTimeout(callState.timer);clearInterval(callState.tick);
+ clearTimeout(callState.timer);clearTimeout(callState.connectTimer);
+ clearInterval(callState.tick);
  if(callState.unsub)callState.unsub();
- if(callState.room){try{callState.room.disconnect()}catch(_){}}
+ (callState.sigUnsubs||[]).forEach(f=>{try{f()}catch(_){}});
+ if(callState.pc){try{callState.pc.close()}catch(_){}}
+ if(callState.localStream)callState.localStream.getTracks().forEach(t=>t.stop());
  for(const el of[$("remoteVideo"),$("localVideo"),$("remoteAudio")]){el.srcObject=null}
  callState=null;$("callOverlay").classList.add("hidden");$("callOverlay").classList.remove("ringing");
  $("callVideos").classList.add("hidden");
  if(tone)playTone(tone)}
+function armConnectDeadline(st){
+ clearTimeout(st.connectTimer);
+ st.connectTimer=setTimeout(()=>{if(callState!==st||st.startedAt)return;
+  stopRing();playTone("error");
+  const hint=st.turnConfigured===false
+   ?"TURN relay မရှိသေးပါ — Cloudflare TURN key secrets ထည့်ရန် လိုနိုင်သည်။"
+   :"တစ်ဖက် app version (v0.6.0) နှင့် အင်တာနက် စစ်ပေးပါ။";
+  setCallStateText("အသံ/ရုပ် ချိတ်ဆက်၍ မရပါ။ "+hint+" [stage: ice_connect]");
+  setTimeout(()=>{if(callState===st)endCall("ended",null)},2500)},25000)}
 function markConnected(){if(!callState||callState.startedAt)return;
  stopRing();playTone("connected");
  callState.startedAt=Date.now();clearTimeout(callState.timer);
+ clearTimeout(callState.connectTimer);
  const tick=()=>{if(!callState)return;const s=Math.floor((Date.now()-callState.startedAt)/1000);
   setCallStateText(`ချိတ်ဆက်ပြီး · ${String(Math.floor(s/60)).padStart(2,"0")}:${String(s%60).padStart(2,"0")}`)};
  tick();callState.tick=setInterval(tick,1000);renderCallControls()}
 function setCallStateText(t){$("callState").textContent=t}
 function callErrorText(e){const m=String(e?.message||e||"");
  if(/permission|notallowed|denied/i.test(m))return "Mic/Camera ခွင့်ပြုချက် လိုပါတယ်။ Browser address bar မှာ ခွင့်ပြုပါ။";
- if(/401|403/.test(m))return "Server token လက်မခံပါ (LiveKit key စစ်ရန် လိုနိုင်သည်)။";
+ if(/permission-denied/i.test(m))return "Call signaling ခွင့်ပြုချက် မရပါ။ Firestore rules အသစ် publish လုပ်ပြီးပြီလား စစ်ပေးပါ။";
+ if(/401|403/.test(m))return "Server က လက်မခံပါ။ ပြန်ခေါ်ကြည့်ပါ။";
  if(/notfound|no device/i.test(m))return "Mic/Camera မတွေ့ပါ။";
  return m.slice(0,140)||"အင်တာနက် စစ်ပေးပါ။"}
 
-async function connectLiveKit(){const st=callState;if(!st)return;
- const res=await notifyWorker("livekit-token",{callId:st.callId});
- if(!res)throw new Error("Server နှင့် ချိတ်၍ မရပါ။");
- const data=await res.json().catch(()=>({}));
- if(!res.ok||!data.participantToken)
-  throw new Error((data.error||"token_failed")+(data.missing?" — missing: "+data.missing.join(", "):"")+" ("+res.status+")");
- const LK=await loadLiveKit();
- const room=new LK.Room({adaptiveStream:true,dynacast:true});
- st.room=room;
- room.on(LK.RoomEvent.TrackSubscribed,track=>{
-   if(track.kind==="video"){$("callVideos").classList.remove("hidden");track.attach($("remoteVideo"))}
-   else track.attach($("remoteAudio"))});
- room.on(LK.RoomEvent.TrackUnsubscribed,track=>track.detach());
- room.on(LK.RoomEvent.ParticipantConnected,()=>{if(callState===st)markConnected()});
- room.on(LK.RoomEvent.ParticipantDisconnected,()=>{if(callState===st){toast("တစ်ဖက်က ထွက်သွားပါပြီ။");endCall("ended")}});
- room.on(LK.RoomEvent.Disconnected,()=>{if(callState===st&&st.startedAt){toast("ချိတ်ဆက်မှု ပြတ်သွားပါပြီ။");cleanupCall("error")}});
- room.on(LK.RoomEvent.Reconnecting,()=>{if(callState===st)setCallStateText("ပြန်ချိတ်ဆက်နေသည်…")});
- room.on(LK.RoomEvent.Reconnected,()=>{if(callState===st&&st.startedAt)markConnected()});
- await room.connect(data.serverUrl,data.participantToken);
- if(callState!==st){room.disconnect();return}
- await room.localParticipant.setMicrophoneEnabled(true);
- if(st.mode==="video"){await room.localParticipant.setCameraEnabled(true);
+let cachedIceConfig=null,cachedIceAt=0;
+async function fetchIceConfig(st){
+ if(cachedIceConfig?.turnConfigured&&Date.now()-cachedIceAt<50*60*1000)
+  return cachedIceConfig;
+ const stunOnly={iceServers:[{urls:"stun:stun.cloudflare.com:3478"},
+  {urls:"stun:stun.l.google.com:19302"}],turnConfigured:false};
+ try{
+  const res=await notifyWorker("ice-servers",{callId:st.callId});
+  if(!res||!res.ok)return stunOnly;
+  const data=await res.json().catch(()=>({}));
+  if(!Array.isArray(data.iceServers)||!data.iceServers.length)return stunOnly;
+  const config={iceServers:data.iceServers,
+   turnConfigured:!!data.turnConfigured};
+  if(config.turnConfigured){cachedIceConfig=config;cachedIceAt=Date.now()}
+  return config;
+ }catch(_){return stunOnly}}
+
+async function connectWebRtc(){
+ const st=callState;if(!st)return;
+ const ice=await fetchIceConfig(st);
+ st.turnConfigured=ice.turnConfigured;
+ if(callState!==st)return;
+ // Local media. Video mode asks for camera+mic; if the camera is denied
+ // or missing, fall back to audio-only instead of failing the call.
+ let stream=null;
+ try{stream=await navigator.mediaDevices.getUserMedia(
+   {audio:true,video:st.mode==="video"?{width:{ideal:1280},height:{ideal:720}}:false})}
+ catch(e){if(st.mode!=="video")throw e;
+  stream=await navigator.mediaDevices.getUserMedia({audio:true,video:false});
+  st.camOn=false;toast("Camera ခွင့်ပြုချက် မရပါ။ အသံဖြင့်သာ ချိတ်ဆက်ပါမည်။")}
+ if(callState!==st){stream.getTracks().forEach(t=>t.stop());return}
+ st.localStream=stream;
+ stream.getAudioTracks().forEach(t=>t.enabled=st.micOn);
+ stream.getVideoTracks().forEach(t=>t.enabled=st.camOn);
+ if(st.mode==="video"&&stream.getVideoTracks().length){
   $("callVideos").classList.remove("hidden");
-  const pub=room.localParticipant.getTrackPublication(LK.Track.Source.Camera);
-  if(pub?.track)pub.track.attach($("localVideo"))}
- if(room.remoteParticipants.size>0)markConnected();
+  $("localVideo").srcObject=stream}
+ const pc=new RTCPeerConnection({iceServers:ice.iceServers});
+ st.pc=pc;st.epoch=1;st.remoteEpoch=0;st.appliedAnswerId=null;
+ st.pendingCandidates=[];st.seenCandidateIds=new Set();
+ st.iceRestartAttempts=0;st.answeringEpoch=0;st.hasRemote=false;
+ stream.getTracks().forEach(t=>pc.addTrack(t,stream));
+ const remoteStream=new MediaStream();st.remoteStream=remoteStream;
+ pc.ontrack=e=>{if(callState!==st)return;
+  remoteStream.addTrack(e.track);
+  if(e.track.kind==="video"){$("callVideos").classList.remove("hidden");
+   $("remoteVideo").srcObject=remoteStream}
+  else if(st.mode!=="video"){$("remoteAudio").srcObject=remoteStream}
+  else{$("remoteVideo").srcObject=remoteStream}};
+ pc.onicecandidate=e=>{if(!e.candidate||callState!==st)return;
+  addDoc(collection(db,"calls",st.callId,"candidates"),
+   {from:currentUser.uid,epoch:st.epoch,candidate:e.candidate.candidate,
+    sdpMid:e.candidate.sdpMid||"",sdpMLineIndex:e.candidate.sdpMLineIndex??0,
+    createdAt:serverTimestamp()})
+   .catch(err=>{if(callState===st&&isPermissionDenied(err)){
+     setCallStateText(callErrorText(err)+" [stage: signaling_permission]") }})};
+ pc.oniceconnectionstatechange=()=>{if(callState!==st)return;
+  const state=pc.iceConnectionState;
+  if(state==="connected"||state==="completed"){st.iceRestartAttempts=0;markConnected()}
+  else if(state==="disconnected"||state==="failed"){
+   if(st.startedAt)setCallStateText("ပြန်ချိတ်ဆက်နေသည်…");
+   if(st.role==="caller")scheduleIceRestart(st,state==="failed"?800:8000)}
+  else if(state==="checking"&&!st.startedAt&&st.role==="callee")
+   setCallStateText("ချိတ်ဆက်နေသည်…")};
+ listenCandidates(st);
+ if(st.role==="caller"){
+  const existing=await getDoc(doc(db,"calls",st.callId,"signaling","offer"))
+   .catch(e=>{throw e});
+  st.epoch=((existing.exists()?existing.data().epoch||0:0)+1)||1;
+  listenAnswer(st);
+  await createAndSendOffer(st,st.epoch>1);
+ }else{
+  listenOffer(st);
+ }
  renderCallControls()}
+
+async function createAndSendOffer(st,iceRestart){
+ const offer=await st.pc.createOffer(iceRestart?{iceRestart:true}:{});
+ await st.pc.setLocalDescription(offer);
+ await setDoc(doc(db,"calls",st.callId,"signaling","offer"),
+  {from:currentUser.uid,sdp:offer.sdp,epoch:st.epoch,
+   createdAt:serverTimestamp()})}
+
+function scheduleIceRestart(st,delayMs){
+ if(st.restartTimer)return;
+ st.restartTimer=setTimeout(async()=>{st.restartTimer=null;
+  if(callState!==st||!st.pc)return;
+  if(st.pc.iceConnectionState==="connected"||
+     st.pc.iceConnectionState==="completed")return;
+  if(st.iceRestartAttempts>=3){
+   stopRing();playTone("error");
+   setCallStateText("ချိတ်ဆက်မှု မအောင်မြင်ပါ။ အင်တာနက် စစ်ပြီး ပြန်ခေါ်ပါ။ [stage: ice_failed]");
+   setTimeout(()=>{if(callState===st)endCall("ended",null)},2500);return}
+  st.iceRestartAttempts++;
+  try{st.epoch++;st.hasRemote=false;st.appliedAnswerId=null;
+   st.pendingCandidates=st.pendingCandidates.filter(c=>c.epoch>=st.epoch);
+   await createAndSendOffer(st,true)}
+  catch(e){if(callState===st)setCallStateText(
+   "ပြန်ချိတ်ဆက်၍ မရပါ — "+callErrorText(e)+" [stage: ice_restart]")}},delayMs)}
+
+function flushCandidates(st){
+ const ready=st.pendingCandidates.filter(c=>c.epoch===st.remoteEpoch);
+ st.pendingCandidates=st.pendingCandidates.filter(c=>c.epoch>st.remoteEpoch);
+ ready.forEach(c=>st.pc.addIceCandidate(c.candidate).catch(()=>{}))}
+
+function listenCandidates(st){
+ st.sigUnsubs.push(onSnapshot(collection(db,"calls",st.callId,"candidates"),
+  snap=>{if(callState!==st)return;
+   snap.docs.forEach(d=>{if(st.seenCandidateIds.has(d.id))return;
+    st.seenCandidateIds.add(d.id);
+    const c=d.data();if(c.from===currentUser.uid||!c.candidate)return;
+    const candidate={candidate:c.candidate,sdpMid:c.sdpMid||"",
+     sdpMLineIndex:c.sdpMLineIndex??0};
+    if(st.hasRemote&&c.epoch===st.remoteEpoch)
+     st.pc.addIceCandidate(candidate).catch(()=>{});
+    else if(c.epoch>=st.remoteEpoch)
+     st.pendingCandidates.push({epoch:c.epoch,candidate})})},
+  e=>console.warn("candidates",e)))}
+
+function listenAnswer(st){
+ st.sigUnsubs.push(onSnapshot(doc(db,"calls",st.callId,"signaling","answer"),
+  async snap=>{if(callState!==st||!snap.exists())return;
+   const d=snap.data();
+   if(d.epoch!==st.epoch||!d.sdp)return;
+   if(d.answerId&&d.answerId===st.appliedAnswerId)return;
+   if(st.hasRemote&&st.appliedAnswerId){
+    // Callee recreated and answered again: renegotiate, fresh epoch.
+    scheduleIceRestart(st,0);return}
+   try{await st.pc.setRemoteDescription({type:"answer",sdp:d.sdp});
+    st.appliedAnswerId=d.answerId||("answer-"+d.epoch);
+    st.hasRemote=true;st.remoteEpoch=d.epoch;flushCandidates(st)}
+   catch(e){if(callState===st)setCallStateText(
+    "Answer လက်ခံ၍ မရပါ — "+callErrorText(e)+" [stage: set_answer]")}},
+  e=>console.warn("answer",e)))}
+
+function listenOffer(st){
+ st.sigUnsubs.push(onSnapshot(doc(db,"calls",st.callId,"signaling","offer"),
+  async snap=>{if(callState!==st||!snap.exists())return;
+   const d=snap.data();
+   if(!d.sdp||!d.epoch)return;
+   if(d.epoch===st.remoteEpoch&&st.hasRemote)return;
+   if(d.epoch===st.answeringEpoch)return;
+   st.answeringEpoch=d.epoch;
+   try{st.epoch=d.epoch;
+    await st.pc.setRemoteDescription({type:"offer",sdp:d.sdp});
+    st.hasRemote=true;st.remoteEpoch=d.epoch;flushCandidates(st);
+    const answer=await st.pc.createAnswer();
+    await st.pc.setLocalDescription(answer);
+    await setDoc(doc(db,"calls",st.callId,"signaling","answer"),
+     {from:currentUser.uid,sdp:answer.sdp,epoch:d.epoch,
+      answerId:Math.random().toString(36).slice(2)+Date.now().toString(36),
+      createdAt:serverTimestamp()})}
+   catch(e){st.answeringEpoch=0;
+    if(callState===st){stopRing();playTone("error");
+     setCallStateText("ချိတ်ဆက်၍ မရပါ — "+callErrorText(e)+" [stage: signaling_answer]");
+     setTimeout(()=>{if(callState===st)endCall("ended",null)},2500)}}},
+  e=>{if(callState===st&&isPermissionDenied(e)){
+    stopRing();playTone("error");
+    setCallStateText(callErrorText(e)+" [stage: signaling_permission]");
+    setTimeout(()=>{if(callState===st)endCall("ended",null)},2500)}}))}
 
 function showCallOverlay(stateText){const st=callState;if(!st)return;
  $("callName").textContent=st.peerName;
@@ -1842,15 +2020,14 @@ function renderCallControls(){const st=callState;if(!st)return;const box=$("call
   ${st.mode==="video"?`<div class="call-btn-wrap"><button class="call-btn ${st.camOn?"on":""}" id="camBtn" aria-label="Camera ဖွင့်/ပိတ်">${st.camOn?"📷":"🚫"}</button><span>Camera ${st.camOn?"ဖွင့်":"ပိတ်"}</span></div>`:""}
   <div class="call-btn-wrap"><button class="call-btn decline" id="hangBtn" aria-label="ချရန်">✕</button><span>ချရန်</span></div>`;
  $("hangBtn").onclick=()=>endCall("ended");
- $("micBtn").onclick=async()=>{st.micOn=!st.micOn;renderCallControls();
-  try{await st.room?.localParticipant.setMicrophoneEnabled(st.micOn)}
-  catch(e){toast(callErrorText(e));playTone("error");st.micOn=!st.micOn;renderCallControls()}};
- const cam=$("camBtn");if(cam)cam.onclick=async()=>{st.camOn=!st.camOn;renderCallControls();
-  try{await st.room?.localParticipant.setCameraEnabled(st.camOn);
-   if(st.camOn){const LK=await loadLiveKit();
-    const pub=st.room?.localParticipant.getTrackPublication(LK.Track.Source.Camera);
-    if(pub?.track)pub.track.attach($("localVideo"))}}
-  catch(e){toast(callErrorText(e));playTone("error");st.camOn=!st.camOn;renderCallControls()}}}
+ $("micBtn").onclick=()=>{st.micOn=!st.micOn;renderCallControls();
+  st.localStream?.getAudioTracks().forEach(t=>t.enabled=st.micOn)};
+ const cam=$("camBtn");if(cam)cam.onclick=()=>{
+  const tracks=st.localStream?.getVideoTracks()||[];
+  if(!tracks.length){toast("Camera ခွင့်ပြုချက် မရထားပါ။ Browser address bar မှာ ခွင့်ပြုပြီး ပြန်ခေါ်ပါ။");return}
+  st.camOn=!st.camOn;renderCallControls();
+  tracks.forEach(t=>t.enabled=st.camOn);
+  if(st.camOn)$("callVideos").classList.remove("hidden")}}
 window.addEventListener("beforeunload",()=>{if(activeChat)saveDraft()});
 </script>
 </body></html>

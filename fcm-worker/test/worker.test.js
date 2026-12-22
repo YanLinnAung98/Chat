@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import worker, {
   buildAndroidConfig, claimFields, clearGoogleAccessTokenCache,
   CALL_PAIR_RATE_LIMIT_MS, FANOUT_CONCURRENCY,
-  isCallExpiredForToken, isRetryableFcmError, isSafeDocumentId, isStaleTokenError,
-  isValidFcmToken, isAllowedWebOrigin, isValidLiveKitUrl, mapWithConcurrency,
-  messagePreviewFor, messageRateLimitDecision, missingSecrets, normalizeLiveKitUrl,
+  hasTurnServer, isCallExpiredForToken, isRetryableFcmError, isSafeDocumentId,
+  isStaleTokenError, isValidFcmToken, isAllowedWebOrigin, mapWithConcurrency,
+  messagePreviewFor, messageRateLimitDecision, missingSecrets, normalizeIceServers,
   normalizePrivateKey, parseFcmErrorStatus, selectFcmTokenDocs,
-  selectFcmTokens, selectRecipientIds
+  selectFcmTokens, selectRecipientIds, stunOnlyIceServers
 } from "../src/index.js";
 
 test("accepts Firestore auto IDs and rejects path traversal", () => {
@@ -25,12 +25,22 @@ test("validates FCM registration token boundaries", () => {
   assert.equal(isValidFcmToken("token with spaces " + "a".repeat(20)), false);
 });
 
-test("accepts secure LiveKit websocket URLs only", () => {
-  assert.equal(isValidLiveKitUrl("wss://family-chat.livekit.cloud"), true);
-  assert.equal(isValidLiveKitUrl("https://family-chat.livekit.cloud"), false);
-  assert.equal(isValidLiveKitUrl("ws://family-chat.livekit.cloud"), false);
-  assert.equal(isValidLiveKitUrl("wss://family-chat.livekit.cloud/path"), false);
-  assert.equal(isValidLiveKitUrl("wss://"), false);
+test("normalizes Cloudflare ICE servers and drops malformed entries", () => {
+  const servers = normalizeIceServers({ iceServers: {
+    urls: ["stun:stun.cloudflare.com:3478",
+      "turn:turn.cloudflare.com:3478?transport=udp",
+      "turns:turn.cloudflare.com:5349?transport=tcp",
+      "https://evil.example.com", "turn:bad host:3478"],
+    username: "u", credential: "c"
+  } });
+  assert.equal(servers.length, 1);
+  assert.equal(servers[0].urls.length, 3);
+  assert.equal(servers[0].username, "u");
+  assert.equal(hasTurnServer(servers), true);
+  assert.equal(hasTurnServer(stunOnlyIceServers()), false);
+  assert.deepEqual(normalizeIceServers(null), []);
+  assert.deepEqual(normalizeIceServers({ iceServers: [{ urls: "stun:stun.cloudflare.com:3478" }] }),
+    [{ urls: ["stun:stun.cloudflare.com:3478"] }]);
 });
 
 test("selects unique safe recipient IDs excluding the sender", () => {
@@ -64,11 +74,11 @@ test("reports missing configuration by name only", () => {
   assert.deepEqual(missingSecrets(undefined, ["A"]), ["A"]);
 });
 
-test("livekit-token with no Worker config returns 503 naming the missing variable", async () => {
+test("ice-servers with no Worker config returns 503 naming the missing variable", async () => {
   const response = await worker.fetch(new Request("https://worker.example/", {
     method: "POST",
     headers: { "content-type": "application/json", authorization: "Bearer a.b.c" },
-    body: JSON.stringify({ action: "livekit-token", callId: "call123" })
+    body: JSON.stringify({ action: "ice-servers", callId: "call123" })
   }), {});
   assert.equal(response.status, 503);
   const body = await response.json();
@@ -79,14 +89,6 @@ test("livekit-token with no Worker config returns 503 naming the missing variabl
 
 // ---- Extended coverage: config normalization, token selection, expiry ----
 
-test("normalizes LiveKit URL whitespace and one trailing slash", () => {
-  assert.equal(normalizeLiveKitUrl("  wss://family-chat.livekit.cloud/ "), "wss://family-chat.livekit.cloud");
-  assert.equal(normalizeLiveKitUrl("wss://family-chat.livekit.cloud"), "wss://family-chat.livekit.cloud");
-  assert.equal(normalizeLiveKitUrl("wss://family-chat.livekit.cloud//"), "wss://family-chat.livekit.cloud/");
-  assert.equal(isValidLiveKitUrl(" wss://family-chat.livekit.cloud/ "), true);
-  assert.equal(isValidLiveKitUrl("wss://family-chat.livekit.cloud//"), false);
-  assert.equal(normalizeLiveKitUrl(null), "");
-});
 
 test("normalizes service-account private key quotes and escaped newlines", () => {
   assert.equal(normalizePrivateKey('"-----BEGIN PRIVATE KEY-----\\nabc\\n-----END PRIVATE KEY-----"'),
@@ -113,7 +115,7 @@ test("selects newest token docs first, capped at 5, retaining doc IDs", () => {
   assert.deepEqual(dup.map(d => d.id), ["new"]);
 });
 
-test("LiveKit token age caps: ringing 120s, active 4h", () => {
+test("ICE credential age caps: ringing 120s, active 4h", () => {
   const now = Date.parse("2026-12-20T12:00:00Z");
   const at = (msAgo, status) => ({ status, createdAt: new Date(now - msAgo).toISOString() });
   assert.equal(isCallExpiredForToken(at(119_000, "ringing"), now), false);
@@ -177,9 +179,8 @@ async function makeEnv() {
     GOOGLE_SERVICE_ACCOUNT_EMAIL: "sa@example.com",
     // Quoted + escaped-newline form, as pasted from service-account JSON.
     GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY: `"${testPrivateKeyPem.replace(/\n/g, "\\n")}"`,
-    LIVEKIT_API_KEY: " lk-key ",
-    LIVEKIT_API_SECRET: " lk-secret ",
-    LIVEKIT_URL: " wss://family-chat.livekit.cloud/ "
+    TURN_KEY_ID: "turn-key-id",
+    TURN_KEY_API_TOKEN: "turn-api-token"
   };
 }
 
@@ -204,7 +205,7 @@ function jsonResponse(body, status = 200) {
 }
 
 // routes: handler(url, options) -> Response | null (null = default 404)
-async function runWorker(body, routes) {
+async function runWorker(body, routes, envOverrides = {}) {
   clearGoogleAccessTokenCache();
   const calls = [];
   const original = globalThis.fetch;
@@ -229,7 +230,7 @@ async function runWorker(body, routes) {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer a.b.c" },
       body: JSON.stringify(body)
-    }), await makeEnv());
+    }), { ...(await makeEnv()), ...envOverrides });
     return { response, body: await response.json(), calls };
   } finally {
     globalThis.fetch = original;
@@ -243,9 +244,9 @@ const tokenDoc = (id, token, updatedAt) => ({
   ...fsDoc({ token, platform: "android", updatedAt })
 });
 
-test("livekit-token rejects ringing call older than 120s with 410", async () => {
+test("ice-servers rejects ringing call older than 120s with 410", async () => {
   const { response, body } = await runWorker(
-    { action: "livekit-token", callId: "call1" },
+    { action: "ice-servers", callId: "call1" },
     { handler: (url) => url.includes("/documents/calls/call1")
       ? jsonResponse(fsDoc({ chatId: "chat1", callerId: "caller", calleeId: "callee", mode: "audio", status: "ringing", createdAt: isoAgo(121_000) }))
       : null });
@@ -253,9 +254,9 @@ test("livekit-token rejects ringing call older than 120s with 410", async () => 
   assert.equal(body.error, "call_expired");
 });
 
-test("livekit-token rejects active call older than 4h, allows fresh active call", async () => {
+test("ice-servers rejects active call older than 4h, allows fresh active call with TURN", async () => {
   const make = (ageMs) => runWorker(
-    { action: "livekit-token", callId: "call1" },
+    { action: "ice-servers", callId: "call1" },
     { handler: (url) => {
       if (url.includes("/documents/calls/call1")) {
         return jsonResponse(fsDoc({ chatId: "chat1", callerId: "caller", calleeId: "callee", mode: "video", status: "active", createdAt: isoAgo(ageMs) }));
@@ -265,8 +266,11 @@ test("livekit-token rejects active call older than 4h, allows fresh active call"
       }
       if (url.includes("serverRateLimits")) return jsonResponse({}, 404);
       if (url.includes(":commit")) return jsonResponse({});
-      if (url.includes("/documents/users/caller")) {
-        return jsonResponse(fsDoc({ displayName: "Caller" }));
+      if (url.includes("rtc.live.cloudflare.com")) {
+        return jsonResponse({ iceServers: {
+          urls: ["stun:stun.cloudflare.com:3478", "turn:turn.cloudflare.com:3478?transport=udp"],
+          username: "turn-user", credential: "turn-cred"
+        } });
       }
       return null;
     } });
@@ -274,11 +278,46 @@ test("livekit-token rejects active call older than 4h, allows fresh active call"
   assert.equal(expired.response.status, 410);
   const fresh = await make(60_000);
   assert.equal(fresh.response.status, 200);
-  assert.equal(fresh.body.serverUrl, "wss://family-chat.livekit.cloud");
-  // Grant carries canUpdateOwnMetadata:false and trimmed issuer.
-  const claims = JSON.parse(atob(fresh.body.participantToken.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
-  assert.equal(claims.iss, "lk-key");
-  assert.equal(claims.video.canUpdateOwnMetadata, false);
+  assert.equal(fresh.body.turnConfigured, true);
+  assert.equal(fresh.body.iceServers[0].username, "turn-user");
+  assert.ok(fresh.body.iceServers[0].urls.some(u => u.startsWith("turn:")));
+  const turnCall = fresh.calls.find(c => c.url.includes("rtc.live.cloudflare.com"));
+  assert.ok(turnCall.url.includes("/turn/keys/turn-key-id/credentials/generate-ice-servers"));
+  assert.equal(JSON.parse(turnCall.options.body).ttl, 3600);
+});
+
+test("ice-servers without TURN secrets degrades to STUN-only, naming missing keys", async () => {
+  const { response, body } = await runWorker(
+    { action: "ice-servers", callId: "call1" },
+    { handler: (url) => {
+      if (url.includes("/documents/calls/call1")) {
+        return jsonResponse(fsDoc({ chatId: "chat1", callerId: "caller", calleeId: "callee", mode: "audio", status: "ringing", createdAt: isoAgo(1000) }));
+      }
+      if (url.includes("/documents/chats/chat1")) {
+        return jsonResponse(fsDoc({ type: "direct", memberIds: ["caller", "callee"] }));
+      }
+      if (url.includes("serverRateLimits")) return jsonResponse({}, 404);
+      if (url.includes(":commit")) return jsonResponse({});
+      return null;
+    } },
+    { TURN_KEY_ID: "", TURN_KEY_API_TOKEN: "" });
+  assert.equal(response.status, 200);
+  assert.equal(body.turnConfigured, false);
+  assert.deepEqual(body.missing, ["TURN_KEY_ID", "TURN_KEY_API_TOKEN"]);
+  assert.ok(body.iceServers.every(sv => sv.urls.every(u => u.startsWith("stun:"))));
+});
+
+test("ice-servers rejects a non-participant and callee before accept", async () => {
+  const handler = (url) => url.includes("/documents/calls/call1")
+    ? jsonResponse(fsDoc({ chatId: "chat1", callerId: "caller", calleeId: "callee", mode: "audio", status: "ringing", createdAt: isoAgo(1000) }))
+    : null;
+  const outsider = await runWorker({ action: "ice-servers", callId: "call1" },
+    { uid: "outsider", handler });
+  assert.equal(outsider.response.status, 403);
+  const callee = await runWorker({ action: "ice-servers", callId: "call1" },
+    { uid: "callee", handler });
+  assert.equal(callee.response.status, 409);
+  assert.equal(callee.body.error, "callee_must_accept_first");
 });
 
 test("message total FCM failure releases claim, deletes stale token, returns 502 counts", async () => {
@@ -388,7 +427,7 @@ test("call total FCM failure releases claim and returns per-recipient counts", a
 test("401 from Firestore triggers one OAuth cache-bust retry", async () => {
   let callReads = 0;
   const { response } = await runWorker(
-    { action: "livekit-token", callId: "call1" },
+    { action: "ice-servers", callId: "call1" },
     { handler: (url) => {
       if (url.includes("/documents/calls/call1")) {
         callReads++;
