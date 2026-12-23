@@ -897,7 +897,7 @@ test("presence is family-readable, own-write exact-key server-time, own-delete",
   await assertSucceeds(deleteDoc(doc(callerDb, "presence/caller")));
 });
 
-// ---- v0.5.0 Batch B: photo messages + lastMessageId preview ----
+// ---- old photo messages (sending removed v0.7.1) + lastMessageId preview ----
 
 const imageUrlFor = (chatId, uid, messageId) =>
   "https://firebasestorage.googleapis.com/v0/b/chat-a447e.firebasestorage.app/o/"
@@ -919,43 +919,16 @@ function imagePayload(overrides = {}) {
   };
 }
 
-test("photo message create requires exact own-segment path and bucket URL", async () => {
+test("photo message create is denied; text create still allowed (v0.7.1)", async () => {
   await seedBase();
   const db = dbFor("caller");
   const ref = (id) => doc(db, `chats/direct-1/messages/${id}`);
-  await assertSucceeds(setDoc(ref("img1"), imagePayload()));
-  // Caption instead of placeholder is fine.
-  await assertSucceeds(setDoc(ref("img2"), imagePayload({
+  // Even a perfectly shaped old-style photo payload is now denied.
+  await assertFails(setDoc(ref("img1"), imagePayload()));
+  await assertFails(setDoc(ref("img2"), imagePayload({
     text: "မွေးနေ့",
     imageUrl: imageUrlFor("direct-1", "caller", "img2"),
     imagePath: "chats/direct-1/caller/img2.jpg"
-  })));
-  // External / hotlinked image.
-  await assertFails(setDoc(ref("img3"), imagePayload({
-    imageUrl: "https://evil.example.com/tracker.jpg",
-    imagePath: "chats/direct-1/caller/img3.jpg"
-  })));
-  // Another member's storage segment.
-  await assertFails(setDoc(ref("img4"), imagePayload({
-    imageUrl: imageUrlFor("direct-1", "callee", "img4"),
-    imagePath: "chats/direct-1/callee/img4.jpg"
-  })));
-  // URL/path pointing at a different message id than the document.
-  await assertFails(setDoc(ref("img5"), imagePayload({
-    imageUrl: imageUrlFor("direct-1", "caller", "other"),
-    imagePath: "chats/direct-1/caller/other.jpg"
-  })));
-  // Missing dimensions / absurd dimensions / non-integer dimensions.
-  const missing = imagePayload({
-    imageUrl: imageUrlFor("direct-1", "caller", "img6"),
-    imagePath: "chats/direct-1/caller/img6.jpg"
-  });
-  delete missing.imageWidth;
-  await assertFails(setDoc(ref("img6"), missing));
-  await assertFails(setDoc(ref("img7"), imagePayload({
-    imageUrl: imageUrlFor("direct-1", "caller", "img7"),
-    imagePath: "chats/direct-1/caller/img7.jpg",
-    imageWidth: 99999
   })));
   // Text messages may not smuggle image fields.
   await assertFails(setDoc(ref("text-img"), {
@@ -965,15 +938,11 @@ test("photo message create requires exact own-segment path and bucket URL", asyn
     imagePath: "chats/direct-1/caller/text-img.jpg",
     imageWidth: 10, imageHeight: 10
   }));
-  // Non-members cannot post photos either.
-  await assertFails(setDoc(
-    doc(dbFor("outsider"), "chats/direct-1/messages/img-out"),
-    imagePayload({
-      senderId: "outsider",
-      deliveredTo: ["outsider"], seenBy: ["outsider"],
-      imageUrl: imageUrlFor("direct-1", "outsider", "img-out"),
-      imagePath: "chats/direct-1/outsider/img-out.jpg"
-    })));
+  // Plain text still works.
+  await assertSucceeds(setDoc(ref("text-1"), {
+    senderId: "caller", text: "မင်္ဂလာပါ", type: "text",
+    createdAt: serverTimestamp(), deliveredTo: ["caller"], seenBy: ["caller"]
+  }));
 });
 
 test("chat create accepts empty lastMessageId, rejects a spoofed one, old shape still works", async () => {
@@ -1119,10 +1088,15 @@ test("photo caption edit corrects the prefixed preview; legacy chat without last
     { text: "legacy edited", editedAt: serverTimestamp() }));
 });
 
-test("storage rules guard chat photos by membership, own segment, 2MB cap (static check)", async () => {
+test("storage rules: old chat photos member-read + owner-delete, writes blocked; profile writes kept (static check)", async () => {
+  // CI runs only the Firestore emulator, so storage.rules is guarded
+  // textually (same approach as the profile-photo static check).
   const rules = await readFile(new URL("../storage.rules", import.meta.url), "utf8");
   assert.match(rules, /match \/chats\/\{chatId\}\/\{uid\}\/\{fileName\}/);
   assert.match(rules, /request\.auth\.uid in firestore\.get\(/);
-  assert.match(rules, /request\.resource\.size < 2 \* 1024 \* 1024/);
-  assert.match(rules, /fileName\.matches\('\^\[A-Za-z0-9_-\]\{1,128\}\[\.\]jpg\$'\)/);
+  assert.match(rules, /allow create, update: if false;/);
+  assert.match(rules, /allow delete: if request\.auth != null && request\.auth\.uid == uid;/);
+  // Profile photo upload path is untouched.
+  assert.match(rules, /match \/users\/\{uid\}\/profile\.jpg/);
+  assert.match(rules, /request\.resource\.size < 5 \* 1024 \* 1024/);
 });

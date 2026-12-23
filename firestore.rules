@@ -43,17 +43,6 @@ service cloud.firestore {
           || url.matches('^https://firebasestorage[.]googleapis[.]com/v0/b/chat-a447e[.]appspot[.]com/o/users%2F' + uid + '%2Fprofile[.]jpg([?].*)?$'));
     }
 
-    // Photo messages (v0.5.0 batch B): the stored download URL must point
-    // at exactly chats/{chatId}/{senderUid}/{messageId}.jpg in this
-    // project's bucket (same two hostnames as validPhotoUrl), so a
-    // message cannot hotlink an external or another member's image.
-    function validChatImageUrl(chatId, uid, messageId, url) {
-      return url is string
-        && url.size() <= 2048
-        && (url.matches('^https://firebasestorage[.]googleapis[.]com/v0/b/chat-a447e[.]firebasestorage[.]app/o/chats%2F' + chatId + '%2F' + uid + '%2F' + messageId + '[.]jpg([?].*)?$')
-          || url.matches('^https://firebasestorage[.]googleapis[.]com/v0/b/chat-a447e[.]appspot[.]com/o/chats%2F' + chatId + '%2F' + uid + '%2F' + messageId + '[.]jpg([?].*)?$'));
-    }
-
     match /admins/{uid} {
       allow get: if signedIn() && request.auth.uid == uid;
       allow list, create, update, delete: if false;
@@ -338,35 +327,16 @@ service cloud.firestore {
         allow get, list: if parentChatMember();
         allow create: if parentChatMember()
           && request.resource.data.keys().hasOnly([
-            'senderId','text','type','createdAt','replyToMessageId','replyToText','deliveredTo','seenBy',
-            'imageUrl','imagePath','imageWidth','imageHeight'
+            'senderId','text','type','createdAt','replyToMessageId','replyToText','deliveredTo','seenBy'
           ])
           && request.resource.data.senderId == request.auth.uid
           && request.resource.data.text is string
           && request.resource.data.text.size() >= 1
           && request.resource.data.text.size() <= 4000
-          && request.resource.data.type in ['text','image']
+          // v0.7.1: photo sending removed; only text messages can be
+          // created. Old photo messages remain readable/editable/deletable.
+          && request.resource.data.type == 'text'
           && request.resource.data.createdAt == request.time
-          // Text messages carry no image fields. Photo messages carry
-          // exactly the object at chats/{chatId}/{sender}/{messageId}.jpg
-          // (text holds the caption, or '📷 ဓာတ်ပုံ' when there is none,
-          // so old clients render that text and nothing breaks).
-          && (request.resource.data.type != 'text'
-            || !request.resource.data.keys().hasAny(
-              ['imageUrl','imagePath','imageWidth','imageHeight']))
-          && (request.resource.data.type != 'image'
-            || (request.resource.data.keys().hasAll(
-                  ['imageUrl','imagePath','imageWidth','imageHeight'])
-              && request.resource.data.imagePath
-                == 'chats/' + chatId + '/' + request.auth.uid + '/' + messageId + '.jpg'
-              && validChatImageUrl(chatId, request.auth.uid, messageId,
-                  request.resource.data.imageUrl)
-              && request.resource.data.imageWidth is int
-              && request.resource.data.imageWidth >= 1
-              && request.resource.data.imageWidth <= 8192
-              && request.resource.data.imageHeight is int
-              && request.resource.data.imageHeight >= 1
-              && request.resource.data.imageHeight <= 8192))
           && (!request.resource.data.keys().hasAny(['replyToMessageId'])
             || (request.resource.data.replyToMessageId is string
               && request.resource.data.replyToMessageId.size() >= 1

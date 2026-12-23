@@ -3,7 +3,6 @@ package com.yan.familychat
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.VibrationEffect
@@ -12,9 +11,7 @@ import android.os.VibratorManager
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.StartOffset
@@ -129,16 +126,6 @@ internal data class FailedSend(
     val text: String,
     val replyToMessageId: String,
     val replyToText: String
-)
-
-/** A picked photo waiting to send / retrying, with its pre-generated id. */
-internal data class PendingPhoto(
-    val uri: Uri,
-    val messageId: String,
-    val caption: String = "",
-    val replyToMessageId: String = "",
-    val replyToText: String = "",
-    val failed: Boolean = false
 )
 
 internal sealed interface ChatTimelineItem {
@@ -660,9 +647,7 @@ internal fun ChatScreen(
         editingMessage = null
         draft = prefs.getString("draft_" + chat.id, "") ?: ""
     }
-    // Photo send state: picked photo, upload progress, failed text sends.
-    var pendingPhoto by remember(chat.id) { mutableStateOf<PendingPhoto?>(null) }
-    var photoUploadPercent by remember(chat.id) { mutableStateOf<Int?>(null) }
+    // Failed text sends.
     var failedSends by remember(chat.id) { mutableStateOf(listOf<FailedSend>()) }
     var fullPhotoMessage by remember(chat.id) { mutableStateOf<FamilyChatMessage?>(null) }
     // Search-in-chat (loaded window only; the label says so honestly).
@@ -693,17 +678,6 @@ internal fun ChatScreen(
     }
     val messageListState = rememberLazyListState()
     var highlightedMessageId by remember { mutableStateOf<String?>(null) }
-    // GetContent needs no storage permission on any Android version.
-    val photoPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri ->
-        if (uri != null) {
-            pendingPhoto = PendingPhoto(
-                uri = uri,
-                messageId = repository.newMessageId(chat.id)
-            )
-        }
-    }
     val loadOlderOffset = if (messages.size >= messageLimit) 1 else 0
     LaunchedEffect(messages.size, visibleCallEntries.size, othersTyping.isNotEmpty()) {
         if (timeline.isNotEmpty()) {
@@ -959,42 +933,6 @@ internal fun ChatScreen(
         }
     }
 
-    fun sendPhotoNow(photo: PendingPhoto) {
-        pendingPhoto = photo.copy(failed = false)
-        photoUploadPercent = 0
-        scope.launch {
-            try {
-                sendMutex.withLock {
-                    runCatching { repository.setTyping(chat.id, uid, false) }
-                    repository.sendImageMessage(
-                        context = context,
-                        chatId = chat.id,
-                        senderId = uid,
-                        messageId = photo.messageId,
-                        photoUri = photo.uri,
-                        rawCaption = photo.caption,
-                        replyToMessageId = photo.replyToMessageId,
-                        replyToText = photo.replyToText,
-                        onProgress = { photoUploadPercent = it }
-                    )
-                }
-                if (pendingPhoto?.messageId == photo.messageId) pendingPhoto = null
-                AppSounds.playMessageSent(context)
-            } catch (e: Exception) {
-                // Keep the same pre-generated id + caption for retry.
-                pendingPhoto = photo.copy(failed = true)
-                AppSounds.playError(context)
-                error = if (isPermissionDenied(e)) {
-                    "ဓာတ်ပုံ ပို့၍မရပါ။ Firestore/Storage rules အသစ် publish လုပ်ရန် လိုအပ်နိုင်ပါသည်။"
-                } else {
-                    "ဓာတ်ပုံ ပို့၍မရပါ။ အင်တာနက်စစ်ပြီး ထပ်ပို့ပါ။"
-                }
-            } finally {
-                photoUploadPercent = null
-            }
-        }
-    }
-
     fun handleDraftChange(it: String) {
         if (it.length <= 4000) {
             draft = it
@@ -1032,18 +970,6 @@ internal fun ChatScreen(
                     error = "message ပြင်၍မရပါ။ ထပ်မံကြိုးစားပါ။"
                 }
             }
-        } else if (pendingPhoto != null) {
-            val photo = pendingPhoto!!.copy(
-                caption = textToSend,
-                replyToMessageId = replyTarget?.id.orEmpty(),
-                replyToText = replyTarget?.text.orEmpty()
-            )
-            draft = ""
-            saveDraftPreference("")
-            replyTarget = null
-            typingJob?.cancel()
-            typingJob = null
-            sendPhotoNow(photo)
         } else {
             if (textToSend.isEmpty()) return
             val replyToSend = replyTarget
@@ -1262,14 +1188,10 @@ internal fun ChatScreen(
                     usersById[target.senderId]?.displayName
                         ?: if (target.senderId == uid) "သင်" else "မိသားစုဝင်"
                 } ?: "",
-                pendingPhoto = pendingPhoto,
-                photoUploadPercent = photoUploadPercent,
                 onDraftChange = { handleDraftChange(it) },
                 onSend = { handleSend() },
-                onPickPhoto = { photoPicker.launch("image/*") },
                 onCancelEditing = { cancelEditing() },
-                onCancelReply = { replyTarget = null },
-                onRemovePendingPhoto = { pendingPhoto = null }
+                onCancelReply = { replyTarget = null }
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },

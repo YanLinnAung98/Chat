@@ -173,7 +173,7 @@ button,input,textarea{font:inherit;color:inherit}button{cursor:pointer;backgroun
 .top-person{cursor:pointer;border-radius:14px;padding:4px 8px 4px 4px}
 .top-person:hover{background:var(--soft)}
 
-/* v0.5.0 batch B: photo messages, in-chat search, skeleton, touch actions */
+/* in-chat search, skeleton, touch actions; old photo messages still display */
 .skel-row{display:flex;gap:12px;align-items:center;padding:11px;animation:skelPulse 1.2s ease-in-out infinite}
 .skel-dot{width:46px;height:46px;border-radius:50%;background:var(--soft);flex:0 0 46px}
 .skel-lines{flex:1}.skel-line{height:12px;border-radius:6px;background:var(--soft);margin:6px 0}
@@ -192,14 +192,6 @@ button,input,textarea{font:inherit;color:inherit}button{cursor:pointer;backgroun
 .search-bar input:focus{border-color:var(--accent);box-shadow:0 0 0 3px #2563EB2b}
 .search-meta{display:flex;gap:10px;align-items:center;justify-content:space-between;margin-top:6px;color:var(--muted);font-size:12px}
 .search-meta button{color:var(--accent);font-weight:700;font-size:12px}
-.photo-strip{display:flex;gap:10px;align-items:center;background:var(--soft);border-left:3px solid var(--accent);border-radius:10px;padding:8px 12px;font-size:12px;margin-bottom:9px}
-.photo-strip img{width:52px;height:52px;object-fit:cover;border-radius:8px}
-.photo-strip .grow{flex:1;min-width:0}
-.photo-progress{height:5px;border-radius:3px;background:var(--line);overflow:hidden;margin-top:5px}
-.photo-progress i{display:block;height:100%;background:var(--accent);transition:width .2s}
-.photo-strip.failed{background:#d64b5c22;border-left-color:var(--red)}
-.attach-btn{height:46px;width:44px;flex:0 0 44px;border-radius:50%;border:1px solid var(--line);background:var(--panel2);font-size:19px}
-.attach-btn:disabled{opacity:.5;cursor:wait}
 .send-pending{font-size:12px;color:var(--muted);margin-top:6px;text-align:right}
 .lightbox-img{width:100%;max-height:70dvh;object-fit:contain;border-radius:14px;background:#000}
 @media(hover:none){
@@ -269,14 +261,11 @@ html,body{font-size:16px;line-height:1.6}
 .react-chip.me{border-color:var(--accent);background:var(--soft);color:var(--accent)}
 .typing-dots i{background:var(--accent)}
 .composer-wrap{background:var(--panel);padding:10px 14px max(12px,env(safe-area-inset-bottom))}
-.composer-banner,.photo-strip{background:var(--soft);border-left:3px solid var(--accent);font-size:13px}
-.composer-banner button,.photo-strip button{min-width:44px;min-height:44px}
+.composer-banner,.composer-banner button{min-width:44px;min-height:44px}
 .composer{gap:6px;align-items:flex-end}
 .composer textarea{min-height:48px;border:0;background:var(--input);border-radius:24px;padding:11px 18px;font-size:16px;line-height:1.6}
 .composer textarea::placeholder{color:var(--muted)}
-.emoji-btn,.attach-btn{height:48px;width:44px;flex:0 0 44px;border:0;border-radius:50%;background:transparent;font-size:23px;color:var(--muted);display:grid;place-items:center}
-.emoji-btn:hover,.attach-btn:hover{background:var(--soft)}
-.attach-btn{font-size:20px}
+.emoji-btn,.emoji-btn:hover{background:var(--soft)}
 .emoji-row{display:flex;flex-wrap:wrap;gap:2px;padding:6px 2px 10px}
 .emoji-row button{width:44px;height:44px;border-radius:50%;font-size:24px;line-height:1.4}
 .emoji-row button:hover{background:var(--soft)}
@@ -295,7 +284,6 @@ html,body{font-size:16px;line-height:1.6}
 .search-bar input{height:44px;border:0;background:var(--input);border-radius:999px;padding:0 16px}
 .search-bar input:focus{border-color:transparent;box-shadow:0 0 0 3px #2563EB33}
 .search-meta button{color:var(--accent);min-height:44px}
-.photo-progress i{background:var(--accent)}
 .bubble-wrap.search-hit .bubble{outline:2px solid var(--accent)}
 .bubble-wrap.search-current .bubble{outline:3px solid var(--accent);box-shadow:0 0 0 4px #2563EB33}
 .bubble-wrap.flash .bubble{outline:3px solid var(--accent)}
@@ -365,13 +353,9 @@ html,body{font-size:16px;line-height:1.6}
   <section class="welcome" id="welcome"><div class="welcome-icon">✉</div><h2>စကားဝိုင်း ရွေးပါ</h2><p>ဘယ်ဘက်က စကားဝိုင်းကို ရွေးပါ၊ ဒါမှမဟုတ် ＋ နှိပ်ပြီး အသစ် စပါ။ Message တွေ real-time ပေါ်ပါမယ်။</p></section>
   <div class="messages hidden" id="messages" aria-live="polite"></div>
   <div class="composer-wrap hidden" id="composerWrap">
-   <div class="photo-strip hidden" id="photoStrip"><img id="photoStripImg" alt="ပို့မည့် ဓာတ်ပုံ">
-    <div class="grow"><div id="photoStripText">ဓာတ်ပုံ အဆင်သင့် — caption ရေးပြီး ပို့ပါ။</div>
-    <div class="photo-progress hidden" id="photoProgressWrap"><i id="photoProgressBar" style="width:0%"></i></div></div>
-    <button type="button" id="photoStripRemove" aria-label="ဓာတ်ပုံ မပို့တော့ပါ">✕</button></div>
    <div class="composer-banner hidden" id="composerBanner"><span id="composerBannerText"></span><button id="composerBannerClose" aria-label="ပိတ်ရန်">✕</button></div>
    <div class="emoji-row hidden" id="emojiRow" role="group" aria-label="Emoji ရွေးရန်"></div>
-   <form class="composer" id="composer"><button class="emoji-btn" id="emojiBtn" type="button" aria-label="Emoji ထည့်ရန်" aria-expanded="false" title="Emoji ထည့်ရန်">☺</button><button class="attach-btn" id="photoBtn" type="button" aria-label="ဓာတ်ပုံ ရွေးရန်" title="ဓာတ်ပုံ ရွေးရန်">📷</button><input type="file" id="photoFile" accept="image/*" class="hidden" aria-label="ဓာတ်ပုံ ရွေးရန်"><textarea id="messageInput" rows="1" maxlength="4000" placeholder="စာရိုက်ပါ" aria-label="Message ရေးရန်"></textarea><button class="send" id="sendBtn" type="submit" aria-label="ပို့ရန်">➤</button></form>
+   <form class="composer" id="composer"><button class="emoji-btn" id="emojiBtn" type="button" aria-label="Emoji ထည့်ရန်" aria-expanded="false" title="Emoji ထည့်ရန်">☺</button><textarea id="messageInput" rows="1" maxlength="4000" placeholder="စာရိုက်ပါ" aria-label="Message ရေးရန်"></textarea><button class="send" id="sendBtn" type="submit" aria-label="ပို့ရန်">➤</button></form>
    <div class="send-pending hidden" id="sendPending" role="status">ပို့နေသည်…</div>
   </div>
  </main>
@@ -395,7 +379,7 @@ html,body{font-size:16px;line-height:1.6}
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {getAuth,createUserWithEmailAndPassword,signInWithEmailAndPassword,onAuthStateChanged,signOut,deleteUser,setPersistence,browserLocalPersistence,EmailAuthProvider,reauthenticateWithCredential,updatePassword} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {getFirestore,doc,getDoc,setDoc,updateDoc,deleteDoc,runTransaction,collection,query,where,orderBy,limit,onSnapshot,getDocs,addDoc,writeBatch,serverTimestamp,arrayUnion} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
-import {getStorage,ref as storageRef,uploadBytes,uploadBytesResumable,getDownloadURL,deleteObject} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
+import {getStorage,ref as storageRef,uploadBytes,getDownloadURL,deleteObject} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 const firebaseConfig={apiKey:"AIzaSyD_ZVDzYMDxLXh_ebDlnSp3aqzIeHdM0Rc",authDomain:"chat-a447e.firebaseapp.com",projectId:"chat-a447e",storageBucket:"chat-a447e.firebasestorage.app",messagingSenderId:"376540218631",appId:"1:376540218631:web:ebb9f6914c63235decb1a2",measurementId:"G-YPBM12CC6L"};
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app),storage=getStorage(app);
 setPersistence(auth,browserLocalPersistence).catch(()=>{});
@@ -408,7 +392,6 @@ let unsubs=[],messageUnsub=null,typingUnsub=null,incomingCallUnsub=null,callLogU
 let hiddenMap=new Map(),pinnedSet=new Set(),mutedSet=new Set(),unreadMap=new Map(),unreadUnsubs=new Map();
 let messages=[],msgLimit=100,replyTo=null,editing=null,typingTimer=null,lastTypingWrite=0,emojiFor=null;
 let chatsLoaded=false,messagesLoaded=false,messagesHasMore=false,sendPending=false;
-let pendingPhoto=null; // {blob,url,messageId,caption,replyToId,replyToText,failed,uploading}
 let chatSearchOpen=false,chatSearchQuery="",chatSearchIndex=0;
 let presenceMap=new Map(),presenceTimer=null,presenceDenied=false;
 let hideLastSeen=localStorage.getItem("fc-hide-last-seen")==="on";
@@ -526,7 +509,7 @@ async function withLastMessageIdFallback(write){
    is silent (overlay still pulses) and starts ringing on the first click
    anywhere except Accept/Decline/Hang-up. One-shot tones never queue while
    suspended, so no stale tone bursts out after a later click. */
-const WEB_VERSION="0.7.0";
+const WEB_VERSION="0.7.1";
 const VOICES={
  chime:{type:"sine",attack:.01,partials:[[1,1,1],[2,.32,.6],[3,.1,.35]]},
  pluck:{type:"triangle",attack:.006,partials:[[1,1,1],[2,.25,.5],[3,.08,.3]]},
@@ -766,7 +749,7 @@ function stopListeners(){unsubs.forEach(f=>{try{f()}catch(_){}});unsubs=[];
  if(typingTicker)clearInterval(typingTicker);typingTicker=null;typingDocs=[];
  if(usersUnsub)usersUnsub();usersUnsub=null;usersLoaded=false;usersLoadError="";
  stopPresenceHeartbeat();presenceMap.clear();presenceDenied=false;
- chatsLoaded=false;messagesLoaded=false;messagesHasMore=false;pendingPhoto=null;
+ chatsLoaded=false;messagesLoaded=false;messagesHasMore=false;
  if(incomingCallUnsub)incomingCallUnsub();incomingCallUnsub=null;
  stopCallLog();callLog=[];latestCallByChat.clear();
  activeChat=null;activeChatListed=false;messages=[];chats=[];users=[]}
@@ -998,7 +981,7 @@ function refreshRoomHeader(){if(!activeChat)return;const name=titleFor(activeCha
    $("roomStatus").classList.remove("typing")}}}
 function openChat(id){const chat=chats.find(c=>c.id===id);if(!chat)return;
  saveDraft();activeChat=chat;activeChatListed=chats.some(c=>c.id===chat.id);msgLimit=100;replyTo=null;editing=null;emojiFor=null;updateComposerBanner();
- messagesLoaded=false;messagesHasMore=false;clearPendingPhoto();closeChatSearch();
+ messagesLoaded=false;messagesHasMore=false;closeChatSearch();
  $("emojiRow").classList.add("hidden");$("emojiBtn").setAttribute("aria-expanded","false");
  $("welcome").classList.add("hidden");$("roomHeader").classList.remove("hidden");
  $("messages").classList.remove("hidden");$("composerWrap").classList.remove("hidden");
@@ -1007,7 +990,7 @@ function openChat(id){const chat=chats.find(c=>c.id===id);if(!chat)return;
  listenMessages();listenTyping();listenCallLog();
  if(innerWidth>760)$("messageInput").focus()}
 function closeChat(){saveDraft();setTyping(false);activeChat=null;messages=[];callLog=[];
- messagesLoaded=false;clearPendingPhoto();closeChatSearch();
+ messagesLoaded=false;closeChatSearch();
  if(messageUnsub)messageUnsub();messageUnsub=null;
  if(typingUnsub)typingUnsub();typingUnsub=null;
  if(typingTicker)clearInterval(typingTicker);typingTicker=null;typingDocs=[];
@@ -1278,8 +1261,7 @@ function updateComposerBanner(){const b=$("composerBanner");
  if(editing){$("composerBannerText").textContent=editing.type==="image"
    ?"✎ ဓာတ်ပုံ caption ပြင်နေသည်":"✎ Message ပြင်နေသည်";b.classList.remove("hidden")}
  else if(replyTo){$("composerBannerText").textContent="↩ ပြန်ဖြေနေသည်: "+(replyTo.text||"").slice(0,80);b.classList.remove("hidden")}
- else b.classList.add("hidden");
- $("photoBtn").disabled=!!editing||sendPending}
+ else b.classList.add("hidden");}
 $("composerBannerClose").onclick=()=>{
  const wasEditing=!!editing;replyTo=null;editing=null;
  if(wasEditing&&activeChat){
@@ -1332,92 +1314,11 @@ async function updateMessageWithPreview(chatId,msg,updates,preview){
  await updateDoc(msgRef,updates);previewCorrectionDenied=true}
 function setSendPending(on,text="ပို့နေသည်…"){
  sendPending=on;
- $("sendBtn").disabled=on;$("photoBtn").disabled=on||!!editing;
+ $("sendBtn").disabled=on;
  const el=$("sendPending");el.textContent=text;
  el.classList.toggle("hidden",!on)}
-function renderPhotoStrip(){
- const strip=$("photoStrip");
- if(!pendingPhoto){strip.classList.add("hidden");return}
- strip.classList.remove("hidden");
- strip.classList.toggle("failed",!!pendingPhoto.failed);
- $("photoStripImg").src=pendingPhoto.url;
- $("photoStripText").textContent=pendingPhoto.uploading
-  ?`ဓာတ်ပုံ ပို့နေသည်… ${myDigits(pendingPhoto.percent||0)}%`
-  :pendingPhoto.failed
-   ?"ဓာတ်ပုံ ပို့မရပါ။ ထပ်ပို့ရန် ပို့ရန် နှိပ်ပါ။"
-   :"ဓာတ်ပုံ အဆင်သင့် — caption ရေးပြီး ပို့ပါ။";
- $("photoProgressWrap").classList.toggle("hidden",!pendingPhoto.uploading);
- $("photoProgressBar").style.width=(pendingPhoto.percent||0)+"%";
- $("photoStripRemove").disabled=!!pendingPhoto.uploading}
-function clearPendingPhoto(){
- if(pendingPhoto?.url)URL.revokeObjectURL(pendingPhoto.url);
- pendingPhoto=null;renderPhotoStrip();
- const f=$("photoFile");if(f)f.value=""}
-$("photoBtn").onclick=()=>{if(!editing)$("photoFile").click()};
-$("photoStripRemove").onclick=()=>{if(!pendingPhoto?.uploading)clearPendingPhoto()};
-$("photoFile").addEventListener("change",async e=>{
- const file=e.target.files[0];e.target.value="";
- if(!file||!activeChat)return;
- try{const resized=await resizePhotoBlob(file,1280,0.75);
-  clearPendingPhoto();
-  pendingPhoto={...resized,url:URL.createObjectURL(resized.blob),
-   messageId:doc(collection(db,"chats",activeChat.id,"messages")).id,
-   caption:"",replyToId:"",replyToText:"",failed:false,uploading:false,percent:0};
-  renderPhotoStrip();$("messageInput").focus()}
- catch(_){toast("ဓာတ်ပုံ ဖတ်၍ မရပါ။ အခြားပုံ ရွေးပါ။")}});
-async function sendPendingPhoto(caption){
- const chatId=activeChat.id,photo=pendingPhoto;
- photo.caption=caption;photo.failed=false;photo.uploading=true;photo.percent=0;
- if(replyTo){photo.replyToId=replyTo.id;photo.replyToText=(replyTo.text||"").slice(0,500)}
- renderPhotoStrip();setSendPending(true,"ဓာတ်ပုံ ပို့နေသည်…");
- try{
-  const messageRef=doc(db,"chats",chatId,"messages",photo.messageId);
-  const existing=await getDoc(messageRef).catch(()=>null);
-  if(!(existing?.exists()&&existing.data().senderId===currentUser.uid
-       &&existing.data().type==="image")){
-   const path=`chats/${chatId}/${currentUser.uid}/${photo.messageId}.jpg`;
-   const ref=storageRef(storage,path);
-   const task=uploadBytesResumable(ref,photo.blob,{contentType:"image/jpeg"});
-   await new Promise((resolve,reject)=>{
-    task.on("state_changed",
-     snap=>{photo.percent=snap.totalBytes
-       ?Math.round(snap.bytesTransferred*100/snap.totalBytes):0;
-      renderPhotoStrip();
-      $("sendPending").textContent=`ဓာတ်ပုံ ပို့နေသည်… ${myDigits(photo.percent)}%`},
-     reject,resolve)});
-   const imageUrl=await getDownloadURL(ref);
-   const text=caption||PHOTO_PLACEHOLDER;
-   const data={senderId:currentUser.uid,text,type:"image",
-    createdAt:serverTimestamp(),deliveredTo:[currentUser.uid],
-    seenBy:[currentUser.uid],imageUrl,imagePath:path,
-    imageWidth:photo.width,imageHeight:photo.height};
-   if(photo.replyToId){data.replyToMessageId=photo.replyToId;
-    data.replyToText=photo.replyToText}
-   await withLastMessageIdFallback(async includeId=>{
-    const batch=writeBatch(db);batch.set(messageRef,data);
-    const preview={lastMessage:messagePreviewText("image",text),
-     lastMessageAt:serverTimestamp(),lastMessageSenderId:currentUser.uid};
-    if(includeId)preview.lastMessageId=photo.messageId;
-    batch.update(doc(db,"chats",chatId),preview);
-    await batch.commit()})}
-  replyTo=null;playTone("sent");
-  notifyWorker("message-notification",{chatId,messageId:photo.messageId});
-  clearPendingPhoto();
-  $("messageInput").value="";saveDraft();autoGrow();updateComposerBanner();
-  setTyping(false);
- }catch(err){
-  photo.failed=true;photo.uploading=false;renderPhotoStrip();
-  if(!$("messageInput").value)$("messageInput").value=photo.caption;
-  autoGrow();
-  toast((err?.code||"").includes("permission-denied")||(err?.code||"").includes("unauthorized")
-   ?"ဓာတ်ပုံ ပို့၍မရပါ။ Firestore/Storage rules အသစ် publish လုပ်ရန် လိုအပ်နိုင်ပါသည်။"
-   :"ဓာတ်ပုံ ပို့၍မရပါ။ အင်တာနက်စစ်ပြီး ထပ်ပို့ပါ။");
- }finally{
-  if(pendingPhoto)pendingPhoto.uploading=false;
-  renderPhotoStrip();setSendPending(false);$("messageInput").focus()}}
 $("composer").addEventListener("submit",async e=>{e.preventDefault();
  const text=$("messageInput").value.trim();if(!activeChat||sendPending)return;
- if(pendingPhoto&&!editing){await sendPendingPhoto(text);return}
  if(!text&&!(editing&&editing.type==="image"))return;
  setSendPending(true);
  try{

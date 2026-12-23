@@ -58,7 +58,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Logout
@@ -83,7 +82,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -108,7 +106,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import coil.compose.AsyncImage
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -117,12 +114,11 @@ import kotlinx.coroutines.sync.withLock
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-// Mockup composer: emoji button, compact attach button, pill input on
+// Mockup composer: emoji button, pill input on
 // surfaceVariant (#F3F4F6 light / #1F2937 dark), blue circular send.
 
 /**
- * Message composer: editing/reply/pending-photo banners, text field,
- * attach and send buttons. State lives in ChatScreen; this only renders
+ * Message composer: editing/reply banners, text field and send button. State lives in ChatScreen; this only renders
  * and reports events. Extracted from MainActivity.kt (Task 1 refactor,
  * no behaviour change).
  */
@@ -133,14 +129,10 @@ internal fun MessageComposer(
     editingMessage: FamilyChatMessage?,
     replyTarget: FamilyChatMessage?,
     replySenderName: String,
-    pendingPhoto: PendingPhoto?,
-    photoUploadPercent: Int?,
     onDraftChange: (String) -> Unit,
     onSend: () -> Unit,
-    onPickPhoto: () -> Unit,
     onCancelEditing: () -> Unit,
-    onCancelReply: () -> Unit,
-    onRemovePendingPhoto: () -> Unit
+    onCancelReply: () -> Unit
 ) {
     // Cursor-aware copy of the draft so emoji insert at the cursor.
     // ChatScreen still owns the draft string (drafts, typing, send and
@@ -231,63 +223,6 @@ internal fun MessageComposer(
                 }
             }
         }
-        if (pendingPhoto != null && editingMessage == null) {
-            val photo = pendingPhoto!!
-            Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = if (photo.failed) {
-                    MaterialTheme.colorScheme.errorContainer
-                } else MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
-            ) {
-                Row(
-                    Modifier.padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    AsyncImage(
-                        model = photo.uri,
-                        contentDescription = "ပို့မည့် ဓာတ်ပုံ",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(52.dp)
-                            .clip(MaterialTheme.shapes.small)
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            when {
-                                photoUploadPercent != null ->
-                                    "ဓာတ်ပုံ ပို့နေသည်… " + burmeseDigits(
-                                        (photoUploadPercent ?: 0).toString()
-                                    ) + "%"
-                                photo.failed ->
-                                    "ဓာတ်ပုံ ပို့မရပါ။ ထပ်ပို့ရန် ပို့ရန် နှိပ်ပါ။"
-                                else -> "ဓာတ်ပုံ အဆင်သင့် — caption ရေးပြီး ပို့ပါ။"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (photo.failed) {
-                                MaterialTheme.colorScheme.onErrorContainer
-                            } else MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        if (photoUploadPercent != null) {
-                            LinearProgressIndicator(
-                                progress = { (photoUploadPercent ?: 0) / 100f },
-                                modifier = Modifier.fillMaxWidth()
-                                    .padding(top = 6.dp)
-                            )
-                        }
-                    }
-                    IconButton(
-                        onClick = { onRemovePendingPhoto() },
-                        enabled = photoUploadPercent == null
-                    ) {
-                        Icon(
-                            Icons.Default.Close,
-                            contentDescription = "ဓာတ်ပုံ မပို့တော့ပါ"
-                        )
-                    }
-                }
-            }
-        }
         Row(verticalAlignment = Alignment.Bottom) {
             IconButton(
                 onClick = { emojiOpen = !emojiOpen },
@@ -300,20 +235,6 @@ internal fun MessageComposer(
                     else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(26.dp)
                 )
-            }
-            if (editingMessage == null) {
-                IconButton(
-                    onClick = { onPickPhoto() },
-                    enabled = photoUploadPercent == null,
-                    modifier = Modifier.size(44.dp)
-                ) {
-                    Icon(
-                        Icons.Default.Image,
-                        contentDescription = "ဓာတ်ပုံ ရွေးရန်",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
             }
             Surface(
                 modifier = Modifier.weight(1f),
@@ -339,8 +260,6 @@ internal fun MessageComposer(
                             when {
                                 editingMessage?.type == "image" ->
                                     "caption ရေးရန်… (မရေးလည်းရသည်)"
-                                pendingPhoto != null ->
-                                    "caption ရေးရန်… (မရေးလည်းရသည်)"
                                 else -> "စာရိုက်ပါ"
                             },
                             style = MaterialTheme.typography.bodyLarge,
@@ -362,9 +281,8 @@ internal fun MessageComposer(
                 )
             }
             Spacer(Modifier.width(8.dp))
-            val sendEnabled = photoUploadPercent == null &&
-                (draft.isNotBlank() || pendingPhoto != null ||
-                    editingMessage?.type == "image")
+            val sendEnabled = draft.isNotBlank() ||
+                editingMessage?.type == "image"
             FilledIconButton(
                 onClick = { onSend() },
                 enabled = sendEnabled,

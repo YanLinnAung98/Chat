@@ -32,7 +32,7 @@ Current version: **0.6.0** (versionCode 9). Production setup checklist: see `FAM
 - Reuse of direct conversations for the same two users.
 - Per-user chat hiding (does not delete shared messages).
 - Reply, animated long-press emoji reaction picker, quick reaction button, typing indicators and delivered/seen markers.
-- Photo messages with captions, in-chat search (loaded window), linkified URLs/phone numbers, draft indicators, mark-as-read, and `lastMessageId`-based preview correction on edit/delete (Android + web).
+- In-chat search (loaded window), linkified URLs/phone numbers, draft indicators, mark-as-read, and `lastMessageId`-based preview correction on edit/delete (Android + web).
 - Profile name, bio, status and profile-photo upload.
 - Dark/light theme and chat bubble color preferences.
 - Call notification/ICE Worker integration and WebRTC voice/video call UI (mic/speaker/camera/switch, ICE restart, rotation-safe session).
@@ -52,7 +52,7 @@ Current version: **0.6.0** (versionCode 9). Production setup checklist: see `FAM
 - The current Android workflow creates a **debug APK**, not a signed release APK. Release builds minify/shrink resources and sign only when `FAMILY_CHAT_KEYSTORE_*` environment variables (or `familyChat.*` Gradle properties) are provided; otherwise the release build is unsigned. The release keystore is Yan's to create and safeguard — never commit it.
 - CI build success proves compilation and packaging only.
 - Firestore Emulator tests run in CI for call participant access/state transitions and private message membership; the latest PR test run passed. Production rules still need to be published manually.
-- Photo messages are implemented (Android + web, ~1280px JPEG, caption, full view); other file attachments are not. **Publish the updated Firestore + Storage rules before/with this build** — photo send is denied until then, and the Worker must be redeployed for photo push previews. Search-in-chat covers only the loaded message window (labelled in the UI).
+- v0.7.1: sending photo messages is removed (Android + web attach/picker/upload gone). Old photo messages still display, open full view, and can be caption-edited, replied to and deleted; profile photos and Storage for them are unchanged. Firestore rules allow creating only `type: 'text'` messages and Storage rules block new writes under `chats/` (member read + owner delete kept). **Publish the updated Firestore + Storage rules with this build** — after publishing, older app versions can no longer send photos either. Search-in-chat covers only the loaded message window (labelled in the UI).
 - New-message FCM delivery is implemented in source through the Cloudflare Worker, but the updated Worker must be deployed and verified on two physical devices in foreground, background and screen-off states. Android notification permission, per-channel settings and battery restrictions still apply.
 - Online/last-seen presence is not implemented.
 - The language preference is stored, but complete Burmese/English localization is not implemented.
