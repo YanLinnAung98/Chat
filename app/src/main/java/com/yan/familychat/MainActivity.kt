@@ -781,7 +781,7 @@ private fun AuthScreen() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.animation.ExperimentalAnimationApi::class)
 @Composable
 private fun FamilyChatApp(
     darkMode: Boolean,

@@ -20,7 +20,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -45,7 +44,8 @@ internal fun rememberReduceMotion(): Boolean {
  * pressed and springs back on release — back key, FAB, send, etc.
  * Pass the same interactionSource to the button so both see the press.
  */
-internal fun Modifier.pressScale(source: InteractionSource): Modifier = composed {
+@Composable
+internal fun Modifier.pressScale(source: InteractionSource): Modifier {
     val pressed by source.collectIsPressedAsState()
     val reduce = rememberReduceMotion()
     val scale by animateFloatAsState(
@@ -56,7 +56,7 @@ internal fun Modifier.pressScale(source: InteractionSource): Modifier = composed
         ),
         label = "pressScale"
     )
-    graphicsLayer { scaleX = scale; scaleY = scale }
+    return graphicsLayer { scaleX = scale; scaleY = scale }
 }
 
 /** Rows that already played their entrance this process (no re-stagger on scroll). */
@@ -66,7 +66,8 @@ private val enteredRowIds = mutableSetOf<String>()
  * Staggered fade/slide entrance, once per [key] per process — chat-list
  * rows on first load. Scrolling back does not replay it.
  */
-internal fun Modifier.rowEntrance(key: String, index: Int): Modifier = composed {
+@Composable
+internal fun Modifier.rowEntrance(key: String, index: Int): Modifier {
     val reduce = rememberReduceMotion()
     var shown by remember(key) { mutableStateOf(reduce || key in enteredRowIds) }
     LaunchedEffect(key) {
@@ -81,11 +82,12 @@ internal fun Modifier.rowEntrance(key: String, index: Int): Modifier = composed 
         animationSpec = tween(280),
         label = "rowEntrance"
     )
-    this.alpha(progress).graphicsLayer { translationY = (1f - progress) * 36f }
+    return alpha(progress).graphicsLayer { translationY = (1f - progress) * 36f }
 }
 
 /** Small pop when a badge count appears/changes. */
-internal fun Modifier.badgePop(count: Int): Modifier = composed {
+@Composable
+internal fun Modifier.badgePop(count: Int): Modifier {
     val reduce = rememberReduceMotion()
     var target by remember(count) { mutableStateOf(if (reduce) 1f else 0.4f) }
     LaunchedEffect(count) { target = 1f }
@@ -97,7 +99,7 @@ internal fun Modifier.badgePop(count: Int): Modifier = composed {
         ),
         label = "badgePop"
     )
-    graphicsLayer { scaleX = scale; scaleY = scale }
+    return graphicsLayer { scaleX = scale; scaleY = scale }
 }
 
 internal enum class OwnConnection { ONLINE, CONNECTING, OFFLINE }
