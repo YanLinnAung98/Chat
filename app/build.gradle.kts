@@ -158,7 +158,7 @@ dependencies {
 // (push tooling is text-only) and decoded into mipmap-nodpi.
 val decodeIcons = tasks.register<Exec>("decodeIcons") {
     val srcDir = layout.projectDirectory.dir("src/main/icons")
-    val outDir = layout.projectDirectory.dir("src/main/res/mipmap-nodpi")
+    val outDir = layout.projectDirectory.dir("src/main/res/drawable-nodpi")
     inputs.dir(srcDir)
     outputs.dir(outDir)
     commandLine(
