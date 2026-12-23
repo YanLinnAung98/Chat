@@ -781,6 +781,10 @@ internal fun ChatScreen(
     // messages are older than everything known, so neither chimes.
     var knownMessageIds by remember(chat.id) { mutableStateOf<Set<String>?>(null) }
     var knownMaxCreatedAt by remember(chat.id) { mutableLongStateOf(0L) }
+    // Screen effect (Task 5) currently playing, keyed by message id so
+    // the same emoji arriving again replays; cleared when it finishes.
+    var activeEffect by remember(chat.id) { mutableStateOf<ScreenEffect?>(null) }
+    var activeEffectKey by remember(chat.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(messages, chat.id) {
         val known = knownMessageIds
         if (known == null) {
@@ -790,7 +794,7 @@ internal fun ChatScreen(
             }
             return@LaunchedEffect
         }
-        val hasNewIncoming = messages.any {
+        val newIncoming = messages.filter {
             it.id !in known && it.senderId != uid && !it.deleted &&
                 it.createdAtMillis > knownMaxCreatedAt
         }
@@ -799,8 +803,18 @@ internal fun ChatScreen(
             knownMaxCreatedAt,
             messages.maxOfOrNull { it.createdAtMillis } ?: 0L
         )
-        if (hasNewIncoming && AppForegroundState.isForeground) {
+        if (newIncoming.isNotEmpty() && AppForegroundState.isForeground) {
             AppSounds.playMessageReceived(context, inThatChat = true)
+            // Screen effect (Task 5): newest incoming single-emoji
+            // message only; history/initial load never reaches here
+            // because of the known-ids + createdAt guard above.
+            val effectMessage = newIncoming.lastOrNull {
+                it.type == "text" && screenEffectFor(it.text) != null
+            }
+            if (effectMessage != null && screenEffectsEnabled(context)) {
+                activeEffect = screenEffectFor(effectMessage.text)
+                activeEffectKey = effectMessage.id
+            }
         }
     }
     DisposableEffect(chat.id) {
@@ -996,6 +1010,11 @@ internal fun ChatScreen(
             )
         }
     }
+    ScreenEffectHost(
+        effect = activeEffect,
+        effectKey = activeEffectKey,
+        onFinished = { activeEffect = null; activeEffectKey = null }
+    ) {
     Scaffold(
         topBar = {
           Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
@@ -1448,6 +1467,7 @@ internal fun ChatScreen(
                 }
             }
         }
+    }
     }
 }
 

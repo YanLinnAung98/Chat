@@ -257,6 +257,11 @@ html,body{font-size:16px;line-height:1.6}
 @keyframes emojiBounce{0%{transform:scale(1)}35%{transform:scale(1.25)}65%{transform:scale(.92)}100%{transform:scale(1)}}
 .emoji-unit.bounce{animation:emojiBounce .45s ease}
 @media (prefers-reduced-motion:reduce){.emoji-unit.bounce{animation:none}}
+/* Screen effects (Task 5): canvas overlay, touch passes through. */
+#fxCanvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:90}
+@keyframes fxShake{0%,100%{transform:translateX(0)}10%{transform:translateX(-9px)}25%{transform:translateX(8px)}40%{transform:translateX(-6px)}55%{transform:translateX(5px)}70%{transform:translateX(-3px)}85%{transform:translateX(2px)}}
+.fx-shake{animation:fxShake .9s ease}
+@media (prefers-reduced-motion:reduce){.fx-shake{animation:none}}
 .sender-name{font-size:12px;font-weight:700;color:var(--accent);line-height:1.6}
 .reply-quote{border-left:3px solid var(--accent)}
 .msg-caption{font-size:12px;color:var(--muted);line-height:1.6;margin-top:4px;padding:0 4px}
@@ -527,7 +532,7 @@ async function withLastMessageIdFallback(write){
    is silent (overlay still pulses) and starts ringing on the first click
    anywhere except Accept/Decline/Hang-up. One-shot tones never queue while
    suspended, so no stale tone bursts out after a later click. */
-const WEB_VERSION="0.7.4";
+const WEB_VERSION="0.7.5";
 const VOICES={
  chime:{type:"sine",attack:.01,partials:[[1,1,1],[2,.32,.6],[3,.1,.35]]},
  pluck:{type:"triangle",attack:.006,partials:[[1,1,1],[2,.25,.5],[3,.08,.3]]},
@@ -563,6 +568,7 @@ let msgToneId=MSG_TONES[localStorage.getItem("fc-msg-tone")]?localStorage.getIte
 let fontSizeId=FONT_SIZES[localStorage.getItem("fc-font-size")]?localStorage.getItem("fc-font-size"):"normal";
 let enterToSend=localStorage.getItem("fc-enter-send")!=="off";
 let notifPreview=localStorage.getItem("fc-notif-preview")!=="off";
+let screenEffectsOn=localStorage.getItem("fc-screen-effects")!=="off";
 let audioCtx=null,masterGain=null,desiredRing=null,ringTimer=null,lastReceivedToneAt=0;
 const activeOsc=new Set();
 function ensureAudio(){if(!soundOn)return null;
@@ -665,6 +671,7 @@ function settingsHtml(){const dark=document.body.classList.contains("dark");
   <div class="set-note" style="padding-bottom:0">အပြင်အဆင် (Theme)</div>
   <div class="seg small"><button type="button" data-theme="light" class="${dark?"":"on"}">☀ အလင်း</button>
   <button type="button" data-theme="dark" class="${dark?"on":""}">☾ အမှောင်</button></div>
+  ${switchRow("effects","မျက်နှာပြင် effect များ","❤️ 🎉 😂 🔥 🎂 တစ်လုံးတည်း ရောက်လာလျှင် effect ပြရန်",screenEffectsOn)}
  </div>
  <div class="set-group"><h3>MESSAGE</h3>
   ${switchRow("enter","Enter နှိပ်ပြီး ပို့ရန်","ပိတ်ထားရင် Enter = စာကြောင်းအသစ်၊ ပို့ရန် ခလုတ် (➤) ကိုပဲ နှိပ်ပါ",enterToSend)}
@@ -690,7 +697,8 @@ function bindSettings(){const body=$("modalBody");
   if(key==="sound"){soundOn=on;localStorage.setItem("fc-sound",on?"on":"off");
    if(on){ensureAudio();previewMsgTone(msgToneId)}else{pauseRingPlayback();stopActiveTones()}}
   else if(key==="enter"){enterToSend=on;localStorage.setItem("fc-enter-send",on?"on":"off");applyEnterHint()}
-  else if(key==="preview"){notifPreview=on;localStorage.setItem("fc-notif-preview",on?"on":"off")}});
+  else if(key==="preview"){notifPreview=on;localStorage.setItem("fc-notif-preview",on?"on":"off")}
+  else if(key==="effects"){screenEffectsOn=on;localStorage.setItem("fc-screen-effects",on?"on":"off")}});
  body.querySelectorAll("[data-ringtone]").forEach(el=>el.onchange=()=>{
   ringtoneId=el.dataset.ringtone;localStorage.setItem("fc-ringtone",ringtoneId)});
  body.querySelectorAll("[data-msg-tone]").forEach(el=>el.onchange=()=>{
@@ -1121,12 +1129,65 @@ function listenCallLog(){stopCallLog();callLog=[];
    s=>{for(const d of s.docs)byId.set(d.id,{id:d.id,...d.data()});apply()},
    e=>console.warn("call log",e)))}
 
+/* Screen effects (Task 5): NEW incoming single-emoji in the open chat
+   plays once — ❤️ hearts, 🎉 confetti, 😂 shake, 🔥 flames, 🎂 balloons.
+   Initial load / load-older / scrolling never trigger (known-ids +
+   createdAt guard, same as Android). Incoming only. Canvas overlay,
+   pointer-events none, ~2.6s. Settings toggle + prefers-reduced-motion. */
+const FX_MAP={"❤":"hearts","🎉":"confetti","😂":"shake","🔥":"flames","🎂":"balloons"};
+function screenEffectFor(text){return FX_MAP[(text||"").trim().replace(/\uFE0F/g,"")]||null}
+let fxKnownChatId=null,fxKnownIds=null,fxKnownMax=0,fxAnim=null;
+function playScreenEffect(kind){
+ if(!screenEffectsOn||matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+ if(kind==="shake"){const box=$("messages");box.classList.remove("fx-shake");void box.offsetWidth;
+  box.classList.add("fx-shake");box.addEventListener("animationend",()=>box.classList.remove("fx-shake"),{once:true})}
+ let cv=document.getElementById("fxCanvas");
+ if(!cv){cv=document.createElement("canvas");cv.id="fxCanvas";cv.setAttribute("aria-hidden","true");document.body.appendChild(cv)}
+ const dpr=Math.min(devicePixelRatio||1,2);
+ cv.width=innerWidth*dpr;cv.height=innerHeight*dpr;
+ const ctx=cv.getContext("2d");ctx.scale(dpr,dpr);
+ const glyphs={hearts:["❤️","💗","💖"],flames:["🔥"],balloons:["🎈","🎈","🎂"],shake:["😂"],confetti:[]}[kind];
+ const colors=["#2563EB","#EF4444","#F59E0B","#10B981","#8B5CF6","#EC4899"];
+ const parts=Array.from({length:kind==="confetti"?70:22},(_,i)=>({
+  x:Math.random(),delay:Math.random()*.35,speed:.75+Math.random()*.5,
+  phase:Math.random()*6.28,size:22+Math.random()*22,
+  glyph:glyphs[i%Math.max(1,glyphs.length)],color:colors[i%colors.length]}));
+ if(fxAnim)cancelAnimationFrame(fxAnim);
+ const t0=performance.now(),dur=2600;
+ const frame=now=>{const p=(now-t0)/dur;
+  ctx.clearRect(0,0,innerWidth,innerHeight);
+  if(p>=1){fxAnim=null;return}
+  for(const pt of parts){const t=Math.min(1,Math.max(0,(p-pt.delay)/(1-pt.delay)));
+   if(t<=0)continue;
+   const alpha=t<.12?t/.12:t>.8?(1-t)/.2:1;
+   const x=pt.x*innerWidth+Math.sin(t*5+pt.phase)*18;
+   if(kind==="confetti"){const y=-30+t*pt.speed*(innerHeight+60);
+    ctx.save();ctx.globalAlpha=alpha;ctx.fillStyle=pt.color;
+    ctx.translate(x,y);ctx.rotate(t*6+pt.phase);
+    ctx.fillRect(-5,-3,10,6);ctx.restore()}
+   else{const y=(1.05-t*pt.speed*1.15)*innerHeight;
+    ctx.save();ctx.globalAlpha=alpha;ctx.font=pt.size+"px serif";
+    ctx.textAlign="center";ctx.fillText(pt.glyph,x,y);ctx.restore()}}
+  fxAnim=requestAnimationFrame(frame)};
+ fxAnim=requestAnimationFrame(frame)}
+function fxCheckArrivals(chatId,msgs){
+ if(fxKnownChatId!==chatId){fxKnownChatId=chatId;fxKnownIds=null;fxKnownMax=0}
+ if(fxKnownIds===null){fxKnownIds=new Set(msgs.map(m=>m.id));
+  fxKnownMax=Math.max(0,...msgs.map(m=>tsMs(m.createdAt)));return}
+ const fresh=msgs.filter(m=>!fxKnownIds.has(m.id)&&m.senderId!==currentUser.uid&&
+  !m.deletedAt&&tsMs(m.createdAt)>fxKnownMax);
+ for(const m of msgs)fxKnownIds.add(m.id);
+ fxKnownMax=Math.max(fxKnownMax,...msgs.map(m=>tsMs(m.createdAt)));
+ if(fresh.length&&!document.hidden){
+  const hit=[...fresh].reverse().find(m=>(m.type||"text")==="text"&&screenEffectFor(m.text));
+  if(hit)playScreenEffect(screenEffectFor(hit.text))}}
 function listenMessages(){if(messageUnsub)messageUnsub();const chatId=activeChat.id;
  messageUnsub=onSnapshot(query(collection(db,"chats",chatId,"messages"),orderBy("createdAt","desc"),limit(msgLimit)),
   s=>{if(activeChat?.id!==chatId)return;
    messagesLoaded=true;messagesHasMore=s.docs.length>=msgLimit;
    messages=s.docs.map(d=>({id:d.id,...d.data(),
     _pending:d.metadata.hasPendingWrites})).reverse();
+   fxCheckArrivals(chatId,messages);
    renderMessages(messagesHasMore);updateChatSearchMeta();
    if(!document.hidden){const unseen=messages.filter(m=>m.senderId!==currentUser.uid&&!(m.seenBy||[]).includes(currentUser.uid)).map(m=>m.id);
     if(unseen.length)markReceipt(chatId,unseen,"seenBy")}},

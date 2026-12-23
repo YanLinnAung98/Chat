@@ -131,6 +131,10 @@ fun SettingsScreen(
     var keepScreenOnCall by remember {
         mutableStateOf(prefs.getBoolean("keep_screen_on_call", false))
     }
+    // Screen effects (Task 5): ❤️🎉😂🔥🎂 single-emoji arrivals.
+    var screenEffects by remember {
+        mutableStateOf(prefs.getBoolean("screen_effects", true))
+    }
     // Which tone the preview button is currently playing ("ring:<key>" /
     // "msg:<key>"), so the button can offer Stop.
     var previewingKey by remember { mutableStateOf<String?>(null) }
@@ -361,6 +365,15 @@ fun SettingsScreen(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
                     )
                 }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            SettingsSwitch(
+                "မျက်နှာပြင် effect များ",
+                "❤️ 🎉 😂 🔥 🎂 တစ်လုံးတည်း ရောက်လာလျှင် effect ပြရန်",
+                screenEffects
+            ) {
+                screenEffects = it
+                prefs.edit().putBoolean("screen_effects", it).apply()
             }
         }
 
