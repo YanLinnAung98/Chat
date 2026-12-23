@@ -119,7 +119,7 @@ internal fun rememberOwnConnection(): OwnConnection {
         fun evaluate() {
             state = runCatching {
                 val network = cm?.activeNetwork
-                val caps = network?.let { cm.getNetworkCapabilities(it) }
+                val caps = network?.let { cm?.getNetworkCapabilities(it) }
                 when {
                     caps == null -> OwnConnection.OFFLINE
                     caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ->
