@@ -96,22 +96,16 @@ android {
 // processed by tools/process_sounds.py and stored base64-encoded in
 // app/src/main/sounds/*.mp3.b64 (the push tooling is text-only); decoded
 // into res/raw at build time.
-val decodeSounds = tasks.register("decodeSounds") {
+val decodeSounds = tasks.register<Exec>("decodeSounds") {
     val srcDir = layout.projectDirectory.dir("src/main/sounds")
     val outDir = layout.buildDirectory.dir("generated/sounds/res/raw")
     inputs.dir(srcDir)
     outputs.dir(outDir)
-    doLast {
-        val out = outDir.get().asFile
-        out.mkdirs()
-        srcDir.asFile.listFiles()
-            ?.filter { it.name.endsWith(".mp3.b64") }
-            ?.forEach { f ->
-                val bytes = java.util.Base64.getMimeDecoder()
-                    .decode(f.readText())
-                out.resolve(f.name.removeSuffix(".b64")).writeBytes(bytes)
-            }
-    }
+    commandLine(
+        "python3", "-c",
+        "import base64,pathlib,sys; src=pathlib.Path(sys.argv[1]); out=pathlib.Path(sys.argv[2]); out.mkdir(parents=True,exist_ok=True); [ (out/f.name[:-4]).write_bytes(base64.b64decode(f.read_text())) for f in sorted(src.glob('*.mp3.b64')) ]",
+        srcDir.asFile.absolutePath, outDir.get().asFile.absolutePath
+    )
 }
 tasks.named("preBuild") { dependsOn(decodeSounds) }
 // Generated res/raw must exist before resource merging/linking.
