@@ -8,6 +8,7 @@ import {
 } from "@firebase/rules-unit-testing";
 import {
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   runTransaction,
@@ -688,6 +689,46 @@ test("reactions and receipts still work on v0.3.0-shaped messages", async () => 
     "reactions.callee": "👍",
     seenBy: ["caller", "callee"],
     deliveredTo: ["caller", "callee"]
+  }));
+});
+
+test("any single emoji reaction allowed, bounded and own-uid only (Task 7)", async () => {
+  await seedBase();
+  await seedMessage();
+  const ref = (db) => doc(db, "chats/direct-1/messages/message-1");
+  // Arbitrary emoji beyond the old 8, incl. skin tone and ZWJ sequence.
+  await assertSucceeds(updateDoc(ref(dbFor("callee")), {
+    "reactions.callee": "🎉"
+  }));
+  await assertSucceeds(updateDoc(ref(dbFor("callee")), {
+    "reactions.callee": "👍🏽"
+  }));
+  await assertSucceeds(updateDoc(ref(dbFor("callee")), {
+    "reactions.callee": "👨‍👩‍👧"
+  }));
+  // Removal via deleteField and via empty string both allowed.
+  await assertSucceeds(updateDoc(ref(dbFor("callee")), {
+    "reactions.callee": deleteField()
+  }));
+  await assertSucceeds(updateDoc(ref(dbFor("callee")), {
+    "reactions.callee": ""
+  }));
+  // Long string, whitespace text, and non-string values denied.
+  await assertFails(updateDoc(ref(dbFor("callee")), {
+    "reactions.callee": "🎉".repeat(20)
+  }));
+  await assertFails(updateDoc(ref(dbFor("callee")), {
+    "reactions.callee": "hello world"
+  }));
+  await assertFails(updateDoc(ref(dbFor("callee")), {
+    "reactions.callee": 42
+  }));
+  // Cannot set or clear another member's reaction.
+  await assertFails(updateDoc(ref(dbFor("callee")), {
+    "reactions.caller": "🎉"
+  }));
+  await assertFails(updateDoc(ref(dbFor("outsider")), {
+    "reactions.outsider": "🎉"
   }));
 });
 

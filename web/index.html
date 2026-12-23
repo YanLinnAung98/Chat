@@ -544,7 +544,7 @@ async function withLastMessageIdFallback(write){
    is silent (overlay still pulses) and starts ringing on the first click
    anywhere except Accept/Decline/Hang-up. One-shot tones never queue while
    suspended, so no stale tone bursts out after a later click. */
-const WEB_VERSION="0.7.7";
+const WEB_VERSION="0.7.8";
 const VOICES={
  chime:{type:"sine",attack:.01,partials:[[1,1,1],[2,.32,.6],[3,.1,.35]]},
  pluck:{type:"triangle",attack:.006,partials:[[1,1,1],[2,.25,.5],[3,.08,.3]]},
@@ -1397,10 +1397,7 @@ $("emojiRow").innerHTML=COMPOSER_EMOJIS.map(em=>
 $("emojiRow").querySelectorAll("[data-emoji-insert]").forEach(b=>
  b.onclick=()=>insertEmojiAtCursor(b.dataset.emojiInsert));
 let emojiPickerEl=null,emojiPickerLoading=false;
-async function ensureEmojiPicker(){
- if(emojiPickerEl||emojiPickerLoading)return;
- emojiPickerLoading=true;
- try{
+async function makeEmojiPicker(onPick){
   await import("https://cdn.jsdelivr.net/npm/emoji-picker-element@1.30.2/index.js");
   const picker=document.createElement("emoji-picker");
   picker.i18n={
@@ -1422,7 +1419,13 @@ async function ensureEmojiPicker(){
    skinToneLabel:"အသားအရောင် ရွေးရန် (လက်ရှိ {skinTone})",
    skinTones:["ပုံမှန်","အဖျော့","အဖျော့အလတ်","အလတ်","အရင့်အလတ်","အရင့်"]};
   picker.addEventListener("emoji-click",e=>{
-   if(e.detail&&e.detail.unicode)insertEmojiAtCursor(e.detail.unicode)});
+   if(e.detail&&e.detail.unicode)onPick(e.detail.unicode)});
+  return picker}
+async function ensureEmojiPicker(){
+ if(emojiPickerEl||emojiPickerLoading)return;
+ emojiPickerLoading=true;
+ try{
+  const picker=await makeEmojiPicker(insertEmojiAtCursor);
   $("emojiPickerWrap").appendChild(picker);
   emojiPickerEl=picker;
   if(!$("emojiPickerWrap").classList.contains("hidden"))
@@ -1505,7 +1508,7 @@ function renderMessages(hasMore){const box=$("messages");if(!activeChat)return;
       ${mine?`<button data-act="edit" data-id="${esc(m.id)}" title="${m.type==="image"?"caption ပြင်ရန်":"ပြင်ရန်"}" aria-label="${m.type==="image"?"caption ပြင်ရန်":"ပြင်ရန်"}">✎</button>
       <button data-act="delete" data-id="${esc(m.id)}" title="ဖျက်ရန်" aria-label="ဖျက်ရန်">🗑</button>`:""}
      </div>`:""}
-    ${emojiFor===m.id?`<div class="emoji-bar" role="group" aria-label="တုံ့ပြန်မှု ရွေးရန်">${EMOJIS.map(em=>`<button data-pick="${esc(m.id)}" data-emoji="${em}" aria-label="${esc(REACTION_LABELS[em]||em)}${reactions[currentUser.uid]===em?" (ရွေးထားသည်)":""}" title="${esc(REACTION_LABELS[em]||em)}">${em}</button>`).join("")}</div>`:""}
+    ${emojiFor===m.id?`<div class="emoji-bar" role="group" aria-label="တုံ့ပြန်မှု ရွေးရန်">${EMOJIS.map(em=>`<button data-pick="${esc(m.id)}" data-emoji="${em}" aria-label="${esc(REACTION_LABELS[em]||em)}${reactions[currentUser.uid]===em?" (ရွေးထားသည်)":""}" title="${esc(REACTION_LABELS[em]||em)}">${em}</button>`).join("")}<button data-pick-more="${esc(m.id)}" aria-label="အခြား emoji ရွေးရန်" title="အခြား emoji…">＋</button></div>`:""}
     <div class="bubble${emojiOnly?" emoji-only":""}"${emojiOnly?` data-mid="${esc(m.id)}" data-ms="${ms}" title="လှုပ်ရှားမှု ပြန်ကြည့်ရန် နှိပ်ပါ"`:''}>
      ${!mine&&activeChat.type==="group"&&!grouped?`<div class="sender-name">${esc(senderName)}</div>`:""}
      ${m.replyToText&&!deleted?`<button type="button" class="reply-quote" data-quote="${esc(m.replyToMessageId||"")}" aria-label="မူရင်း message သို့ သွားရန်">↪ ${esc(m.replyToText)}</button>`:""}
@@ -1523,6 +1526,7 @@ function renderMessages(hasMore){const box=$("messages");if(!activeChat)return;
  const older=$("loadOlder");if(older)older.onclick=()=>{msgLimit+=100;listenMessages()};
  box.querySelectorAll("[data-act]").forEach(b=>b.onclick=()=>messageAction(b.dataset.act,b.dataset.id));
  box.querySelectorAll("[data-pick]").forEach(b=>b.onclick=()=>setReaction(b.dataset.pick,b.dataset.emoji));
+ box.querySelectorAll("[data-pick-more]").forEach(b=>b.onclick=()=>openReactionPicker(b.dataset.pickMore));
  box.querySelectorAll("[data-react]").forEach(b=>b.onclick=()=>setReaction(b.dataset.react,b.dataset.emoji));
  box.querySelectorAll("[data-quote]").forEach(b=>b.onclick=()=>{
   if(b.dataset.quote&&jumpToMessageId(b.dataset.quote))return;
@@ -1563,7 +1567,20 @@ function messageAction(act,id){const m=messages.find(x=>x.id===id);if(!m)return;
     if(m.type==="image"&&m.imagePath)
      deleteObject(storageRef(storage,m.imagePath)).catch(()=>{})}
    catch(e){toast(friendlyError(e))}})}}
-async function setReaction(id,emoji){emojiFor=null;const m=messages.find(x=>x.id===id);
+/* Task 7: any emoji from the full picker as a reaction. */
+async function openReactionPicker(id){
+ emojiFor=null;
+ openModal("တုံ့ပြန်မှု emoji ရွေးရန်",'<div id="reactionPickerWrap"><p style="color:var(--muted);font-size:14px">ဖွင့်နေသည်…</p></div>');
+ try{
+  const picker=await makeEmojiPicker(em=>{closeModal();setReaction(id,em)});
+  const wrap=$("reactionPickerWrap");if(!wrap)return;
+  wrap.innerHTML="";wrap.appendChild(picker);
+ }catch(err){
+  const wrap=$("reactionPickerWrap");
+  if(wrap)wrap.innerHTML='<p style="color:var(--muted);font-size:14px">Emoji စာရင်း ဖွင့်၍ မရပါ။ Internet စစ်ပြီး ပြန်ကြိုးစားပါ။</p>'}}
+async function setReaction(id,emoji){emojiFor=null;
+ if(!emoji||emoji.length>32||/\s/.test(emoji))return;
+ const m=messages.find(x=>x.id===id);
  const current=m?.reactions?.[currentUser.uid];
  try{const {deleteField}=await import("https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js");
   await updateDoc(doc(db,"chats",activeChat.id,"messages",id),

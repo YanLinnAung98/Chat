@@ -355,8 +355,18 @@ service cloud.firestore {
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['reactions'])
             || (request.resource.data.get('reactions', {}).diff(resource.data.get('reactions', {}))
                 .affectedKeys().hasOnly([request.auth.uid])
+              // v0.7.8 (Task 7): any single emoji reaction. Firestore
+              // rules cannot validate "is one emoji", so bound the
+              // value instead: own uid only (above), a string of at
+              // most 32 chars (longest ZWJ/skin-tone sequences are
+              // ~11 code points), no whitespace. ''/absent = removed.
+              && request.resource.data.get('reactions', {}) is map
               && request.resource.data.get('reactions', {}).get(request.auth.uid, '')
-                in ['', '👍', '❤️', '😂', '😮', '😢', '😡', '🙏', '🔥']))
+                is string
+              && request.resource.data.get('reactions', {}).get(request.auth.uid, '')
+                .size() <= 32
+              && !request.resource.data.get('reactions', {}).get(request.auth.uid, '')
+                .matches('.*\\s.*')))
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['deliveredTo'])
             || (request.resource.data.deliveredTo is list
               && request.resource.data.deliveredTo.size() <= 10

@@ -130,6 +130,28 @@ internal fun ReactionPickerMenu(
     onDismiss: () -> Unit,
     onPick: (String) -> Unit
 ) {
+    var fullPickerOpen by remember { mutableStateOf(false) }
+    if (fullPickerOpen) {
+        // Task 7: any emoji from the full picker as a reaction.
+        Dialog(onDismissRequest = { fullPickerOpen = false }) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth().padding(8.dp)
+            ) {
+                Column(Modifier.padding(12.dp)) {
+                    Text(
+                        "တုံ့ပြန်မှု emoji ရွေးရန်",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    FullEmojiPicker(onPick = { emoji ->
+                        fullPickerOpen = false
+                        onPick(emoji)
+                    })
+                }
+            }
+        }
+    }
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss
@@ -156,6 +178,13 @@ internal fun ReactionPickerMenu(
                 }
             }
         }
+        DropdownMenuItem(
+            text = { Text("အခြား emoji…") },
+            leadingIcon = {
+                Icon(Icons.Default.Add, contentDescription = null)
+            },
+            onClick = { fullPickerOpen = true }
+        )
     }
 }
 

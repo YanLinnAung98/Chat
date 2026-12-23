@@ -365,7 +365,7 @@ internal fun MessageComposer(
  * Burmese keywords; while searching, results replace the picker grid.
  */
 @Composable
-private fun FullEmojiPicker(onPick: (String) -> Unit) {
+internal fun FullEmojiPicker(onPick: (String) -> Unit) {
     var query by remember { mutableStateOf("") }
     Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
         Surface(
