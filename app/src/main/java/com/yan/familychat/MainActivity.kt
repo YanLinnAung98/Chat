@@ -256,15 +256,23 @@ class MainActivity : ComponentActivity() {
                         ?: if (prefs.getBoolean("dark_mode", false)) "dark" else "light"
                 )
             }
+            var appStyle by remember {
+                mutableStateOf(prefs.getString("app_style", "classic") ?: "classic")
+            }
             val darkMode = when (themeMode) {
                 "dark" -> true
                 "light" -> false
                 else -> isSystemInDarkTheme()
             }
-            FamilyChatTheme(darkMode) {
+            FamilyChatTheme(darkMode, appStyle) {
                 AuthGate(
                     darkMode = darkMode,
                     themeMode = themeMode,
+                    appStyle = appStyle,
+                    onAppStyleChange = { style ->
+                        appStyle = style
+                        prefs.edit().putString("app_style", style).apply()
+                    },
                     deepLink = pendingDeepLink.value,
                     onDeepLinkConsumed = { pendingDeepLink.value = null }
                 ) { mode ->
@@ -325,13 +333,21 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun FamilyChatTheme(darkMode: Boolean, content: @Composable () -> Unit) {
+private fun FamilyChatTheme(
+    darkMode: Boolean,
+    appStyle: String = "classic",
+    content: @Composable () -> Unit
+) {
+    val base = if (darkMode) DarkScheme else LightScheme
     MaterialTheme(
-        colorScheme = if (darkMode) DarkScheme else LightScheme,
+        colorScheme = if (appStyle == "glass") glassScheme(base, darkMode) else base,
         typography = FamilyTypography,
-        shapes = FamilyShapes,
-        content = content
-    )
+        shapes = FamilyShapes
+    ) {
+        CompositionLocalProvider(LocalAppStyle provides appStyle) {
+            if (appStyle == "glass") GlassBackground(darkMode, content) else content()
+        }
+    }
 }
 
 /** Burmese-first mapping for the common account errors users actually hit. */
@@ -341,6 +357,8 @@ private fun burmeseAuthError(e: Exception): String = burmeseAccountError(e)
 private fun AuthGate(
     darkMode: Boolean,
     themeMode: String,
+    appStyle: String = "classic",
+    onAppStyleChange: (String) -> Unit = {},
     deepLink: FamilyChatDeepLink?,
     onDeepLinkConsumed: () -> Unit,
     onThemeModeChange: (String) -> Unit
@@ -382,7 +400,7 @@ private fun AuthGate(
 
     when {
         currentUser == null -> AuthScreen()
-        profileState == "ready" -> FamilyChatApp(darkMode, themeMode, onThemeModeChange, deepLink, onDeepLinkConsumed)
+        profileState == "ready" -> FamilyChatApp(darkMode, themeMode, onThemeModeChange, deepLink, onDeepLinkConsumed, appStyle, onAppStyleChange)
         profileState == "incomplete" -> ProfileRecoveryScreen(
             initialUsername = currentUser?.email?.substringBefore("@").orEmpty(),
             onCompleted = { profileState = "ready" },
@@ -719,7 +737,9 @@ private fun FamilyChatApp(
     themeMode: String,
     onThemeModeChange: (String) -> Unit,
     deepLink: FamilyChatDeepLink?,
-    onDeepLinkConsumed: () -> Unit
+    onDeepLinkConsumed: () -> Unit,
+    appStyle: String = "classic",
+    onAppStyleChange: (String) -> Unit = {}
 ) {
     val auth = remember { FirebaseAuth.getInstance() }
     val uid = auth.currentUser?.uid ?: return
@@ -1876,6 +1896,8 @@ private fun FamilyChatApp(
             }
             else -> SettingsScreen(
                 darkMode, themeMode, onThemeModeChange,
+                appStyle = appStyle,
+                onAppStyleChange = onAppStyleChange,
                 ownPresenceHidden = hideLastSeen,
                 presenceDenied = presenceUnavailable,
                 modifier = Modifier.padding(padding)

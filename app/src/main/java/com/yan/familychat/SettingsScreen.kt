@@ -120,6 +120,8 @@ fun SettingsScreen(
     darkMode: Boolean,
     themeMode: String,
     onThemeModeChange: (String) -> Unit,
+    appStyle: String = "classic",
+    onAppStyleChange: (String) -> Unit = {},
     // Own presence state (v0.7.2): hidden via the Profile toggle, or
     // unavailable because Firestore denied presence read/write (rules
     // not published). Shown live in the privacy group below.
@@ -313,6 +315,25 @@ fun SettingsScreen(
         }
 
         SettingsGroup("အသွင်အပြင်") {
+            Text(
+                "Theme ပုံစံ",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            SettingsChoiceRow(
+                options = listOf(
+                    "classic" to "Classic (ပုံမှန်)",
+                    "glass" to "Liquid Glass 🫧"
+                ),
+                selectedKey = appStyle,
+                onSelect = onAppStyleChange
+            )
+            Text(
+                "Liquid Glass က ဖန်သားအကြည် ကတ်များနှင့် အရောင်ပျော့ နောက်ခံပုံစံ ဖြစ်သည်။ အလင်း/အမှောင် မုဒ်နှင့် တွဲသုံးနိုင်သည်။",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Text(
                 "အရောင်မုဒ်",
                 style = MaterialTheme.typography.titleSmall,

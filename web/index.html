@@ -326,6 +326,19 @@ body.dark emoji-picker{--background:#111827;--border-color:#374151;--input-borde
  .bubble-wrap{max-width:82%}
  .composer-wrap{padding:8px 10px max(10px,env(safe-area-inset-bottom))}
 }
+
+/* Liquid Glass theme (Settings → Theme ပုံစံ): real backdrop blur on web. */
+body.glass{--bg:transparent;--panel:rgba(255,255,255,.42);--panel2:rgba(255,255,255,.30);--input:rgba(255,255,255,.45);--line:rgba(255,255,255,.65);--soft:rgba(255,255,255,.38);--bubble:rgba(255,255,255,.48);--accent-soft:rgba(219,234,254,.65);--shadow:0 8px 32px rgba(60,60,120,.20)}
+body.glass.dark{--panel:rgba(15,23,42,.52);--panel2:rgba(30,41,59,.42);--input:rgba(30,41,59,.48);--line:rgba(255,255,255,.22);--soft:rgba(30,41,59,.42);--bubble:rgba(30,41,59,.50);--accent-soft:rgba(30,58,95,.65);--shadow:0 8px 32px rgba(0,0,0,.35)}
+body.glass{background:linear-gradient(160deg,#a8c8ff,#d6b8ff 38%,#ffb8d1 68%,#ffe3b3) fixed}
+body.glass.dark{background:linear-gradient(160deg,#0b1e3f,#2a1b4e 38%,#4a1638 68%,#3a2a10) fixed}
+body.glass::before{content:"";position:fixed;inset:0;pointer-events:none;background:radial-gradient(55vw 55vw at 5% 2%,rgba(91,140,255,.50),transparent 70%),radial-gradient(55vw 55vw at 102% 82%,rgba(255,122,184,.45),transparent 70%),radial-gradient(44vw 44vw at 18% 102%,rgba(123,224,195,.42),transparent 70%)}
+body.glass .shell,body.glass .sidebar,body.glass .main,body.glass .modal,body.glass .menu,body.glass .auth-wrap,body.glass .topbar,body.glass .composer textarea,body.glass .search,body.glass .field,body.glass .icon-btn,body.glass .bubble,body.glass .chat-item.active,body.glass .emoji-row,body.glass #emojiPickerWrap,body.glass .call-overlay{backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%)}
+body.glass .shell{border-color:rgba(255,255,255,.65);box-shadow:0 8px 32px rgba(60,60,120,.20),inset 0 1px 0 rgba(255,255,255,.85)}
+body.glass .icon-btn,body.glass .emoji-btn{border-radius:50%}
+body.glass .search,body.glass .composer textarea{border-radius:999px}
+body.glass .chat-item{border-radius:20px}
+body.glass .mine .bubble{background:linear-gradient(135deg,rgba(59,130,246,.88),rgba(37,99,235,.92));border:1px solid rgba(255,255,255,.5)}
 </style>
 </head>
 <body>
@@ -543,7 +556,7 @@ async function withLastMessageIdFallback(write){
    gesture (pointerdown/keydown). A call that rings before any gesture
    is silent (overlay still pulses) and starts ringing on the first click
    anywhere except Accept/Decline/Hang-up. */
-const WEB_VERSION="0.7.11";
+const WEB_VERSION="0.7.12";
 const RINGTONES={
  ring2:{label:"မြည်သံ ၂ (ပုံမှန်)",file:"sounds/ringtone_2.mp3"},
  ring1:{label:"မြည်သံ ၁",file:"sounds/ringtone_1.mp3"},
@@ -1769,7 +1782,37 @@ $("logoutBtn").onclick=()=>confirmModal("အကောင့်မှ ထွက�
   if(callState)await endCall("ended").catch(()=>{});
   await signOut(auth)},"ထွက်ရန်");
 function applyTheme(){const dark=localStorage.getItem("fc-theme")==="dark";
- document.body.classList.toggle("dark",dark);$("themeBtn").textContent=dark?"☀":"☾"}
+ document.body.classList.toggle("dark",dark);
+ document.body.classList.toggle("glass",localStorage.getItem("fc-app-style")==="glass");
+ $("themeBtn").textContent=dark?"☀":"☾"}
+function switchRow(key,label,desc,on){return `<label style="display:flex;gap:12px;align-items:flex-start;padding:10px 0;cursor:pointer">
+ <input type="checkbox" data-toggle="${key}" ${on?"checked":""} style="width:20px;height:20px;flex:0 0 20px;margin-top:2px">
+ <span><b style="font-size:14px">${label}</b><br><span style="color:var(--muted);font-size:12px">${desc}</span></span></label>`}
+$("settingsBtn").onclick=()=>{const glass=localStorage.getItem("fc-app-style")==="glass";
+ const dark=localStorage.getItem("fc-theme")==="dark";
+ openModal("ဆက်တင်များ",`
+  <div class="set-group"><h3>အသွင်အပြင်</h3>
+  <p style="color:var(--muted);font-size:13px;margin:0 0 10px">Theme ပုံစံ ရွေးပါ။ ချက်ချင်း သက်ရောက်ပြီး ဒီ browser မှာ သိမ်းထားမည်။</p>
+  <div style="display:flex;gap:10px;flex-wrap:wrap">
+   <button type="button" class="primary" id="styleClassic" style="flex:1;min-height:48px;${glass?"background:var(--soft);color:var(--ink)":""}">Classic (ပုံမှန်)</button>
+   <button type="button" class="primary" id="styleGlass" style="flex:1;min-height:48px;${glass?"":"background:var(--soft);color:var(--ink)"}">Liquid Glass 🫧</button>
+  </div>
+  ${switchRow("dark-mode","အမှောင် မုဒ်","Liquid Glass နှင့်လည်း တွဲသုံးနိုင်သည်။",dark)}
+  ${switchRow("screen-effects","Screen effects","❤️🎉😂🔥🎂 emoji ရောက်လာချိန် effect ပြရန်။",screenEffectsOn)}
+  ${switchRow("sound","အသံများ","မြည်သံနှင့် message အသံများ။",soundOn)}
+  <p class="hint">Web ဗားရှင်း ${WEB_VERSION}</p></div>`);
+ const setStyle=v=>{localStorage.setItem("fc-app-style",v);applyTheme();$("settingsBtn").onclick()};
+ $("styleClassic").onclick=()=>setStyle("classic");
+ $("styleGlass").onclick=()=>setStyle("glass");
+ const body=$("modalBody");
+ body.querySelector('[data-toggle="dark-mode"]').onchange=e=>{
+  localStorage.setItem("fc-theme",e.target.checked?"dark":"light");applyTheme()};
+ body.querySelector('[data-toggle="screen-effects"]').onchange=e=>{
+  screenEffectsOn=e.target.checked;
+  localStorage.setItem("fc-screen-effects",screenEffectsOn?"on":"off")};
+ body.querySelector('[data-toggle="sound"]').onchange=e=>{
+  soundOn=e.target.checked;localStorage.setItem("fc-sound",soundOn?"on":"off");
+  if(!soundOn)stopRing()}};
 $("themeBtn").onclick=()=>{document.body.classList.toggle("dark");
  localStorage.setItem("fc-theme",document.body.classList.contains("dark")?"dark":"light");applyTheme()};
 applyTheme();
