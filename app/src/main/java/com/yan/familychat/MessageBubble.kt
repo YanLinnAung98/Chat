@@ -32,6 +32,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -673,7 +674,7 @@ private fun LinkifiedText(
         style = style.copy(color = color),
         onTextLayout = { layout = it },
         modifier = Modifier.pointerInput(text) {
-            androidx.compose.foundation.gestures.detectTapGestures(
+            detectTapGestures(
                 onTap = { pos ->
                     val offset = layout?.getOffsetForPosition(pos) ?: -1
                     val link = if (offset >= 0) {
