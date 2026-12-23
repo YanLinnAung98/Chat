@@ -158,13 +158,13 @@ dependencies {
 // (push tooling is text-only) and decoded into mipmap-nodpi.
 val decodeIcons = tasks.register<Exec>("decodeIcons") {
     val srcDir = layout.projectDirectory.dir("src/main/icons")
-    val outDir = layout.buildDirectory.dir("generated/icons/res/mipmap-nodpi")
+    val outDir = layout.projectDirectory.dir("src/main/res/mipmap-nodpi")
     inputs.dir(srcDir)
     outputs.dir(outDir)
     commandLine(
         "python3", "-c",
         "import base64,pathlib,sys; src=pathlib.Path(sys.argv[1]); out=pathlib.Path(sys.argv[2]); out.mkdir(parents=True,exist_ok=True); [ (out/f.name[:-4]).write_bytes(base64.b64decode(f.read_text())) for f in sorted(src.glob('*.png.b64')) ]",
-        srcDir.asFile.absolutePath, outDir.get().asFile.absolutePath
+        srcDir.asFile.absolutePath, outDir.asFile.absolutePath
     )
 }
 tasks.named("preBuild") { dependsOn(decodeIcons) }
