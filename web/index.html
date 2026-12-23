@@ -368,6 +368,25 @@ body.glass .bubble{border:1px solid var(--line)}
 body.glass .search{border:1px solid var(--line)}
 body.glass .person-item,body.glass .settings-card,body.glass .profile-card{border-radius:24px;background:var(--panel);border:1px solid var(--line);margin:10px 12px}
 body.glass .mine .bubble{background:linear-gradient(135deg,rgba(59,130,246,.88),rgba(37,99,235,.92));border:1px solid rgba(255,255,255,.5)}
+/* Dialogs/menus nearly opaque in glass: background text must never
+   show through (Yan screenshot 2026-12-23). */
+body.glass .modal,body.glass .menu{background:rgba(255,255,255,.96)}
+body.glass.dark .modal,body.glass.dark .menu{background:rgba(30,34,51,.97)}
+body.glass .modal-back{background:rgba(10,12,30,.55)}
+/* Motion (Yan 2026-12-23): press scale, dialog pop, view slide. */
+button,.icon-btn,.chat-item,.person-item{transition:transform .16s cubic-bezier(.34,1.56,.64,1),background .2s}
+button:active,.icon-btn:active{transform:scale(.92)}
+.chat-item:active,.person-item:active{transform:scale(.985)}
+.modal{animation:modalPop .28s cubic-bezier(.34,1.4,.64,1)}
+@keyframes modalPop{from{opacity:0;transform:scale(.92) translateY(14px)}to{opacity:1;transform:none}}
+.main{animation:viewIn .3s ease-out}
+@keyframes viewIn{from{opacity:0;transform:translateX(26px)}to{opacity:1;transform:none}}
+.bubble{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:manipulation}
+.own-dot{width:12px;height:12px;border-radius:50%;background:#9ca3af;border:2px solid rgba(255,255,255,.85);display:inline-block;vertical-align:middle;margin-left:10px;cursor:pointer;transition:background .3s}
+.own-dot.online{background:#22c55e}.own-dot.connecting{background:#f59e0b}
+.own-dot-label{font-size:13px;font-weight:600;color:var(--muted);margin-left:6px;display:none}
+.own-dot-label.show{display:inline}
+@media(prefers-reduced-motion:reduce){button,.icon-btn,.chat-item,.person-item{transition:none}.modal,.main{animation:none}button:active,.icon-btn:active,.chat-item:active{transform:none}}
 </style>
 </head>
 <body>
@@ -389,7 +408,7 @@ body.glass .mine .bubble{background:linear-gradient(135deg,rgba(59,130,246,.88),
 
 <div id="appPage" class="hidden"><div class="shell" id="shell">
  <aside class="sidebar">
-  <div class="side-head"><div class="brand">Family Chat</div><button class="icon-btn" id="newChat" aria-label="စကားဝိုင်းအသစ်" title="စကားဝိုင်းအသစ်">+</button></div>
+  <div class="side-head"><div class="brand">Family Chat<span class="own-dot connecting" id="ownDot" role="button" aria-label="ချိတ်ဆက်နေသည်…"></span><span class="own-dot-label" id="ownDotLabel"></span></div><button class="icon-btn" id="newChat" aria-label="စကားဝိုင်းအသစ်" title="စကားဝိုင်းအသစ်">+</button></div>
   <div class="side-tools"><input class="search" id="search" placeholder="ရှာဖွေရန်" aria-label="ရှာဖွေရန်"></div>
   <div id="usersError" class="notice error hidden" style="margin:0 16px 12px"></div>
   <div class="section-label">စကားဝိုင်းများ</div><div class="chat-list" id="chatList"></div>
@@ -585,7 +604,7 @@ async function withLastMessageIdFallback(write){
    gesture (pointerdown/keydown). A call that rings before any gesture
    is silent (overlay still pulses) and starts ringing on the first click
    anywhere except Accept/Decline/Hang-up. */
-const WEB_VERSION="0.7.14";
+const WEB_VERSION="0.7.15";
 const RINGTONES={
  ring2:{label:"မြည်သံ ၂ (ပုံမှန်)",file:"sounds/ringtone_2.mp3"},
  ring1:{label:"မြည်သံ ၁",file:"sounds/ringtone_1.mp3"},
@@ -1873,6 +1892,13 @@ function applyTheme(){const dark=localStorage.getItem("fc-theme")==="dark";
 function switchRow(key,label,desc,on){return `<label style="display:flex;gap:12px;align-items:flex-start;padding:10px 0;cursor:pointer">
  <input type="checkbox" data-toggle="${key}" ${on?"checked":""} style="width:20px;height:20px;flex:0 0 20px;margin-top:2px">
  <span><b style="font-size:14px">${label}</b><br><span style="color:var(--muted);font-size:12px">${desc}</span></span></label>`}
+/* Own connection dot (Yan 2026-12-23): green = line up. */
+function paintOwnDot(){const d=$("ownDot"),l=$("ownDotLabel");if(!d)return;
+ const on=navigator.onLine;d.className="own-dot "+(on?"online":"");
+ const label=on?"အွန်လိုင်း":"လိုင်းမရ";d.setAttribute("aria-label",label);l.textContent=label}
+addEventListener("online",paintOwnDot);addEventListener("offline",paintOwnDot);
+$("ownDot")?.addEventListener("click",()=>{$("ownDotLabel")?.classList.toggle("show");paintOwnDot()});
+paintOwnDot();
 $("settingsBtn").onclick=()=>{const glass=localStorage.getItem("fc-app-style")==="glass";
  const dark=localStorage.getItem("fc-theme")==="dark";
  openModal("ဆက်တင်များ",`

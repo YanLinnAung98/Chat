@@ -78,13 +78,17 @@ internal fun glassScheme(base: ColorScheme, darkMode: Boolean): ColorScheme =
         surfaceDim = Color.White.copy(alpha = 0.35f),
         surfaceContainerLowest = Color.White.copy(alpha = 0.62f),
         surfaceContainerLow = Color.White.copy(alpha = 0.50f),
-        surfaceContainer = Color.White.copy(alpha = 0.45f),
-        surfaceContainerHigh = Color.White.copy(alpha = 0.40f),
-        surfaceContainerHighest = Color.White.copy(alpha = 0.36f),
+        // Dialogs/menus/sheets sit on surfaceContainer(High): nearly
+        // opaque so background text never shows through (Yan screenshot
+        // 2026-12-23: "လူရှာရန်" dialog unreadable over chat rows).
+        surfaceContainer = Color.White.copy(alpha = 0.94f),
+        surfaceContainerHigh = Color.White.copy(alpha = 0.96f),
+        surfaceContainerHighest = Color.White.copy(alpha = 0.97f),
         primaryContainer = Color(0xFFDBEAFE).copy(alpha = 0.65f),
         secondaryContainer = Color.White.copy(alpha = 0.45f),
         outlineVariant = Color.White.copy(alpha = 0.65f),
-        outline = Color(0xFF6B7280).copy(alpha = 0.55f)
+        outline = Color(0xFF6B7280).copy(alpha = 0.55f),
+        scrim = Color.Black.copy(alpha = 0.55f)
     ) else base.copy(
         background = Color.Transparent,
         surface = Color.White.copy(alpha = 0.10f),
@@ -93,13 +97,14 @@ internal fun glassScheme(base: ColorScheme, darkMode: Boolean): ColorScheme =
         surfaceDim = Color.White.copy(alpha = 0.06f),
         surfaceContainerLowest = Color(0xFF0B1026).copy(alpha = 0.55f),
         surfaceContainerLow = Color.White.copy(alpha = 0.09f),
-        surfaceContainer = Color.White.copy(alpha = 0.11f),
-        surfaceContainerHigh = Color.White.copy(alpha = 0.14f),
-        surfaceContainerHighest = Color.White.copy(alpha = 0.18f),
+        surfaceContainer = Color(0xFF1E2233).copy(alpha = 0.96f),
+        surfaceContainerHigh = Color(0xFF232840).copy(alpha = 0.97f),
+        surfaceContainerHighest = Color(0xFF2A3050).copy(alpha = 0.98f),
         primaryContainer = Color(0xFF1E3A5F).copy(alpha = 0.65f),
         secondaryContainer = Color(0xFF1F2937).copy(alpha = 0.50f),
         outlineVariant = Color.White.copy(alpha = 0.28f),
-        outline = Color(0xFF9CA3AF).copy(alpha = 0.55f)
+        outline = Color(0xFF9CA3AF).copy(alpha = 0.55f),
+        scrim = Color.Black.copy(alpha = 0.65f)
     )
 
 /** Soft gradient + colour blobs matching the design shown to Yan. */

@@ -1092,7 +1092,14 @@ internal fun ChatScreen(
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onBack) {
+                val backSource = remember {
+                    androidx.compose.foundation.interaction.MutableInteractionSource()
+                }
+                IconButton(
+                    onClick = onBack,
+                    interactionSource = backSource,
+                    modifier = Modifier.pressScale(backSource)
+                ) {
                     Icon(
                         Icons.Default.KeyboardArrowLeft,
                         contentDescription = "နောက်သို့ ပြန်ရန်",

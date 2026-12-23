@@ -458,14 +458,28 @@ internal fun MessageBubble(
                                         LinkifiedText(
                                             text = message.caption,
                                             color = bubbleTextColor,
-                                            style = bubbleTextStyle
+                                            style = bubbleTextStyle,
+                                            onTap = { onTap() },
+                                            onDoubleTap = onDoubleTap,
+                                            onLongPress = {
+                                                haptic.performHapticFeedback(
+                                                    androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress
+                                                ); onLongClick()
+                                            }
                                         )
                                     }
                                 } else {
                                     LinkifiedText(
                                         text = message.text,
                                         color = bubbleTextColor,
-                                        style = bubbleTextStyle
+                                        style = bubbleTextStyle,
+                                        onTap = { onTap() },
+                                        onDoubleTap = onDoubleTap,
+                                        onLongPress = {
+                                            haptic.performHapticFeedback(
+                                                androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress
+                                            ); onLongClick()
+                                        }
                                     )
                                 }
                             }
@@ -604,7 +618,14 @@ private val LinkPattern = Regex(
  * renders as plain text (no HTML, so nothing can inject markup).
  */
 @Composable
-private fun LinkifiedText(text: String, color: Color, style: TextStyle) {
+private fun LinkifiedText(
+    text: String,
+    color: Color,
+    style: TextStyle,
+    onTap: () -> Unit = {},
+    onDoubleTap: () -> Unit = {},
+    onLongPress: () -> Unit = {}
+) {
     val context = LocalContext.current
     val annotated = remember(text, color) {
         buildAnnotatedString {
@@ -638,18 +659,38 @@ private fun LinkifiedText(text: String, color: Color, style: TextStyle) {
             if (last < text.length) append(text.substring(last))
         }
     }
-    ClickableText(
+    // NOT ClickableText: it consumes every press on the text, which
+    // covers most of the bubble, so the bubble's long-press reaction
+    // popup and double-tap ❤️ never fired on Yan's phone (2026-12-23).
+    // Plain Text + one tap detector that forwards tap/double-tap/
+    // long-press to the bubble and only opens a link when the tap
+    // actually lands on one. Scroll/swipe still cancel it normally.
+    var layout by remember(text) {
+        mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null)
+    }
+    Text(
         text = annotated,
         style = style.copy(color = color),
-        onClick = { offset ->
-            annotated.getStringAnnotations("LINK", offset, offset)
-                .firstOrNull()?.let { annotation ->
-                    runCatching {
-                        context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse(annotation.item))
-                        )
-                    }
-                }
+        onTextLayout = { layout = it },
+        modifier = Modifier.pointerInput(text) {
+            androidx.compose.foundation.gestures.detectTapGestures(
+                onTap = { pos ->
+                    val offset = layout?.getOffsetForPosition(pos) ?: -1
+                    val link = if (offset >= 0) {
+                        annotated.getStringAnnotations("LINK", offset, offset)
+                            .firstOrNull()
+                    } else null
+                    if (link != null) {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(link.item))
+                            )
+                        }
+                    } else onTap()
+                },
+                onDoubleTap = { onDoubleTap() },
+                onLongPress = { onLongPress() }
+            )
         }
     )
 }

@@ -15,7 +15,14 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.StartOffset
 import androidx.compose.animation.core.animateFloat
@@ -32,7 +39,9 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -937,6 +946,7 @@ private fun FamilyChatApp(
     // Saveable tab + chat id so rotation/process recreation restores place.
     var selectedChatId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedChatOverride by remember { mutableStateOf<FamilyChatConversation?>(null) }
+    var retainedChat by remember { mutableStateOf<FamilyChatConversation?>(null) }
     val selectedChat = chats.firstOrNull { it.id == selectedChatId }
         ?: selectedChatOverride?.takeIf { it.id == selectedChatId }
     fun selectChat(chat: FamilyChatConversation?) {
@@ -1386,24 +1396,9 @@ private fun FamilyChatApp(
         )
     }
 
-    if (selectedChat != null) {
-        ChatScreen(
-            chat = selectedChat,
-            uid = uid,
-            repository = repository,
-            title = titleFor(selectedChat),
-            peerPhotoUrl = photoFor(selectedChat),
-            usersById = usersById,
-            allUsers = users,
-            presenceByUid = presenceByUid,
-            hideLastSeen = hideLastSeen,
-            serverOffsetMillis = serverOffsetMillis,
-            darkMode = darkMode,
-            onStartCall = { mode -> startOutgoingCall(selectedChat, mode) },
-            onBack = { selectChat(null) }
-        )
-        return
-    }
+    // Chat opens as a sliding overlay over the list (motion, Yan
+    // 2026-12-23); retained copy keeps it composed during slide-out.
+    if (selectedChat != null) retainedChat = selectedChat
 
     if (showNewChat) {
         AlertDialog(
@@ -1645,6 +1640,8 @@ private fun FamilyChatApp(
     val totalUnread = visibleChats.sumOf { unreadCounts[it.id] ?: 0 }
     val ownUser = usersById[uid]
     var showCreateMenu by remember { mutableStateOf(false) }
+    val ownConnection = rememberOwnConnection()
+    var showConnectionLabel by remember { mutableStateOf(false) }
 
     Scaffold(
         // Bars pad for system insets themselves (edge-to-edge).
@@ -1652,24 +1649,60 @@ private fun FamilyChatApp(
         topBar = {
             TopAppBar(
                 title = {
-                    // Mockup: big bold title, nothing else on the left.
-                    Text(
-                        "Family Chat",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 28.sp,
-                        lineHeight = 36.sp,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        modifier = Modifier.padding(start = 4.dp)
-                    )
+                    // Mockup title + own-connection dot (Yan: green =
+                    // my line is up). Tap the dot for its label.
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Family Chat",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 28.sp,
+                            lineHeight = 36.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            modifier = Modifier.padding(start = 4.dp)
+                        )
+                        val dotColor = when (ownConnection) {
+                            OwnConnection.ONLINE -> Color(0xFF22C55E)
+                            OwnConnection.CONNECTING -> Color(0xFFF59E0B)
+                            OwnConnection.OFFLINE -> Color(0xFF9CA3AF)
+                        }
+                        val dotLabel = when (ownConnection) {
+                            OwnConnection.ONLINE -> "အွန်လိုင်း"
+                            OwnConnection.CONNECTING -> "ချိတ်ဆက်နေသည်…"
+                            OwnConnection.OFFLINE -> "လိုင်းမရ"
+                        }
+                        Box(
+                            Modifier.padding(start = 10.dp).size(28.dp)
+                                .clip(CircleShape)
+                                .clickable { showConnectionLabel = !showConnectionLabel }
+                                .semantics { contentDescription = dotLabel },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                Modifier.size(12.dp).clip(CircleShape)
+                                    .background(dotColor)
+                                    .border(2.dp, Color.White.copy(alpha = 0.85f), CircleShape)
+                            )
+                        }
+                        AnimatedVisibility(visible = showConnectionLabel) {
+                            Text(
+                                dotLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+                    }
                 },
                 actions = {
                     // Mockup: one circular light-blue + button. It opens
                     // the existing new-chat / new-group flows.
                     Box(Modifier.padding(end = 12.dp)) {
+                        val fabSource = remember { MutableInteractionSource() }
                         FilledIconButton(
                             onClick = { showCreateMenu = true },
-                            modifier = Modifier.size(48.dp),
+                            interactionSource = fabSource,
+                            modifier = Modifier.size(48.dp).pressScale(fabSource),
                             colors = IconButtonDefaults.filledIconButtonColors(
                                 containerColor = if (isGlass()) glassFill(strong = true) else MaterialTheme.colorScheme.primaryContainer,
                                 contentColor = MaterialTheme.colorScheme.primary
@@ -1734,6 +1767,7 @@ private fun FamilyChatApp(
                         BadgedBox(badge = {
                             if (totalUnread > 0) {
                                 Badge(
+                                    modifier = Modifier.badgePop(totalUnread),
                                     containerColor = MaterialTheme.colorScheme.primary,
                                     contentColor = MaterialTheme.colorScheme.onPrimary
                                 ) {
@@ -1798,7 +1832,23 @@ private fun FamilyChatApp(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
-        when (selectedTab) {
+        val reduceMotion = rememberReduceMotion()
+        AnimatedContent(
+            targetState = selectedTab,
+            transitionSpec = {
+                if (reduceMotion) {
+                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                } else {
+                    val dir = if (targetState > initialState) 1 else -1
+                    (slideInHorizontally(tween(260)) { it / 6 * dir } +
+                        fadeIn(tween(260))) togetherWith
+                        (slideOutHorizontally(tween(260)) { -it / 6 * dir } +
+                            fadeOut(tween(200)))
+                }
+            },
+            label = "tab-switch"
+        ) { tab ->
+        when (tab) {
             0 -> Column(Modifier.fillMaxSize().padding(padding)) {
                 SearchField(
                     value = chatSearch,
@@ -1820,10 +1870,11 @@ private fun FamilyChatApp(
                             }
                         }
                     }
-                    items(filteredChats, key = { it.id }) { chat ->
+                    itemsIndexed(filteredChats, key = { _, it -> it.id }) { index, chat ->
                         val draftPreview = appPrefs.getString("draft_" + chat.id, "")
                             .orEmpty().trim()
                         ConversationRow(
+                            modifier = Modifier.rowEntrance(chat.id, index),
                             title = titleFor(chat),
                             photoUrl = photoFor(chat),
                             seed = peerIdFor(chat) ?: chat.id,
@@ -1945,6 +1996,42 @@ private fun FamilyChatApp(
                 presenceDenied = presenceUnavailable,
                 modifier = Modifier.padding(padding)
             )
+        }
+        }
+    }
+    // Sliding chat overlay (enter from right, back slides out).
+    val chatReduceMotion = rememberReduceMotion()
+    AnimatedVisibility(
+        visible = selectedChat != null,
+        enter = if (chatReduceMotion) fadeIn(tween(0))
+            else slideInHorizontally(tween(300)) { it } + fadeIn(tween(200)),
+        exit = if (chatReduceMotion) fadeOut(tween(0))
+            else slideOutHorizontally(tween(280)) { it } + fadeOut(tween(180))
+    ) {
+        val chat = retainedChat
+        if (chat != null) {
+            Box(
+                Modifier.fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+            ) {
+                GlassBackground(darkMode, enabled = isGlass()) {
+                    ChatScreen(
+                        chat = chat,
+                        uid = uid,
+                        repository = repository,
+                        title = titleFor(chat),
+                        peerPhotoUrl = photoFor(chat),
+                        usersById = usersById,
+                        allUsers = users,
+                        presenceByUid = presenceByUid,
+                        hideLastSeen = hideLastSeen,
+                        serverOffsetMillis = serverOffsetMillis,
+                        darkMode = darkMode,
+                        onStartCall = { mode -> startOutgoingCall(chat, mode) },
+                        onBack = { selectChat(null) }
+                    )
+                }
+            }
         }
     }
 }
@@ -2144,6 +2231,7 @@ private fun SearchField(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ConversationRow(
+    modifier: Modifier = Modifier,
     title: String,
     photoUrl: String,
     seed: String,
@@ -2162,7 +2250,7 @@ private fun ConversationRow(
     onMarkRead: () -> Unit = {}
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxWidth().padding(horizontal = if (isGlass()) 12.dp else 0.dp, vertical = if (isGlass()) 5.dp else 0.dp)) {
+    Box(modifier.fillMaxWidth().padding(horizontal = if (isGlass()) 12.dp else 0.dp, vertical = if (isGlass()) 5.dp else 0.dp)) {
         Row(
             Modifier.fillMaxWidth()
                 .glassSurface(RoundedCornerShape(24.dp))
@@ -2241,7 +2329,8 @@ private fun ConversationRow(
                     }
                     if (unreadCount > 0) {
                         Box(
-                            Modifier.defaultMinSize(minWidth = 22.dp, minHeight = 22.dp)
+                            Modifier.badgePop(unreadCount)
+                                .defaultMinSize(minWidth = 22.dp, minHeight = 22.dp)
                                 .clip(CircleShape)
                                 .background(
                                     if (muted) MaterialTheme.colorScheme.surfaceVariant

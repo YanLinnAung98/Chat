@@ -307,13 +307,18 @@ internal fun MessageComposer(
                     "family_chat_settings", android.content.Context.MODE_PRIVATE
                 ).getString("quick_emoji", "👍") ?: "👍"
             }
+            val sendSource = remember {
+                androidx.compose.foundation.interaction.MutableInteractionSource()
+            }
             if (draft.isBlank() && editingMessage == null) {
                 Box(
-                    modifier = Modifier.size(52.dp)
+                    modifier = Modifier.size(52.dp).pressScale(sendSource)
                         .clip(CircleShape)
                         .glassSurface(CircleShape, strong = true)
                         .background(if (isGlass()) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant)
                         .combinedClickable(
+                            interactionSource = sendSource,
+                            indication = androidx.compose.foundation.LocalIndication.current,
                             onClick = { onQuickEmoji(quickEmoji) },
                             onLongClick = {
                                 onQuickEmoji(quickEmoji + quickEmoji + quickEmoji)
@@ -331,7 +336,8 @@ internal fun MessageComposer(
             } else FilledIconButton(
                 onClick = { onSend() },
                 enabled = sendEnabled,
-                modifier = Modifier.size(52.dp),
+                interactionSource = sendSource,
+                modifier = Modifier.size(52.dp).pressScale(sendSource),
                 colors = IconButtonDefaults.filledIconButtonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
