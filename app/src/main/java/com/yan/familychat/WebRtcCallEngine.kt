@@ -317,7 +317,7 @@ class WebRtcCallEngine(
         newTrack.setEnabled(micEnabledState)
         val sender = pc.senders.firstOrNull { it.track()?.kind() == "audio" }
         val swapped = sender != null && runCatching {
-            sender.replaceTrack(newTrack, false)
+            sender.setTrack(newTrack, false)
         }.getOrDefault(false)
         if (!swapped) {
             runCatching { newTrack.dispose() }
