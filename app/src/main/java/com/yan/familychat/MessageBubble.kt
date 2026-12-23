@@ -210,6 +210,7 @@ internal fun MessageBubble(
     onReactionDismiss: () -> Unit,
     onReactionPick: (String) -> Unit
 ) {
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     var horizontalDrag by remember(message.id) { mutableFloatStateOf(0f) }
     var emojiReplayKey by remember(message.id) { mutableIntStateOf(0) }
     Column(
@@ -322,7 +323,7 @@ internal fun MessageBubble(
                                 // still replays the motion emoji; it
                                 // just waits out the double-tap window.
                                 onDoubleClick = { onDoubleTap() },
-                                onLongClick = { onLongClick() }
+                                onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onLongClick() }
                             )
                     }
                     if (emojiOnly) {
@@ -449,7 +450,7 @@ internal fun MessageBubble(
                                                     onPhotoClick()
                                                 },
                                                 onDoubleClick = { onDoubleTap() },
-                                                onLongClick = { onLongClick() }
+                                                onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onLongClick() }
                                             )
                                     )
                                     if (message.caption.isNotBlank()) {
@@ -470,63 +471,25 @@ internal fun MessageBubble(
                             }
                         }
                     }
-                    // Long-press menu overlays the bubble; it
-                    // never pushes messages around in-flow.
-                    DropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = onMenuDismiss
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("ပြန်ဖြေရန်") },
-                            leadingIcon = { Icon(Icons.Default.Reply, contentDescription = null) },
-                            onClick = { onMenuReply() }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("ကူးယူရန်") },
-                            leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
-                            onClick = { onMenuCopy() }
-                        )
-                        if (own) {
-                            DropdownMenuItem(
-                                text = {
-                                Text(
-                                    if (message.type == "image") {
-                                        "caption ပြင်ရန်"
-                                    } else "ပြင်ရန်"
-                                )
-                            },
-                                leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                                onClick = { onMenuEdit() }
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        "ဖျက်ရန်",
-                                        color = MaterialTheme.colorScheme.error
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Default.Delete,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.error
-                                    )
-                                },
-                                onClick = { onMenuDelete() }
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { Text("တုံ့ပြန်ရန်") },
-                            leadingIcon = { Icon(Icons.Default.AddReaction, contentDescription = null) },
-                            onClick = { onMenuReact() }
+                    // Long-press: Messenger-style popup — dimmed
+                    // background, lifted message preview, reaction pill
+                    // with stagger pop-in, action card (Yan, 2026-12-23).
+                    if (menuExpanded) {
+                        MessageLongPressPopup(
+                            message = message,
+                            own = own,
+                            selectedEmoji = message.reactions[uid],
+                            outgoingBubbleColor = outgoingBubbleColor,
+                            outgoingBubbleGradient = outgoingBubbleGradient,
+                            outgoingTextColor = outgoingTextColor,
+                            onDismiss = onMenuDismiss,
+                            onPick = onReactionPick,
+                            onReply = onMenuReply,
+                            onCopy = onMenuCopy,
+                            onEdit = onMenuEdit,
+                            onDelete = onMenuDelete
                         )
                     }
-                    ReactionPickerMenu(
-                                            expanded = reactionPickerExpanded,
-                                            selectedEmoji = message.reactions[uid],
-                                            onDismiss = onReactionDismiss,
-                                            onPick = onReactionPick
-                                        )
                 }
             }
         }

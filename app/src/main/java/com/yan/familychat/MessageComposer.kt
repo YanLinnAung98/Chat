@@ -164,7 +164,12 @@ internal fun MessageComposer(
     }
     Column(
         Modifier.fillMaxWidth().background(if (isGlass()) Color.Transparent else MaterialTheme.colorScheme.surface)
-            .navigationBarsPadding() // no imePadding: adjustResize already lifts the window; both together left a keyboard-height blank gap
+            // Sit directly above the keyboard (or nav bar when closed):
+            // edge-to-edge window, so IME insets are ours to apply.
+            // Union = max(ime, nav), never both stacked.
+            .windowInsetsPadding(
+                WindowInsets.ime.union(WindowInsets.navigationBars)
+            )
     ) {
         if (!isGlass()) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {

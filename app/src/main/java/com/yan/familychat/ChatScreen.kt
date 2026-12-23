@@ -73,6 +73,7 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -691,19 +692,32 @@ internal fun ChatScreen(
     // Pop-in (Task 6): only arrivals while the chat is open animate.
     val popInMessageIds = rememberPopInMessageIds(chat.id, messages)
     val loadOlderOffset = if (messages.size >= messageLimit) 1 else 0
-    var initialScrollDone by remember(chat.id) { mutableStateOf(false) }
+    // Opening phase: call-log entries and cached messages can arrive
+    // before the full message window, so a single first scroll landed
+    // mid-history (Yan, 2026-12-23). Keep snapping to the latest
+    // message while the chat settles (2.5s) unless the user scrolls.
+    var openingPhase by remember(chat.id) { mutableStateOf(true) }
+    var userScrolledDuringOpen by remember(chat.id) { mutableStateOf(false) }
     var previousMessageCount by remember(chat.id) { mutableIntStateOf(0) }
+    LaunchedEffect(chat.id) {
+        delay(2_500)
+        openingPhase = false
+    }
+    LaunchedEffect(messageListState) {
+        snapshotFlow { messageListState.isScrollInProgress }
+            .collect { scrolling ->
+                if (scrolling && openingPhase) userScrolledDuringOpen = true
+            }
+    }
     LaunchedEffect(messages.size, visibleCallEntries.size, othersTyping.isNotEmpty()) {
         if (timeline.isNotEmpty()) {
             val typingOffset = if (othersTyping.isNotEmpty()) 1 else 0
             val lastIndex = timeline.lastIndex + loadOlderOffset + typingOffset
-            if (!initialScrollDone) {
-                // Open at the LATEST message instantly. Animating from
-                // the top of a long history left the chat stuck at the
-                // oldest message (Yan, 2026-12-23).
+            if (openingPhase && !userScrolledDuringOpen &&
+                messagesResult is LoadResult.Ready
+            ) {
                 messageListState.scrollToItem(lastIndex, Int.MAX_VALUE / 2)
-                initialScrollDone = true
-            } else {
+            } else if (!openingPhase) {
                 val lastVisibleIndex =
                     messageListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
                 val wasNearBottom =
@@ -921,7 +935,6 @@ internal fun ChatScreen(
             "အဖွဲ့ဝင် ${burmeseDigits(chat.memberIds.size.toString())} ဦး · အချက်အလက် ကြည့်ရန် နှိပ်ပါ"
         peerOnline -> "အွန်လိုင်း"
         peerPresence.isNotBlank() -> peerPresence
-        !peerUser?.username.isNullOrBlank() -> "@${peerUser?.username}"
         else -> ""
     }
     if (showGroupInfo && chat.type == "group") {
@@ -1055,119 +1068,120 @@ internal fun ChatScreen(
         onFinished = { activeEffect = null; activeEffectKey = null }
     ) {
     Scaffold(
+        // Bars pad for system insets themselves (edge-to-edge).
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
+          // Compact floating pill below the status bar (both themes).
+          // Material TopAppBar added its own status-bar inset inside
+          // the glass pill, making it overlap the clock and look tall
+          // and cramped (Yan, 2026-12-23) — custom row instead.
           Column(
-            Modifier.padding(
-                horizontal = if (isGlass()) 12.dp else 0.dp,
-                vertical = if (isGlass()) 8.dp else 0.dp
-            ).glassSurface(RoundedCornerShape(30.dp), strong = true)
+            Modifier.statusBarsPadding()
+                .padding(
+                    horizontal = if (isGlass()) 12.dp else 0.dp,
+                    vertical = if (isGlass()) 6.dp else 0.dp
+                )
+                .glassSurface(RoundedCornerShape(30.dp), strong = true)
                 .background(
                     if (isGlass()) Color.Transparent
                     else MaterialTheme.colorScheme.surface
                 )
         ) {
-            TopAppBar(
-                title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = if (chat.type == "group") {
+            Row(
+                Modifier.fillMaxWidth().height(60.dp)
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        Icons.Default.KeyboardArrowLeft,
+                        contentDescription = "နောက်သို့ ပြန်ရန်",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f).then(
+                        if (chat.type == "group") {
                             Modifier.clip(MaterialTheme.shapes.medium)
                                 .clickable { showGroupInfo = true }
                                 .semantics {
                                     contentDescription = "အဖွဲ့ အချက်အလက် ကြည့်ရန်"
                                 }
                                 .padding(end = 8.dp)
-                        } else {
-                            Modifier
-                        }
-                    ) {
-                        Box {
-                            AvatarImage(
-                                photoUrl = peerPhotoUrl,
-                                name = title,
-                                seed = peerUser?.uid ?: chat.id,
-                                size = 44.dp,
-                                isGroup = chat.type == "group"
-                            )
-                            if (chat.type == "direct") {
-                                Box(Modifier.align(Alignment.BottomEnd)) {
-                                    PresenceDot(peerPresenceMillis, hideLastSeen, presenceNowMillis)
-                                }
+                        } else Modifier
+                    )
+                ) {
+                    Box {
+                        AvatarImage(
+                            photoUrl = peerPhotoUrl,
+                            name = title,
+                            seed = peerUser?.uid ?: chat.id,
+                            size = 40.dp,
+                            isGroup = chat.type == "group"
+                        )
+                        if (chat.type == "direct") {
+                            Box(Modifier.align(Alignment.BottomEnd)) {
+                                PresenceDot(peerPresenceMillis, hideLastSeen, presenceNowMillis)
                             }
                         }
-                        Spacer(Modifier.width(10.dp))
-                        Column {
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            title,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp,
+                            lineHeight = 21.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (headerSubtitle.isNotEmpty()) {
                             Text(
-                                title,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 17.sp,
-                                lineHeight = 24.sp,
+                                headerSubtitle,
+                                color = if (othersTyping.isNotEmpty() || peerOnline) {
+                                    MaterialTheme.colorScheme.tertiary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            if (headerSubtitle.isNotEmpty()) {
-                                Text(
-                                    headerSubtitle,
-                                    color = if (othersTyping.isNotEmpty() || peerOnline) {
-                                        MaterialTheme.colorScheme.tertiary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                    fontSize = 13.sp,
-                                    lineHeight = 20.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
                         }
                     }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
+                }
+                IconButton(onClick = {
+                    searchOpen = !searchOpen
+                    if (!searchOpen) searchQuery = ""
+                }) {
+                    Icon(
+                        Icons.Default.Search,
+                        contentDescription = "ဒီ Chat ထဲတွင် ရှာရန်",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                // Calls are 1-to-1 only; hide the buttons in group chats.
+                if (chat.type == "direct") {
+                    IconButton(onClick = { onStartCall("audio") }) {
                         Icon(
-                            Icons.Default.KeyboardArrowLeft,
-                            contentDescription = "နောက်သို့ ပြန်ရန်",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(30.dp)
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(onClick = {
-                        searchOpen = !searchOpen
-                        if (!searchOpen) searchQuery = ""
-                    }) {
-                        Icon(
-                            Icons.Default.Search,
-                            contentDescription = "ဒီ Chat ထဲတွင် ရှာရန်",
+                            Icons.Outlined.Call,
+                            contentDescription = "အသံ ခေါ်ဆိုရန်",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    // Calls are 1-to-1 only; hide the buttons in group chats
-                    // instead of erroring after a tap.
-                    if (chat.type == "direct") {
-                        IconButton(onClick = { onStartCall("audio") }) {
-                            Icon(
-                                Icons.Outlined.Call,
-                                contentDescription = "အသံ ခေါ်ဆိုရန်",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        IconButton(onClick = { onStartCall("video") }) {
-                            Icon(
-                                Icons.Outlined.Videocam,
-                                contentDescription = "Video ခေါ်ဆိုရန်",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                    IconButton(onClick = { onStartCall("video") }) {
+                        Icon(
+                            Icons.Outlined.Videocam,
+                            contentDescription = "Video ခေါ်ဆိုရန်",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = if (isGlass()) Color.Transparent
-                    else MaterialTheme.colorScheme.surface
-                )
-            )
+                }
+            }
             if (searchOpen) {
                 Column(
                     Modifier.fillMaxWidth()
@@ -1442,6 +1456,7 @@ internal fun ChatScreen(
                                     reactionPickerMessageId = null
                                 },
                                 onReactionPick = { emoji ->
+                                    menuMessageId = null
                                     reactionPickerMessageId = null
                                     toggleReaction(message, emoji)
                                 }

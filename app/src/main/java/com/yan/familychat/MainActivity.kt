@@ -243,6 +243,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Edge-to-edge on every API level: with decorFitsSystemWindows
+        // true, adjustResize and IME insets fight each other (composer
+        // either floats a keyboard-height above the keyboard or hides
+        // behind it, targetSdk 35 enforces edge-to-edge anyway).
+        // Screens pad for status/nav/IME insets themselves.
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        // Re-apply the launcher alias matching the stored style: after
+        // an update/reinstall the manifest default (Classic) is enabled
+        // again even when Liquid Glass is selected (Yan, 2026-12-23).
+        applyLauncherIcon(
+            getSharedPreferences("family_chat_settings", MODE_PRIVATE)
+                .getString("app_style", "classic") ?: "classic"
+        )
         applyCallWindowFlags(intent)
         pendingDeepLink.value = deepLinkFrom(intent)
         AppSounds.preload(this)
@@ -374,7 +387,7 @@ private fun FamilyChatTheme(
         shapes = FamilyShapes
     ) {
         CompositionLocalProvider(LocalAppStyle provides appStyle, LocalGlassDark provides darkMode) {
-            if (appStyle == "glass") GlassBackground(darkMode, content) else content()
+            GlassBackground(darkMode, enabled = appStyle == "glass", content = content)
         }
     }
 }
@@ -930,32 +943,12 @@ private fun FamilyChatApp(
         selectedChatId = chat?.id
         selectedChatOverride = chat
     }
-    // Evict a stale open room: if the selected chat was in the loaded
-    // list and then disappears (removed from the group, or left from
-    // another device), close it instead of keeping a dead room open via
-    // the override. A just-created chat that has not appeared in the
-    // list yet is not evicted.
-    var selectedChatWasListed by remember { mutableStateOf(false) }
-    LaunchedEffect(chats, selectedChatId, chatsResult) {
-        val id = selectedChatId
-        if (id == null) {
-            selectedChatWasListed = false
-            return@LaunchedEffect
-        }
-        if (chats.any { it.id == id }) {
-            selectedChatWasListed = true
-        } else if (selectedChatWasListed && chatsResult is LoadResult.Ready) {
-            // Debounce: a transient list snapshot right after sending
-            // (pending timestamps / duplicate dedupe) must never kick
-            // the user out of the open chat. Only evict if the chat is
-            // still absent after a grace period.
-            delay(4_000)
-            if (selectedChatId != id) return@LaunchedEffect
-            selectChat(null)
-            selectedChatWasListed = false
-            error = "ဒီ Chat ထဲမှာ သင် မရှိတော့ပါ။ စာရင်းသို့ ပြန်ရောက်ပါပြီ။"
-        }
-    }
+    // Never auto-close the open chat from list snapshots: duplicate
+    // direct-chat dedupe / pending timestamps can make the open chat
+    // vanish from the list transiently (or permanently, when the open
+    // doc is the duplicate), and evicting kicked Yan out mid-send
+    // (2026-12-23). Only the user's Back closes the chat; the override
+    // keeps the room rendered meanwhile.
     var personSheetUser by remember { mutableStateOf<FamilyChatUser?>(null) }
     var personSheetBusy by remember { mutableStateOf(false) }
     // In-app received-message chime for chats that are not open (the open
@@ -1654,6 +1647,8 @@ private fun FamilyChatApp(
     var showCreateMenu by remember { mutableStateOf(false) }
 
     Scaffold(
+        // Bars pad for system insets themselves (edge-to-edge).
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
                 title = {

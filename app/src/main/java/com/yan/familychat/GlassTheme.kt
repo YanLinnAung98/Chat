@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
@@ -103,7 +104,21 @@ internal fun glassScheme(base: ColorScheme, darkMode: Boolean): ColorScheme =
 
 /** Soft gradient + colour blobs matching the design shown to Yan. */
 @Composable
-internal fun GlassBackground(darkMode: Boolean, content: @Composable () -> Unit) {
+internal fun GlassBackground(
+    darkMode: Boolean,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit
+) {
+    // Always composed (even in Classic) so switching style does not
+    // dispose/recreate the whole screen tree — that restart caused
+    // ghost double-render, white flash and list reloads on switch.
+    if (!enabled) {
+        Box(
+            Modifier.fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+        ) { content() }
+        return
+    }
     val stops = if (!darkMode) listOf(
         Color(0xFFA8C8FF), Color(0xFFD6B8FF), Color(0xFFFFB8D1), Color(0xFFFFE3B3)
     ) else listOf(
