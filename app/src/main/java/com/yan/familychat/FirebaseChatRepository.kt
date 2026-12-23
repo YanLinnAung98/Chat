@@ -772,7 +772,11 @@ class FirebaseChatRepository(
             title = getString("title") ?: "",
             lastMessage = getString("lastMessage") ?: "",
             lastMessageSenderId = getString("lastMessageSenderId") ?: "",
-            lastMessageAtMillis = getTimestamp("lastMessageAt")?.toDate()?.time ?: 0L,
+            lastMessageAtMillis = getTimestamp("lastMessageAt")?.toDate()?.time
+                // Pending serverTimestamp (just sent) reads null;
+                // 0 made duplicate-dedupe drop the open chat from
+                // the list and the chat exited after sending.
+                ?: if (metadata.hasPendingWrites()) System.currentTimeMillis() else 0L,
             createdBy = getString("createdBy") ?: "",
             createdAtMillis = getTimestamp("createdAt")?.toDate()?.time ?: 0L,
             lastMessageId = getString("lastMessageId") ?: ""
