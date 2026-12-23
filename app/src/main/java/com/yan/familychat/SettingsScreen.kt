@@ -664,7 +664,7 @@ fun SettingsScreen(
                 )
             }
             Text(
-                "မိသားစုအတွက် သီးသန့် message နှင့် ဖုန်း/Video ခေါ်ဆိုမှု App ဖြစ်သည်။ မြည်သံများအားလုံးကို Family Chat အတွက် မူရင်းဖန်တီးထားသည်။",
+                "မိသားစုအတွက် သီးသန့် message နှင့် ဖုန်း/Video ခေါ်ဆိုမှု App ဖြစ်သည်။ မြည်သံများအားလုံးကို Family Chat အတွက် မူရင်းဖန်တီးထားသည်။ လှုပ်ရှားသော emoji များ — Noto Emoji Animation, CC BY 4.0",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

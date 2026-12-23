@@ -158,6 +158,7 @@ internal fun MessageBubble(
     onReactionPick: (String) -> Unit
 ) {
     var horizontalDrag by remember(message.id) { mutableFloatStateOf(0f) }
+    var emojiReplayKey by remember(message.id) { mutableIntStateOf(0) }
     Column(
         Modifier.fillMaxWidth(),
         horizontalAlignment = if (own) Alignment.End else Alignment.Start
@@ -258,7 +259,10 @@ internal fun MessageBubble(
                             .combinedClickable(
                                 // Tap no longer replies; it only
                                 // dismisses open overlays.
-                                onClick = { onTap() },
+                                onClick = {
+                                    if (emojiOnly) emojiReplayKey++
+                                    onTap()
+                                },
                                 onLongClick = { onLongClick() }
                             )
                     }
@@ -276,10 +280,11 @@ internal fun MessageBubble(
                                 } else Modifier
                             ).padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
-                            Text(
-                                message.text.trim(),
-                                fontSize = 56.sp,
-                                lineHeight = 70.sp
+                            AnimatedEmojiMessage(
+                                text = message.text,
+                                messageId = message.id,
+                                createdAtMillis = message.createdAtMillis,
+                                replayKey = emojiReplayKey
                             )
                         }
                     } else Surface(

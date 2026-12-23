@@ -251,7 +251,12 @@ html,body{font-size:16px;line-height:1.6}
 .bubble-row:not(.mine).join-bottom .bubble{border-bottom-left-radius:6px}
 .bubble-row.mine.join-top .bubble{border-top-right-radius:6px}
 .bubble-row.mine.join-bottom .bubble{border-bottom-right-radius:6px}
-.bubble.emoji-only{background:transparent;color:inherit;padding:2px 4px;font-size:56px;line-height:1.25}
+.bubble.emoji-only{background:transparent;color:inherit;padding:2px 4px;font-size:56px;line-height:1.25;cursor:pointer}
+.emoji-unit{display:inline-flex;align-items:center;justify-content:center;width:64px;height:64px;vertical-align:middle}
+.emoji-unit svg{width:64px!important;height:64px!important}
+@keyframes emojiBounce{0%{transform:scale(1)}35%{transform:scale(1.25)}65%{transform:scale(.92)}100%{transform:scale(1)}}
+.emoji-unit.bounce{animation:emojiBounce .45s ease}
+@media (prefers-reduced-motion:reduce){.emoji-unit.bounce{animation:none}}
 .sender-name{font-size:12px;font-weight:700;color:var(--accent);line-height:1.6}
 .reply-quote{border-left:3px solid var(--accent)}
 .msg-caption{font-size:12px;color:var(--muted);line-height:1.6;margin-top:4px;padding:0 4px}
@@ -522,7 +527,7 @@ async function withLastMessageIdFallback(write){
    is silent (overlay still pulses) and starts ringing on the first click
    anywhere except Accept/Decline/Hang-up. One-shot tones never queue while
    suspended, so no stale tone bursts out after a later click. */
-const WEB_VERSION="0.7.3";
+const WEB_VERSION="0.7.4";
 const VOICES={
  chime:{type:"sine",attack:.01,partials:[[1,1,1],[2,.32,.6],[3,.1,.35]]},
  pluck:{type:"triangle",attack:.006,partials:[[1,1,1],[2,.25,.5],[3,.08,.3]]},
@@ -673,7 +678,7 @@ function settingsHtml(){const dark=document.body.classList.contains("dark");
  </div>
  <div class="set-group"><h3>အကြောင်း</h3>
   <div class="set-note">Family Chat (Web) · v${WEB_VERSION}<br>
-  အသံအားလုံးကို WebAudio ဖြင့် ဖန်တီးထားသည် — audio file မလိုပါ။<br>
+  အသံအားလုံးကို WebAudio ဖြင့် ဖန်တီးထားသည် — audio file မလိုပါ။<br>လှုပ်ရှားသော emoji များ — Noto Emoji Animation, CC BY 4.0<br>
   Browser စည်းမျဉ်းအရ ပထမဆုံး click မလုပ်ရသေးခင် ဝင်လာသော ခေါ်ဆိုမှုအသံ မမြည်နိုင်ပါ။ မျက်နှာပြင်ကို တစ်ချက် နှိပ်လိုက်သည်နှင့် စမြည်ပါမည်။</div>
  </div>`}
 function openSettings(){openModal("⚙ ဆက်တင်များ",settingsHtml());bindSettings()}
@@ -1190,6 +1195,88 @@ function isEmojiOnly(text){
   count++;if(count>3)return false;
   rest=rest.slice(m[0].length).replace(/^\s+/,"")}
  return count>=1}
+/* Motion emoji (Task 4): Noto Animated Emoji Lottie, verified pattern
+   https://fonts.gstatic.com/s/e/notoemoji/latest/<codepoints>/lottie.json
+   (2764_fe0f, 1f602, 1f44d_1f3fd -> 200; ZWJ family -> 404).
+   No animation / offline -> static emoji with a small bounce.
+   Plays once on arrival (new message) and on tap; never loops.
+   prefers-reduced-motion disables both. JSON cached in Cache API. */
+function splitEmojiUnits(text){
+ let rest=String(text||"").trim();const units=[];
+ while(rest){const m=rest.match(EMOJI_UNIT);if(!m)break;
+  units.push(m[0]);rest=rest.slice(m[0].length).replace(/^\s+/,"")}
+ return units}
+function notoPath(unit){
+ return [...unit].map(ch=>ch.codePointAt(0).toString(16)).join("_")}
+const playedEmojiIds=new Set();let lottieLibPromise=null;
+const liveLottieAnims=new Set();
+function destroyLottieAnims(){
+ liveLottieAnims.forEach(a=>{try{a.destroy()}catch(e){}});
+ liveLottieAnims.clear()}
+function loadLottieLib(){
+ if(window.lottie)return Promise.resolve(window.lottie);
+ if(!lottieLibPromise)lottieLibPromise=new Promise((resolve,reject)=>{
+  const sc=document.createElement("script");
+  sc.src="https://cdn.jsdelivr.net/npm/lottie-web@5.12.2/build/player/lottie.min.js";
+  sc.onload=()=>resolve(window.lottie);sc.onerror=reject;
+  document.head.appendChild(sc)});
+ return lottieLibPromise}
+async function fetchNotoLottie(unit){
+ const url="https://fonts.gstatic.com/s/e/notoemoji/latest/"
+  +notoPath(unit)+"/lottie.json";
+ try{
+  if(window.caches){
+   const cache=await caches.open("fc-noto-emoji-v1");
+   const hit=await cache.match(url);
+   if(hit)return await hit.json();
+   const res=await fetch(url);
+   if(!res.ok)return null;
+   const data=await res.clone().json();
+   if(!data||!data.layers)return null;
+   cache.put(url,res).catch(()=>{});
+   const keys=await cache.keys();
+   if(keys.length>60)for(const k of keys.slice(0,keys.length-60))
+    cache.delete(k).catch(()=>{});
+   return data}
+  const res=await fetch(url);
+  if(!res.ok)return null;
+  const data=await res.json();
+  return data&&data.layers?data:null;
+ }catch(e){return null}}
+async function playEmojiUnit(span,delayMs){
+ if(delayMs)await new Promise(r=>setTimeout(r,delayMs));
+ if(!span.isConnected)return;
+ const unit=span.dataset.unit;
+ const [lib,data]=await Promise.all([
+  loadLottieLib().catch(()=>null),fetchNotoLottie(unit)]);
+ if(!span.isConnected)return;
+ if(!lib||!data){
+  span.classList.remove("bounce");void span.offsetWidth;
+  span.classList.add("bounce");
+  setTimeout(()=>span.classList.remove("bounce"),500);return}
+ const keep=span.textContent;span.textContent="";
+ const anim=lib.loadAnimation({container:span,renderer:"svg",
+  loop:false,autoplay:true,animationData:data});
+ liveLottieAnims.add(anim);
+ const done=()=>{liveLottieAnims.delete(anim);
+  try{anim.destroy()}catch(e){}
+  if(span.isConnected)span.textContent=keep};
+ anim.addEventListener("complete",done);
+ setTimeout(done,7000)}
+function playEmojiBubble(bubble){
+ if(matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+ bubble.querySelectorAll(".emoji-unit").forEach((span,i)=>
+  playEmojiUnit(span,i*120))}
+function initAnimatedEmoji(){
+ document.querySelectorAll(".bubble.emoji-only").forEach(bubble=>{
+  bubble.onclick=()=>playEmojiBubble(bubble);
+  const id=bubble.dataset.mid,ms=+bubble.dataset.ms||0;
+  const age=Date.now()-ms;
+  if(id&&ms&&age>-60000&&age<120000&&!playedEmojiIds.has(id)){
+   playedEmojiIds.add(id);
+   if(playedEmojiIds.size>200)
+    playedEmojiIds.delete(playedEmojiIds.values().next().value);
+   playEmojiBubble(bubble)}})}
 /* Full emoji picker (Task 3): emoji-picker-element pinned to exact
    version 1.30.2, loaded lazily on first open so chat startup and
    offline use are unaffected. Categories, English search, recents
@@ -1255,6 +1342,7 @@ $("emojiBtn").onclick=()=>{
   $("messageInput").focus();
  }else $("emojiRow").classList.add("hidden")};
 function renderMessages(hasMore){const box=$("messages");if(!activeChat)return;
+ destroyLottieAnims();
  const nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<160;
  const prevHeight=box.scrollHeight,prevTop=box.scrollTop;
  let html=hasMore?'<button class="load-older" id="loadOlder">အဟောင်းများ ထပ်ကြည့်ရန်</button>':"";
@@ -1310,11 +1398,12 @@ function renderMessages(hasMore){const box=$("messages");if(!activeChat)return;
       <button data-act="delete" data-id="${esc(m.id)}" title="ဖျက်ရန်" aria-label="ဖျက်ရန်">🗑</button>`:""}
      </div>`:""}
     ${emojiFor===m.id?`<div class="emoji-bar" role="group" aria-label="တုံ့ပြန်မှု ရွေးရန်">${EMOJIS.map(em=>`<button data-pick="${esc(m.id)}" data-emoji="${em}" aria-label="${esc(REACTION_LABELS[em]||em)}${reactions[currentUser.uid]===em?" (ရွေးထားသည်)":""}" title="${esc(REACTION_LABELS[em]||em)}">${em}</button>`).join("")}</div>`:""}
-    <div class="bubble${emojiOnly?" emoji-only":""}">
+    <div class="bubble${emojiOnly?" emoji-only":""}"${emojiOnly?` data-mid="${esc(m.id)}" data-ms="${ms}" title="လှုပ်ရှားမှု ပြန်ကြည့်ရန် နှိပ်ပါ"`:''}>
      ${!mine&&activeChat.type==="group"&&!grouped?`<div class="sender-name">${esc(senderName)}</div>`:""}
      ${m.replyToText&&!deleted?`<button type="button" class="reply-quote" data-quote="${esc(m.replyToMessageId||"")}" aria-label="မူရင်း message သို့ သွားရန်">↪ ${esc(m.replyToText)}</button>`:""}
      ${imgUrl?`<img class="msg-img" src="${esc(imgUrl)}" alt="${esc(caption||"ဓာတ်ပုံ")}" data-photo="${esc(m.id)}" ${m.imageWidth&&m.imageHeight?`width="${m.imageWidth}" height="${m.imageHeight}"`:""} loading="lazy">`:""}
      ${deleted?`<span style="opacity:.65;font-style:italic">${esc(shown)}</span>`
+       :emojiOnly?splitEmojiUnits(caption).map(u=>`<span class="emoji-unit" data-unit="${esc(u)}">${esc(u)}</span>`).join("")
        :caption?`<span>${linkifyHtml(caption)}</span>`
        :imgUrl?"":`<span>${esc(shown)}</span>`}${m.editedAt&&!deleted?' <span style="opacity:.6;font-size:11px">(ပြင်ထားသည်)</span>':""}
     </div>
@@ -1338,6 +1427,7 @@ function renderMessages(hasMore){const box=$("messages");if(!activeChat)return;
   const cap=m.text===PHOTO_PLACEHOLDER?"":(m.text||"");
   openModal("ဓာတ်ပုံ",`<img class="lightbox-img" src="${esc(safeChatImage(m))}" alt="${esc(cap||"ဓာတ်ပုံ")}">`
    +(cap?`<p style="font-size:14px;margin:12px 0 0">${linkifyHtml(cap)}</p>`:""))});
+ initAnimatedEmoji();
  if(nearBottom||prevTop===0)box.scrollTop=box.scrollHeight;
  else box.scrollTop=prevTop+(box.scrollHeight-prevHeight)}
 function messageAction(act,id){const m=messages.find(x=>x.id===id);if(!m)return;

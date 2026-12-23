@@ -16,8 +16,8 @@ android {
         applicationId = "com.yan.familychat"
         minSdk = 24
         targetSdk = 35
-        versionCode = 13
-        versionName = "0.7.3"
+        versionCode = 14
+        versionName = "0.7.4"
         buildConfigField("String", "FCM_WORKER_URL", "\"$escapedFcmWorkerUrl\"")
     }
 
@@ -130,6 +130,11 @@ dependencies {
     // long-press). 1.6.0 is the newest line compatible with compileSdk 35
     // / current AGP (1.7 needs AGP 9.2+); device emoji font, no images.
     implementation("androidx.emoji2:emoji2-emojipicker:1.6.0")
+
+    // Motion emoji: Noto Animated Emoji Lottie files (downloaded and
+    // cached at runtime, static-emoji fallback). 6.6.10 matches the
+    // Compose BOM 2024.12 line used here.
+    implementation("com.airbnb.android:lottie-compose:6.6.10")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
