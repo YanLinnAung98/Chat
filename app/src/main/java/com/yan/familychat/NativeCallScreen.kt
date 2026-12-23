@@ -481,7 +481,7 @@ fun NativeCallScreen(
                 localUid = localUid,
                 isCaller = !isIncoming,
                 mode = mode,
-                noiseCancelEnabled = noiseCancelOn
+                initialNoiseCancelEnabled = noiseCancelOn
             )
             engine = eng
             ActiveCallSession.callId = id

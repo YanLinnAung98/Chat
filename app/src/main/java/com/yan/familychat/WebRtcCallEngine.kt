@@ -77,7 +77,7 @@ class WebRtcCallEngine(
     private val localUid: String,
     private val isCaller: Boolean,
     private val mode: String,
-    noiseCancelEnabled: Boolean = true
+    initialNoiseCancelEnabled: Boolean = true
 ) {
     /**
      * Noise-cancel toggle (Settings / call screen). Controls the WebRTC
@@ -88,7 +88,7 @@ class WebRtcCallEngine(
      * SamplesReadyCallback only receives a copy after native processing --
      * so this is hardware + WebRTC APM, not a neural denoiser.
      */
-    @Volatile var noiseCancelEnabled: Boolean = noiseCancelEnabled
+    @Volatile var noiseCancelEnabled: Boolean = initialNoiseCancelEnabled
         private set
     @Volatile private var micEnabledState: Boolean = true
     interface Listener {
