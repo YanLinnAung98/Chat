@@ -2,7 +2,7 @@
 
 Native Android messaging app built with Kotlin, Jetpack Compose, Firebase Authentication, Cloud Firestore, Firebase Storage and peer-to-peer WebRTC.
 
-Current version: **0.6.0** (versionCode 9). Production setup checklist: see `FAMILY_SETUP.md`.
+Current version: **0.7.6** (versionCode 16). Production setup checklist: see `FAMILY_SETUP.md`.
 
 ## Product decisions
 
@@ -53,6 +53,8 @@ Current version: **0.6.0** (versionCode 9). Production setup checklist: see `FAM
 - The current Android workflow creates a **debug APK**, not a signed release APK. Release builds minify/shrink resources and sign only when `FAMILY_CHAT_KEYSTORE_*` environment variables (or `familyChat.*` Gradle properties) are provided; otherwise the release build is unsigned. The release keystore is Yan's to create and safeguard — never commit it.
 - CI build success proves compilation and packaging only.
 - Firestore Emulator tests run in CI for call participant access/state transitions and private message membership; the latest PR test run passed. Production rules still need to be published manually.
+- v0.7.6 (Messenger-like look, own branding): grouped bubbles with joined corners, gradient own-message bubbles (existing bubble-color setting still applies, gradient derived from it), pop-in animation only for messages arriving while the chat is open (reduce-motion respected), quick-emoji send button when the composer is empty (tap = one, press-and-hold = three rendered large by the emoji-only rule; default 👍, changeable in Settings; plain text message, no schema change), double-tap a message to react ❤️ (single tap still replays motion emoji). Android + web.
+
 - v0.7.1: sending photo messages is removed (Android + web attach/picker/upload gone). Old photo messages still display, open full view, and can be caption-edited, replied to and deleted; profile photos and Storage for them are unchanged. Firestore rules allow creating only `type: 'text'` messages and Storage rules block new writes under `chats/` (member read + owner delete kept). **Publish the updated Firestore + Storage rules with this build** — after publishing, older app versions can no longer send photos either. Search-in-chat covers only the loaded message window (labelled in the UI).
 - New-message FCM delivery is implemented in source through the Cloudflare Worker, but the updated Worker must be deployed and verified on two physical devices in foreground, background and screen-off states. Android notification permission, per-channel settings and battery restrictions still apply.
 - v0.7.2 (presence hardening): online/last-seen presence (added v0.5.0 — green dot on chat-list/people avatars, top-bar "အွန်လိုင်း"/last-seen, hide-last-seen toggle) no longer fails silently. A permission-denied presence read/write (Firestore rules with the `presence/{uid}` match not published yet) now shows a one-per-session Burmese warning `[stage: presence_permission]` on Android + web and a denied state in Settings ("ကျွန်ုပ်၏ အခြေအနေ" row, matching web). Online/last-seen is judged against estimated server time (heartbeat read-back offset, >24h offsets ignored) instead of the raw device clock, so a skewed phone clock cannot hide everyone. **Publish `firestore.rules` (incl. the presence match) for presence to work**; both phones should update and keep hide-last-seen off to see each other. Presence heartbeat is foreground-only, so a backgrounded/screen-off peer goes offline within ~2 minutes by design.
