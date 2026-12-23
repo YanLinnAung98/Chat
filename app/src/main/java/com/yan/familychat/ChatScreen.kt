@@ -1405,6 +1405,7 @@ internal fun ChatScreen(
                                 }
                             )
                         }
+                    }
                 }
                 items(failedSends, key = { "failed:" + it.key }) { failed ->
                     Column(
