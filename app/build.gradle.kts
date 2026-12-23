@@ -114,6 +114,11 @@ val decodeSounds = tasks.register("decodeSounds") {
     }
 }
 tasks.named("preBuild") { dependsOn(decodeSounds) }
+// Generated res/raw must exist before resource merging/linking.
+tasks.matching {
+    (it.name.startsWith("merge") || it.name.startsWith("process")) &&
+        it.name.endsWith("Resources")
+}.configureEach { dependsOn(decodeSounds) }
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
