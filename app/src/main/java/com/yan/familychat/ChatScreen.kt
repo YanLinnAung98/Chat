@@ -936,6 +936,8 @@ internal fun ChatScreen(
         if (failedKey != null) {
             failedSends = failedSends.filterNot { it.key == failedKey }
         }
+        // Bubble pop instantly on send, not after the network write.
+        if (failedKey == null) AppSounds.playMessageSent(context)
         scope.launch {
             try {
                 sendMutex.withLock {
@@ -943,7 +945,6 @@ internal fun ChatScreen(
                     repository.sendTextMessage(
                         chat.id, uid, text, replyToMessageId, replyToText
                     )
-                    AppSounds.playMessageSent(context)
                 }
             } catch (e: Exception) {
                 // Failed bubble with retry, instead of silently restoring

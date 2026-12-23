@@ -119,7 +119,10 @@ def pluck(freq, seconds=1.4, brightness=0.996):
         out.append(cur)
         idx = (idx + 1) % period
     peak = max(0.001, max(abs(s) for s in out))
-    return [s / peak * 0.9 for s in out]
+    # 3ms fade-in: the raw Karplus burst starts non-zero and clicks,
+    # audibly so at a ringtone loop seam.
+    fade = max(1, int(0.003 * SR))
+    return [s / peak * 0.9 * min(1.0, i / fade) for i, s in enumerate(out)]
 
 
 def digital(freq, seconds=0.35):
@@ -205,28 +208,45 @@ def glass(freq, seconds=1.0, decay=4.2):
                         +0.10*math.exp(-6.0*t)*math.sin(2*math.pi*freq*4*t))/1.55)
     return out
 
+def bubble_pop(f0=520.0, f1=980.0, seconds=0.16, click=0.35):
+    """Original bubble 'bloop': sine pitch sweep (fast rise, soft settle)
+    with a tiny filtered click transient -- the social-app UI pop, made
+    from scratch. Pitch contour: f0 -> f1 peak at 55% -> slight fall."""
+    n=int(seconds*SR); out=[]; phase=0.0
+    rng=random.Random(7); smoothed=0.0
+    for i in range(n):
+        t=i/SR; frac=i/max(1,n-1)
+        if frac<0.55:
+            freq=f0*(f1/f0)**(frac/0.55)
+        else:
+            freq=f1*(0.82)**((frac-0.55)/0.45)
+        phase+=2*math.pi*freq/SR
+        env=min(1.0,t/0.006)*math.exp(-9.0*t)
+        smoothed+=0.45*(rng.uniform(-1,1)-smoothed)
+        click_env=math.exp(-260.0*t)
+        out.append(env*(math.sin(phase)+0.18*math.sin(2*phase))
+                   +click*click_env*smoothed)
+    return out
+
 # ---------------------------------------------------------------- ringtones
 def ringtone_aurora():
-    """Default 'Aurora': original modern pop motif, soft synth + warm pad.
-    Bright, friendly, international-app feel; loops seamlessly."""
-    loop, tail = 8.0, 1.8
+    """Default 'Pop Melody': upbeat friendly social-app style loop --
+    bright marimba/pluck motif over warm bass, original melody, 6.4s."""
+    loop, tail = 6.4, 0.9
     tr = Track(loop + tail)
-    # Pad chords C - Am - F - G (2s each)
-    for start, chord in [(0.0,["C4","E4","G4"]),(2.0,["A3","C4","E4"]),
-                         (4.0,["F3","A3","C4"]),(6.0,["G3","B3","D4"])]:
-        for name in chord:
-            tr.add(pad(note_freq(name), seconds=2.6), start, 0.16)
-    # Original motif, answered a fourth higher
-    motif=[("E5",0.0),("G5",0.28),("C6",0.56),("G5",1.12),("A5",1.4),
-           ("G5",1.96),("E5",2.24),("D5",2.8),("E5",3.08),("G5",3.64),
-           ("A5",3.92),("C6",4.48),("B5",5.04),("A5",5.32),("G5",5.88),
-           ("E5",6.16),("D5",6.72),("C5",7.28)]
+    motif=[("E5",0.0),("G5",0.3),("C6",0.6),("B5",1.0),
+           ("A5",1.6),("G5",1.9),("E5",2.2),("G5",2.6),
+           ("A5",3.2),("C6",3.5),("D6",3.8),("C6",4.2),
+           ("B5",4.8),("A5",5.1),("G5",5.4),("E5",5.72)]
     for name,at in motif:
-        tr.add(soft_synth(note_freq(name),seconds=1.1,decay=3.0),at,0.62)
-    for name,at in [("C5",0.56),("A4",2.24),("F4",4.48),("G4",6.16)]:
-        tr.add(glass(note_freq(name),decay=3.4),at,0.20)
-    for name,at in [("C3",0.0),("A2",2.0),("F2",4.0),("G2",6.0)]:
-        tr.add(sub(note_freq(name),seconds=1.2,decay=2.2),at,0.30)
+        tr.add(marimba(note_freq(name)),at,0.85)
+        tr.add(pluck(note_freq(name),seconds=0.8,brightness=0.994),at,0.34)
+        tr.add(soft_synth(note_freq(name),seconds=0.65,decay=4.2),at,0.30)
+    for name,at in [("C4",0.0),("G3",1.6),("A3",3.2),("F3",4.8)]:
+        tr.add(marimba(note_freq(name)),at,0.55)
+        tr.add(sub(note_freq(name)/2,seconds=0.9,decay=3.0),at,0.30)
+    for name,at in [("C5",0.6),("E5",2.2),("F5",3.8),("G5",5.2)]:
+        tr.add(glass(note_freq(name),decay=4.0),at,0.14)
     tr.seconds=loop
     return tr.fold_tail(tail)
 
@@ -302,28 +322,18 @@ def ringback():
 
 # --------------------------------------------------------------- short tones
 def message_sent():
-    """Soft whoosh-pop up: filtered noise sweep + rising pop + sub thump."""
-    seconds=0.28
-    tr=Track(seconds)
-    rng=random.Random(42)
-    noise,smoothed=[],0.0
-    for i in range(int(seconds*SR)):
-        t=i/SR
-        alpha=0.03+0.55*(t/seconds)
-        smoothed+=alpha*(rng.uniform(-1,1)-smoothed)
-        env=math.sin(math.pi*min(1.0,t/seconds))**1.5
-        noise.append(env*smoothed)
-    tr.add(noise,0.0,0.80)
-    tr.add(chirp(700,1500,0.15,decay=8.0),0.04,0.34)
-    tr.add(sub(180,seconds=0.16,decay=16.0),0.02,0.30)
+    """Bubble pop: one satisfying bloop, pitch sweep up with click."""
+    tr=Track(0.20)
+    tr.add(bubble_pop(520,1020,0.17,click=0.38),0.0,0.95)
+    tr.add(sub(210,seconds=0.10,decay=22.0),0.0,0.22)
     return tr
 
 
 def message_received():
-    """Gentle two-note chime (default message tone)."""
-    tr=Track(0.55)
-    tr.add(glass(note_freq("E6"),decay=7.5),0.0,0.42)
-    tr.add(glass(note_freq("A6"),decay=6.5),0.12,0.46)
+    """Softer two-tone bubble pop (default message tone)."""
+    tr=Track(0.42)
+    tr.add(bubble_pop(640,920,0.14,click=0.22),0.0,0.72)
+    tr.add(bubble_pop(820,1240,0.16,click=0.22),0.11,0.80)
     return tr
 
 
@@ -349,9 +359,9 @@ def message_tone_digital():
 
 
 def reaction_pop():
-    tr=Track(0.2)
-    tr.add(chirp(600,1250,0.14,decay=9.0),0.0,0.55)
-    tr.add(sub(240,seconds=0.12,decay=18.0),0.0,0.28)
+    """Short bright bubble pop."""
+    tr=Track(0.16)
+    tr.add(bubble_pop(760,1420,0.13,click=0.42),0.0,0.90)
     return tr
 
 
@@ -386,14 +396,14 @@ def error_tone():
 
 
 def tap():
-    tr=Track(0.07)
-    tr.add(sine_tone(1400,0.06,decay=55.0,attack=0.002,release=0.02),0.0,0.14)
-    tr.add(sub(300,seconds=0.05,decay=40.0),0.0,0.10)
+    """Subtle bubble tick."""
+    tr=Track(0.08)
+    tr.add(bubble_pop(900,1250,0.07,click=0.30),0.0,0.35)
     return tr
 
 
 TONES = {
-    "ringtone_incoming": ringtone_aurora,    # default "Aurora"
+    "ringtone_incoming": ringtone_aurora,    # default "Pop Melody"
     "ringtone_classic": ringtone_classic,
     "ringtone_piano": ringtone_piano,
     "ringtone_marimba": ringtone_marimba,

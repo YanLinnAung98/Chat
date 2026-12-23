@@ -16,8 +16,8 @@ android {
         applicationId = "com.yan.familychat"
         minSdk = 24
         targetSdk = 35
-        versionCode = 19
-        versionName = "0.7.9"
+        versionCode = 20
+        versionName = "0.7.10"
         buildConfigField("String", "FCM_WORKER_URL", "\"$escapedFcmWorkerUrl\"")
     }
 

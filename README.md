@@ -2,7 +2,7 @@
 
 Native Android messaging app built with Kotlin, Jetpack Compose, Firebase Authentication, Cloud Firestore, Firebase Storage and peer-to-peer WebRTC.
 
-Current version: **0.7.9** (versionCode 19). Production setup checklist: see `FAMILY_SETUP.md`.
+Current version: **0.7.10** (versionCode 20). Production setup checklist: see `FAMILY_SETUP.md`.
 
 ## Product decisions
 
@@ -53,6 +53,7 @@ Current version: **0.7.9** (versionCode 19). Production setup checklist: see `FA
 - The current Android workflow creates a **debug APK**, not a signed release APK. Release builds minify/shrink resources and sign only when `FAMILY_CHAT_KEYSTORE_*` environment variables (or `familyChat.*` Gradle properties) are provided; otherwise the release build is unsigned. The release keystore is Yan's to create and safeguard — never commit it.
 - CI build success proves compilation and packaging only.
 - Firestore Emulator tests run in CI for call participant access/state transitions and private message membership; the latest PR test run passed. Production rules still need to be published manually.
+- v0.7.10 (bubble-pop sounds): sent/received/reaction/tap are original synthesized bubble pops (pitch-sweep bloop + click transient), played instantly on send; default ringtone is the upbeat "Pop Melody" marimba/pluck loop and default message tone "Bubble Pop" (other options kept); notification-channel IDs bumped (calls v6, messages v5). No calling/auth/rules changes.
 - v0.7.9 (sounds + icon redesign): all in-app sounds replaced with original international-social-app-style synthesized tones (default ringtone "Aurora", Classic Chime, Piano, Marimba, Digital + silent; new ringback, sent/received, reaction pop, connected/ended/missed/error/tap; Android tones generated at build time by `tools/generate_tones.py`, web WebAudio equivalents; notification-channel IDs bumped so the new sounds apply). New clean blue (#2563EB) adaptive app icon (white chat bubble + typing dots; round + monochrome themed + web favicon). No calling/auth/rules changes.
 - v0.7.7 (noise cancellation): echo cancellation always on (phone hardware AEC/NS where available + WebRTC APM on Android; browser echoCancellation on web). Noise-cancel toggle (Settings + call screen, default on, persisted, applies mid-call without dropping it — Android swaps the audio track via RtpSender.setTrack, web uses applyConstraints) controls noise suppression + auto gain + high-pass/typing-noise detection; turn it off to share music/ambient sound. Honest limit: this is hardware + WebRTC/browser audio processing, NOT a neural denoiser — org.webrtc exposes no public capture-path hook to inject RNNoise (SamplesReadyCallback only gets a post-processing copy), and a CDN AudioWorklet RNNoise on web was judged too risky for call reliability. Android + web.
 - v0.7.6 (Messenger-like look, own branding): grouped bubbles with joined corners, gradient own-message bubbles (existing bubble-color setting still applies, gradient derived from it), pop-in animation only for messages arriving while the chat is open (reduce-motion respected), quick-emoji send button when the composer is empty (tap = one, press-and-hold = three rendered large by the emoji-only rule; default 👍, changeable in Settings; plain text message, no schema change), double-tap a message to react ❤️ (single tap still replays motion emoji). Android + web.

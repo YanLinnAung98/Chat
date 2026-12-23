@@ -40,7 +40,7 @@ object AppSounds {
 
     /** Selectable incoming-call ringtones; resId 0 means silent. */
     val ringtoneOptions: List<ToneOption> = listOf(
-        ToneOption("burmese", "Aurora (ပုံမှန်)", R.raw.ringtone_incoming),
+        ToneOption("burmese", "Pop Melody (ပုံမှန်)", R.raw.ringtone_incoming),
         ToneOption("classic", "Classic Chime", R.raw.ringtone_classic),
         ToneOption("piano", "Piano", R.raw.ringtone_piano),
         ToneOption("marimba", "Marimba", R.raw.ringtone_marimba),
@@ -50,7 +50,7 @@ object AppSounds {
 
     /** Selectable message tones (notification + in-app received tone). */
     val messageToneOptions: List<ToneOption> = listOf(
-        ToneOption("chime", "Chime (ပုံမှန်)", R.raw.message_received),
+        ToneOption("chime", "Bubble Pop (ပုံမှန်)", R.raw.message_received),
         ToneOption("bell", "Bell", R.raw.message_tone_bell),
         ToneOption("marimba", "Marimba", R.raw.message_tone_marimba),
         ToneOption("digital", "Digital", R.raw.message_tone_digital)
