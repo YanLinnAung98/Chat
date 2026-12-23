@@ -1,49 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 3D glossy gold chat bubble: extruded depth layers, gradient face,
-     top highlight, shaded base, glossy navy dots, sparkle. -->
+<!-- White rounded chat bubble with tail + blue typing dots. Original mark,
+     centred in the adaptive-icon safe zone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- drop shadow -->
-    <path android:fillColor="#66000000"
-        android:pathData="M54,86m-24,0a24,4.6 0 1,0 48,0a24,4.6 0 1,0 -48,0" />
-    <!-- extrusion depth -->
-    <group android:translateY="4">
-        <path android:fillColor="#7A4E0C" android:pathData="M35,30h38a11,11 0 0 1 11,11v17a11,11 0 0 1 -11,11H52L38,80v-11h-3a11,11 0 0 1 -11,-11V41a11,11 0 0 1 11,-11z" />
-    </group>
-    <group android:translateY="2.4">
-        <path android:fillColor="#A66E14" android:pathData="M35,30h38a11,11 0 0 1 11,11v17a11,11 0 0 1 -11,11H52L38,80v-11h-3a11,11 0 0 1 -11,-11V41a11,11 0 0 1 11,-11z" />
-    </group>
-    <group android:translateY="1.2">
-        <path android:fillColor="#C98A1B" android:pathData="M35,30h38a11,11 0 0 1 11,11v17a11,11 0 0 1 -11,11H52L38,80v-11h-3a11,11 0 0 1 -11,-11V41a11,11 0 0 1 11,-11z" />
-    </group>
-    <!-- main glossy face -->
-    <path android:pathData="M35,30h38a11,11 0 0 1 11,11v17a11,11 0 0 1 -11,11H52L38,80v-11h-3a11,11 0 0 1 -11,-11V41a11,11 0 0 1 11,-11z">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="30" android:startY="28"
-                android:endX="72" android:endY="76"
-                android:startColor="#FFE9A8" android:centerColor="#EFC04E"
-                android:endColor="#C98A1B" />
-        </aapt:attr>
-    </path>
-    <!-- top gloss highlight -->
-    <path android:fillColor="#8CFFFFFF"
-        android:pathData="M36,33h34a9,9 0 0 1 9,9v3c-14,-5 -34,-5 -52,1v-4a9,9 0 0 1 9,-9z" />
-    <!-- base shade -->
-    <path android:fillColor="#2E7A4E0C"
-        android:pathData="M27,60c16,5 38,5 54,-1v-1a11,11 0 0 1 -11,11H52L38,80v-11h-3a11,11 0 0 1 -8,-9z" />
-    <!-- rim light -->
-    <path android:pathData="M35,30h38a11,11 0 0 1 11,11v17a11,11 0 0 1 -11,11H52L38,80v-11h-3a11,11 0 0 1 -11,-11V41a11,11 0 0 1 11,-11z" android:fillColor="#00000000"
-        android:strokeWidth="1.1" android:strokeColor="#B3FFF3C4" />
-    <!-- glossy navy dots -->
-    <path android:fillColor="#10283F" android:pathData="M41,50m-4.6,0a4.6,4.6 0 1,0 9.2,0a4.6,4.6 0 1,0 -9.2,0" />
-    <path android:fillColor="#10283F" android:pathData="M54,50m-4.6,0a4.6,4.6 0 1,0 9.2,0a4.6,4.6 0 1,0 -9.2,0" />
-    <path android:fillColor="#10283F" android:pathData="M67,50m-4.6,0a4.6,4.6 0 1,0 9.2,0a4.6,4.6 0 1,0 -9.2,0" />
-    <path android:fillColor="#CCFFFFFF" android:pathData="M39.4,48.2m-1.5,0a1.5,1.5 0 1,0 3,0a1.5,1.5 0 1,0 -3,0" />
-    <path android:fillColor="#CCFFFFFF" android:pathData="M52.4,48.2m-1.5,0a1.5,1.5 0 1,0 3,0a1.5,1.5 0 1,0 -3,0" />
-    <path android:fillColor="#CCFFFFFF" android:pathData="M65.4,48.2m-1.5,0a1.5,1.5 0 1,0 3,0a1.5,1.5 0 1,0 -3,0" />
-    <!-- sparkle -->
-    <path android:fillColor="#FFF3C4"
-        android:pathData="M80,24l1.8,4.6L86.4,30.4l-4.6,1.8L80,36.8l-1.8,-4.6l-4.6,-1.8l4.6,-1.8z" />
+    <!-- soft shadow -->
+    <path android:fillColor="#2E1E3A8A"
+        android:pathData="M54,90m-18,0a18,3.2 0 1,0 36,0a18,3.2 0 1,0 -36,0" />
+    <!-- bubble -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M40,26h28a16,16 0 0 1 16,16v12a16,16 0 0 1 -16,16H52L34,86V70a16,16 0 0 1 -10,-15V42a16,16 0 0 1 16,-16z" />
+    <!-- typing dots -->
+    <path android:fillColor="#2563EB" android:pathData="M42,48m-4.6,0a4.6,4.6 0 1,0 9.2,0a4.6,4.6 0 1,0 -9.2,0" />
+    <path android:fillColor="#2563EB" android:pathData="M54,48m-4.6,0a4.6,4.6 0 1,0 9.2,0a4.6,4.6 0 1,0 -9.2,0" />
+    <path android:fillColor="#2563EB" android:pathData="M66,48m-4.6,0a4.6,4.6 0 1,0 9.2,0a4.6,4.6 0 1,0 -9.2,0" />
 </vector>

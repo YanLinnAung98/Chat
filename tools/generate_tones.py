@@ -161,185 +161,239 @@ def chirp(f0, f1, seconds, decay=4.0):
     return out
 
 
+def soft_synth(freq, seconds=1.2, decay=2.6):
+    """Modern soft synth: sine + triangle-ish odd harmonics, gentle attack.
+    The 'international social app' voice: clean, warm, never harsh."""
+    n=int(seconds*SR); out=[]
+    partials=[(1,1.0,1.0),(2,0.28,1.6),(3,0.10,2.4),(4,0.04,3.2)]
+    for i in range(n):
+        t=i/SR
+        env=min(1.0,t/0.012)*math.exp(-decay*t)
+        out.append(env*sum(a*math.exp(-decay*(d-1)*t)*math.sin(2*math.pi*freq*m*t)
+                           for m,a,d in partials)/1.42)
+    return out
+
+def pad(freq, seconds=2.4):
+    """Warm sustained pad note: slow attack, soft harmonics, gentle release."""
+    n=int(seconds*SR); out=[]
+    for i in range(n):
+        t=i/SR
+        env=min(1.0,t/0.35)*min(1.0,max(0.0,(seconds-t)/0.5))
+        vib=1.0+0.0015*math.sin(2*math.pi*4.5*t)
+        out.append(env*(math.sin(2*math.pi*freq*vib*t)
+                        +0.35*math.sin(2*math.pi*freq*2*vib*t)
+                        +0.12*math.sin(2*math.pi*freq*3*vib*t))/1.47)
+    return out
+
+def sub(freq, seconds=0.5, decay=5.0):
+    """Soft sub-bass thump under UI pops."""
+    n=int(seconds*SR); out=[]
+    for i in range(n):
+        t=i/SR
+        env=min(1.0,t/0.006)*math.exp(-decay*t)
+        out.append(env*math.sin(2*math.pi*freq*t))
+    return out
+
+def glass(freq, seconds=1.0, decay=4.2):
+    """Clean glassy chime: fundamental + octave shimmer."""
+    n=int(seconds*SR); out=[]
+    for i in range(n):
+        t=i/SR
+        env=min(1.0,t/0.004)*math.exp(-decay*t)
+        out.append(env*(math.sin(2*math.pi*freq*t)
+                        +0.45*math.exp(-3.0*t)*math.sin(2*math.pi*freq*2*t)
+                        +0.10*math.exp(-6.0*t)*math.sin(2*math.pi*freq*4*t))/1.55)
+    return out
+
 # ---------------------------------------------------------------- ringtones
-def ringtone_burmese():
-    """Default: original pentatonic melody, plucked harp + soft bells."""
-    loop, tail = 7.2, 1.6
+def ringtone_aurora():
+    """Default 'Aurora': original modern pop motif, soft synth + warm pad.
+    Bright, friendly, international-app feel; loops seamlessly."""
+    loop, tail = 8.0, 1.8
     tr = Track(loop + tail)
-    # D major pentatonic phrase (original), gentle and unhurried.
-    melody = [("D5", 0.0), ("F#5", 0.45), ("A5", 0.9), ("F#5", 1.35),
-              ("E5", 1.8), ("D5", 2.25), ("B4", 2.7), ("D5", 3.6),
-              ("E5", 4.05), ("F#5", 4.5), ("A5", 4.95), ("B5", 5.4),
-              ("A5", 5.85), ("F#5", 6.3), ("E5", 6.75)]
-    for name, at in melody:
-        tr.add(pluck(note_freq(name)), at, 0.55)
-    for name, at in [("D4", 0.0), ("A4", 1.8), ("B3", 3.6), ("A4", 5.4)]:
-        tr.add(pluck(note_freq(name), seconds=2.0), at, 0.35)
-    for name, at in [("A5", 0.9), ("D6", 4.95)]:
-        tr.add(bell(note_freq(name), decay=4.5), at, 0.16)
-    tr.seconds = loop
+    # Pad chords C - Am - F - G (2s each)
+    for start, chord in [(0.0,["C4","E4","G4"]),(2.0,["A3","C4","E4"]),
+                         (4.0,["F3","A3","C4"]),(6.0,["G3","B3","D4"])]:
+        for name in chord:
+            tr.add(pad(note_freq(name), seconds=2.6), start, 0.16)
+    # Original motif, answered a fourth higher
+    motif=[("E5",0.0),("G5",0.28),("C6",0.56),("G5",1.12),("A5",1.4),
+           ("G5",1.96),("E5",2.24),("D5",2.8),("E5",3.08),("G5",3.64),
+           ("A5",3.92),("C6",4.48),("B5",5.04),("A5",5.32),("G5",5.88),
+           ("E5",6.16),("D5",6.72),("C5",7.28)]
+    for name,at in motif:
+        tr.add(soft_synth(note_freq(name),seconds=1.1,decay=3.0),at,0.62)
+    for name,at in [("C5",0.56),("A4",2.24),("F4",4.48),("G4",6.16)]:
+        tr.add(glass(note_freq(name),decay=3.4),at,0.20)
+    for name,at in [("C3",0.0),("A2",2.0),("F2",4.0),("G2",6.0)]:
+        tr.add(sub(note_freq(name),seconds=1.2,decay=2.2),at,0.30)
+    tr.seconds=loop
     return tr.fold_tail(tail)
 
 
 def ringtone_classic():
-    """Classic two-tone chime, alternating bells."""
+    """Classic modern chime: clean glass two-tone phrases."""
     loop, tail = 6.0, 1.4
     tr = Track(loop + tail)
-    pattern = [("E5", 0.0), ("C5", 0.5), ("E5", 1.0), ("C5", 1.5),
-               ("G5", 2.5), ("E5", 3.0), ("C5", 3.5), ("E5", 4.0)]
-    for name, at in pattern:
-        tr.add(bell(note_freq(name), decay=3.6), at, 0.6)
-    tr.add(bell(note_freq("C4"), decay=2.6), 0.0, 0.25)
-    tr.add(bell(note_freq("G4"), decay=2.6), 2.5, 0.25)
-    tr.seconds = loop
+    pattern=[("G5",0.0),("E5",0.42),("C5",0.84),("E5",1.26),
+             ("A5",2.2),("G5",2.62),("E5",3.04),("D5",3.46),
+             ("E5",4.4),("G5",4.82),("C6",5.24)]
+    for name,at in pattern:
+        tr.add(glass(note_freq(name),decay=3.8),at,0.60)
+    for name,at in [("C4",0.0),("F4",2.2),("C4",4.4)]:
+        tr.add(pad(note_freq(name),seconds=2.0),at,0.14)
+    tr.seconds=loop
     return tr.fold_tail(tail)
 
 
 def ringtone_piano():
-    """Gentle piano-like arpeggio (original progression)."""
-    loop, tail = 7.2, 1.8
+    """Emotional piano arpeggio (original Am-F-C-G progression)."""
+    loop, tail = 8.0, 1.8
     tr = Track(loop + tail)
-    chords = [(0.0, ["C4", "E4", "G4", "C5", "E5", "G4"]),
-              (1.8, ["A3", "C4", "E4", "A4", "C5", "E4"]),
-              (3.6, ["F3", "A3", "C4", "F4", "A4", "C4"]),
-              (5.4, ["G3", "B3", "D4", "G4", "B4", "D4"])]
-    for start, notes in chords:
-        for i, name in enumerate(notes):
-            tr.add(piano(note_freq(name)), start + i * 0.3,
-                   0.5 if i else 0.42)
-    tr.seconds = loop
+    chords=[(0.0,["A3","E4","A4","C5","E5","C5"]),
+            (2.0,["F3","C4","F4","A4","C5","A4"]),
+            (4.0,["C4","G4","C5","E5","G5","E5"]),
+            (6.0,["G3","D4","G4","B4","D5","B4"])]
+    for start,notes in chords:
+        for i,name in enumerate(notes):
+            tr.add(piano(note_freq(name),seconds=2.2),start+i*0.32,0.46 if i else 0.38)
+        tr.add(pad(note_freq(notes[0])*2,seconds=2.4),start,0.10)
+    tr.seconds=loop
     return tr.fold_tail(tail)
 
 
 def ringtone_marimba():
-    """Bright marimba bounce (original melody)."""
+    """Tropical marimba bounce (original melody) with soft shaker ticks."""
     loop, tail = 6.4, 0.8
     tr = Track(loop + tail)
-    melody = [("C5", 0.0), ("E5", 0.4), ("G5", 0.8), ("E5", 1.2),
-              ("A5", 1.6), ("G5", 2.0), ("E5", 2.4), ("D5", 2.8),
-              ("C5", 3.2), ("E5", 3.6), ("F5", 4.0), ("E5", 4.4),
-              ("D5", 4.8), ("B4", 5.2), ("C5", 5.6)]
-    for name, at in melody:
-        tr.add(marimba(note_freq(name)), at, 0.62)
-    for name, at in [("C4", 0.0), ("F4", 1.6), ("G4", 3.2), ("G4", 4.8)]:
-        tr.add(marimba(note_freq(name)), at, 0.4)
-    tr.seconds = loop
+    melody=[("E5",0.0),("G5",0.4),("B5",0.8),("G5",1.2),("A5",1.6),
+            ("G5",2.0),("E5",2.4),("D5",2.8),("E5",3.2),("G5",3.6),
+            ("A5",4.0),("B5",4.4),("A5",4.8),("G5",5.2),("E5",5.6)]
+    for name,at in melody:
+        tr.add(marimba(note_freq(name)),at,0.85)
+    for name,at in [("E4",0.0),("A3",1.6),("C4",3.2),("D4",4.8)]:
+        tr.add(marimba(note_freq(name)),at,0.52)
+        tr.add(sub(note_freq(name)/2,seconds=0.6,decay=4.0),at,0.18)
+    tr.seconds=loop
     return tr.fold_tail(tail)
 
 
 def ringtone_digital():
-    """Clean digital arpeggio, soft square waves."""
-    loop, tail = 6.0, 0.6
+    """Clean electronic arpeggio: soft synth + gentle sub pulse."""
+    loop, tail = 6.0, 0.8
     tr = Track(loop + tail)
-    arp = ["A4", "C#5", "E5", "A5", "E5", "C#5",
-           "B4", "D5", "F#5", "B5", "F#5", "D5"]
-    for i, name in enumerate(arp):
-        tr.add(digital(note_freq(name), seconds=0.42), i * 0.5, 0.5)
-    tr.seconds = loop
+    arp=["C5","E5","G5","C6","G5","E5","D5","F#5","A5","D6","A5","F#5"]
+    for i,name in enumerate(arp):
+        tr.add(soft_synth(note_freq(name),seconds=0.55,decay=5.5),i*0.5,0.55)
+    for name,at in [("C3",0.0),("C3",1.5),("D3",3.0),("D3",4.5)]:
+        tr.add(sub(note_freq(name),seconds=0.5,decay=5.0),at,0.26)
+    tr.seconds=loop
     return tr.fold_tail(tail)
 
 
 def ringback():
-    """Soft ringback: 1.1s gentle 425 Hz tone, 1.9s silence, loops."""
-    loop = 3.0
-    tr = Track(loop)
-    tone = sine_tone(425, 1.1, attack=0.03, release=0.08)
-    harmonic = sine_tone(850, 1.1, attack=0.03, release=0.08)
-    tr.add(tone, 0.0, 0.34)
-    tr.add(harmonic, 0.0, 0.05)
+    """International ringback: soft 440+480 Hz dual tone, 1s on / 2s off."""
+    loop=3.0
+    tr=Track(loop)
+    for f,g in [(440,0.20),(480,0.20)]:
+        tr.add(sine_tone(f,1.0,attack=0.04,release=0.09),0.0,g)
     return tr
 
 
 # --------------------------------------------------------------- short tones
 def message_sent():
-    """Gentle whoosh-pop: filtered noise sweep + rising chirp."""
-    seconds = 0.25
-    tr = Track(seconds)
-    rng = random.Random(42)
-    noise, smoothed = [], 0.0
-    for i in range(int(seconds * SR)):
-        t = i / SR
-        # One-pole lowpass whose cutoff rises: a soft "whoosh".
-        alpha = 0.04 + 0.5 * (t / seconds)
-        smoothed += alpha * (rng.uniform(-1, 1) - smoothed)
-        env = math.sin(math.pi * min(1.0, t / seconds)) ** 1.5
-        noise.append(env * smoothed)
-    tr.add(noise, 0.0, 0.85)
-    tr.add(chirp(620, 1240, 0.16, decay=7.0), 0.05, 0.35)
+    """Soft whoosh-pop up: filtered noise sweep + rising pop + sub thump."""
+    seconds=0.28
+    tr=Track(seconds)
+    rng=random.Random(42)
+    noise,smoothed=[],0.0
+    for i in range(int(seconds*SR)):
+        t=i/SR
+        alpha=0.03+0.55*(t/seconds)
+        smoothed+=alpha*(rng.uniform(-1,1)-smoothed)
+        env=math.sin(math.pi*min(1.0,t/seconds))**1.5
+        noise.append(env*smoothed)
+    tr.add(noise,0.0,0.80)
+    tr.add(chirp(700,1500,0.15,decay=8.0),0.04,0.34)
+    tr.add(sub(180,seconds=0.16,decay=16.0),0.02,0.30)
     return tr
 
 
 def message_received():
-    tr = Track(0.45)
-    tr.add(bell(note_freq("E5"), decay=7.0), 0.0, 0.5)
-    tr.add(bell(note_freq("A5"), decay=6.0), 0.13, 0.55)
+    """Gentle two-note chime (default message tone)."""
+    tr=Track(0.55)
+    tr.add(glass(note_freq("E6"),decay=7.5),0.0,0.42)
+    tr.add(glass(note_freq("A6"),decay=6.5),0.12,0.46)
     return tr
 
 
 def message_tone_bell():
-    tr = Track(0.65)
-    tr.add(bell(note_freq("A5"), decay=5.0), 0.0, 0.6)
-    tr.add(bell(note_freq("E6"), decay=6.5), 0.02, 0.18)
+    tr=Track(0.7)
+    tr.add(glass(note_freq("B5"),decay=5.2),0.0,0.55)
+    tr.add(glass(note_freq("F#6"),decay=7.0),0.02,0.16)
     return tr
 
 
 def message_tone_marimba():
-    tr = Track(0.5)
-    tr.add(marimba(note_freq("D5")), 0.0, 0.6)
-    tr.add(marimba(note_freq("F#5")), 0.14, 0.6)
+    tr=Track(0.5)
+    tr.add(marimba(note_freq("E5")),0.0,0.6)
+    tr.add(marimba(note_freq("B5")),0.13,0.6)
     return tr
 
 
 def message_tone_digital():
-    tr = Track(0.35)
-    tr.add(digital(note_freq("A5"), seconds=0.22), 0.0, 0.45)
-    tr.add(digital(note_freq("E6"), seconds=0.24), 0.11, 0.45)
+    tr=Track(0.4)
+    tr.add(soft_synth(note_freq("C6"),seconds=0.3,decay=9.0),0.0,0.5)
+    tr.add(soft_synth(note_freq("G6"),seconds=0.32,decay=9.0),0.10,0.5)
     return tr
 
 
 def reaction_pop():
-    tr = Track(0.18)
-    tr.add(chirp(520, 980, 0.15, decay=9.0), 0.0, 0.55)
+    tr=Track(0.2)
+    tr.add(chirp(600,1250,0.14,decay=9.0),0.0,0.55)
+    tr.add(sub(240,seconds=0.12,decay=18.0),0.0,0.28)
     return tr
 
 
 def call_connected():
-    tr = Track(0.55)
-    tr.add(bell(note_freq("C5"), decay=5.5), 0.0, 0.45)
-    tr.add(bell(note_freq("G5"), decay=5.0), 0.16, 0.5)
+    """Warm rising three-note confirmation."""
+    tr=Track(0.65)
+    for name,at in [("E5",0.0),("G#5",0.13),("B5",0.26)]:
+        tr.add(soft_synth(note_freq(name),seconds=0.6,decay=5.0),at,0.52)
     return tr
 
 
 def call_ended():
-    tr = Track(0.55)
-    tr.add(bell(note_freq("G4"), decay=5.5), 0.0, 0.42)
-    tr.add(bell(note_freq("E4"), decay=5.0), 0.17, 0.42)
+    tr=Track(0.6)
+    for name,at in [("B4",0.0),("G#4",0.15),("E4",0.30)]:
+        tr.add(soft_synth(note_freq(name),seconds=0.55,decay=5.0),at,0.48)
     return tr
 
 
 def missed_call():
-    tr = Track(0.85)
-    for name, at in [("A4", 0.0), ("F#4", 0.22), ("D4", 0.44)]:
-        tr.add(bell(note_freq(name), decay=4.5), at, 0.45)
+    tr=Track(0.9)
+    for name,at in [("D5",0.0),("B4",0.22),("G4",0.44)]:
+        tr.add(glass(note_freq(name),decay=4.6),at,0.48)
     return tr
 
 
 def error_tone():
-    tr = Track(0.45)
-    tr.add(digital(220, seconds=0.2), 0.0, 0.4)
-    tr.add(digital(185, seconds=0.26), 0.19, 0.4)
+    """Soft low two-note error, gentle not alarming."""
+    tr=Track(0.45)
+    tr.add(soft_synth(233.08,seconds=0.24,decay=8.0),0.0,0.5)
+    tr.add(soft_synth(196.0,seconds=0.3,decay=7.0),0.18,0.5)
     return tr
 
 
 def tap():
-    tr = Track(0.07)
-    tr.add(sine_tone(1250, 0.06, decay=55.0, attack=0.002, release=0.02),
-           0.0, 0.16)
+    tr=Track(0.07)
+    tr.add(sine_tone(1400,0.06,decay=55.0,attack=0.002,release=0.02),0.0,0.14)
+    tr.add(sub(300,seconds=0.05,decay=40.0),0.0,0.10)
     return tr
 
 
 TONES = {
-    "ringtone_incoming": ringtone_burmese,   # default, Burmese-inspired
+    "ringtone_incoming": ringtone_aurora,    # default "Aurora"
     "ringtone_classic": ringtone_classic,
     "ringtone_piano": ringtone_piano,
     "ringtone_marimba": ringtone_marimba,

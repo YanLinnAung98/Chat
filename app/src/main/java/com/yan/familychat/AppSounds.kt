@@ -40,20 +40,20 @@ object AppSounds {
 
     /** Selectable incoming-call ringtones; resId 0 means silent. */
     val ringtoneOptions: List<ToneOption> = listOf(
-        ToneOption("burmese", "မြန်မာသံ (စောင်း)", R.raw.ringtone_incoming),
-        ToneOption("classic", "ဂန္ထဝင် ခေါင်းလောင်းသံ", R.raw.ringtone_classic),
-        ToneOption("piano", "ပီယာနို နူးညံ့သံ", R.raw.ringtone_piano),
-        ToneOption("marimba", "မာရင်ဘာ", R.raw.ringtone_marimba),
-        ToneOption("digital", "ဒစ်ဂျစ်တယ်", R.raw.ringtone_digital),
+        ToneOption("burmese", "Aurora (ပုံမှန်)", R.raw.ringtone_incoming),
+        ToneOption("classic", "Classic Chime", R.raw.ringtone_classic),
+        ToneOption("piano", "Piano", R.raw.ringtone_piano),
+        ToneOption("marimba", "Marimba", R.raw.ringtone_marimba),
+        ToneOption("digital", "Digital", R.raw.ringtone_digital),
         ToneOption("silent", "အသံမရှိ", 0)
     )
 
     /** Selectable message tones (notification + in-app received tone). */
     val messageToneOptions: List<ToneOption> = listOf(
-        ToneOption("chime", "ခေါင်းလောင်း နှစ်သံ", R.raw.message_received),
-        ToneOption("bell", "ခေါင်းလောင်းသံ", R.raw.message_tone_bell),
-        ToneOption("marimba", "မာရင်ဘာ", R.raw.message_tone_marimba),
-        ToneOption("digital", "ဒစ်ဂျစ်တယ်", R.raw.message_tone_digital)
+        ToneOption("chime", "Chime (ပုံမှန်)", R.raw.message_received),
+        ToneOption("bell", "Bell", R.raw.message_tone_bell),
+        ToneOption("marimba", "Marimba", R.raw.message_tone_marimba),
+        ToneOption("digital", "Digital", R.raw.message_tone_digital)
     )
 
     private fun prefs(context: Context) =

@@ -151,13 +151,13 @@ object CallNotificationChannels {
             .getString("vibration_pattern", "standard") ?: "standard"
 
     private fun incomingId(ringtoneKey: String, sound: Boolean, vibration: Boolean, pattern: String): String =
-        "family_chat_calls_v4_${ringtoneKey}_s${if (sound) 1 else 0}_v${if (vibration) 1 else 0}_p$pattern"
+        "family_chat_calls_v5_${ringtoneKey}_s${if (sound) 1 else 0}_v${if (vibration) 1 else 0}_p$pattern"
 
     private fun messageId(toneKey: String, sound: Boolean, vibration: Boolean, pattern: String): String =
-        "family_chat_messages_v3_${toneKey}_s${if (sound) 1 else 0}_v${if (vibration) 1 else 0}_p$pattern"
+        "family_chat_messages_v4_${toneKey}_s${if (sound) 1 else 0}_v${if (vibration) 1 else 0}_p$pattern"
 
     private fun missedId(sound: Boolean): String =
-        "family_chat_missed_calls_v2_s${if (sound) 1 else 0}"
+        "family_chat_missed_calls_v3_s${if (sound) 1 else 0}"
 
     // Every combination ID, for Settings refresh cleanup. Only the selected
     // combination is ever created; the rest are delete targets.
@@ -295,6 +295,20 @@ object CallNotificationChannels {
                 }
             }
         }
+
+        // Previous sound-pack channels (v0.7.8 and older): delete every
+        // combination so the v0.7.9 sounds are not frozen out.
+        for (tone in AppSounds.ringtoneOptions) for (s in listOf(true, false))
+            for (v in listOf(true, false)) for (pat in listOf("gentle", "standard", "strong"))
+                runCatching { manager.deleteNotificationChannel(
+                    "family_chat_calls_v4_${tone.key}_s${if (s) 1 else 0}_v${if (v) 1 else 0}_p$pat") }
+        for (tone in AppSounds.messageToneOptions) for (s in listOf(true, false))
+            for (v in listOf(true, false)) for (pat in listOf("gentle", "standard", "strong"))
+                runCatching { manager.deleteNotificationChannel(
+                    "family_chat_messages_v3_${tone.key}_s${if (s) 1 else 0}_v${if (v) 1 else 0}_p$pat") }
+        for (s in listOf(true, false))
+            runCatching { manager.deleteNotificationChannel(
+                "family_chat_missed_calls_v2_s${if (s) 1 else 0}") }
 
         val callSound = prefs.getBoolean("call_sound", true)
         val callVibration = prefs.getBoolean("call_vibration", true)

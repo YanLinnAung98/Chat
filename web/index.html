@@ -544,7 +544,7 @@ async function withLastMessageIdFallback(write){
    is silent (overlay still pulses) and starts ringing on the first click
    anywhere except Accept/Decline/Hang-up. One-shot tones never queue while
    suspended, so no stale tone bursts out after a later click. */
-const WEB_VERSION="0.7.8";
+const WEB_VERSION="0.7.9";
 const VOICES={
  chime:{type:"sine",attack:.01,partials:[[1,1,1],[2,.32,.6],[3,.1,.35]]},
  pluck:{type:"triangle",attack:.006,partials:[[1,1,1],[2,.25,.5],[3,.08,.3]]},
@@ -554,28 +554,34 @@ const VOICES={
  soft:{type:"sine",attack:.02,partials:[[1,1,1],[2,.15,.5]]},
  bell:{type:"sine",attack:.004,partials:[[1,1,1],[2.76,.4,.7],[5.4,.15,.4]]},
  pop:{type:"sine",attack:.006,partials:[[1,1,1]]},
+ synth:{type:"sine",attack:.012,partials:[[1,1,1],[2,.28,.62],[3,.1,.42],[4,.04,.3]]},
+ glass:{type:"sine",attack:.004,partials:[[1,1,1],[2,.45,.45],[4,.1,.22]]},
  error:{type:"triangle",gain:.8,partials:[[1,1,1],[2,.2,.5]]}};
 /* notes: [freqHz, delaySec, durSec, gainMult?, freqEndHz?] — pentatonic sets */
 const RINGTONES={
- classic:{label:"ဂန္ထဝင် ခေါင်းလောင်း",voice:"chime",gain:.16,period:2600,
-  notes:[[523.25,0,.6],[659.25,.22,.6],[783.99,.44,.6],[880,.66,.75],[783.99,1.02,.55],[659.25,1.24,.85]]},
- burmese:{label:"မြန်မာ ဆန်ဆန် တေးသွား",voice:"pluck",gain:.17,period:2700,
-  notes:[[440,0,.35],[523.25,.2,.35],[587.33,.4,.5],[659.25,.68,.75],[587.33,1.12,.4],[523.25,1.34,.4],[440,1.58,.9],[329.63,1.58,.9,.5]]},
- piano:{label:"နူးညံ့သော Piano",voice:"piano",gain:.15,period:3200,
-  notes:[[523.25,0,1.1],[659.25,.4,1.1],[783.99,.8,1.1],[1046.5,1.2,1.5],[783.99,1.78,1.05]]},
- marimba:{label:"Marimba",voice:"marimba",gain:.2,period:2300,
-  notes:[[659.25,0,.45],[783.99,.19,.45],[880,.38,.45],[783.99,.57,.45],[659.25,.76,.45],[587.33,.95,.6],[659.25,1.2,.75]]},
- digital:{label:"Digital",voice:"digital",gain:.18,period:1900,
-  notes:[[880,0,.16],[1046.5,.15,.16],[1318.5,.3,.16],[1760,.45,.3],[1318.5,.86,.16],[1760,1.01,.38]]},
+ burmese:{label:"Aurora (ပုံမှန်)",voice:"synth",gain:.17,period:8000,
+  notes:[[659.25,0,1.1],[783.99,.28,1.1],[1046.5,.56,1.3],[783.99,1.12,1.1],[880,1.4,1.1],[783.99,1.96,1.1],[659.25,2.24,1.1],[587.33,2.8,1.1],[659.25,3.08,1.1],[783.99,3.64,1.1],[880,3.92,1.1],[1046.5,4.48,1.3],[987.77,5.04,1.1],[880,5.32,1.1],[783.99,5.88,1.1],[659.25,6.16,1.1],[587.33,6.72,1.1],[523.25,7.28,1.4],
+   [261.63,0,2.4,.35],[220,2,2.4,.35],[174.61,4,2.4,.35],[196,6,2.4,.35]]},
+ classic:{label:"Classic Chime",voice:"glass",gain:.16,period:6000,
+  notes:[[783.99,0,.9],[659.25,.42,.9],[523.25,.84,.9],[659.25,1.26,1.1],[880,2.2,.9],[783.99,2.62,.9],[659.25,3.04,.9],[587.33,3.46,1.1],[659.25,4.4,.9],[783.99,4.82,.9],[1046.5,5.24,1.3]]},
+ piano:{label:"Piano",voice:"piano",gain:.15,period:8000,
+  notes:[[220,0,2],[329.63,.32,2],[440,.64,2],[523.25,.96,2],[659.25,1.28,2],[523.25,1.6,2],
+   [174.61,2,2],[261.63,2.32,2],[349.23,2.64,2],[440,2.96,2],[523.25,3.28,2],[440,3.6,2],
+   [261.63,4,2],[392,4.32,2],[523.25,4.64,2],[659.25,4.96,2],[783.99,5.28,2],[659.25,5.6,2],
+   [196,6,2],[293.66,6.32,2],[392,6.64,2],[493.88,6.96,2],[587.33,7.28,2],[493.88,7.6,2]]},
+ marimba:{label:"Marimba",voice:"marimba",gain:.2,period:6400,
+  notes:[[659.25,0,.5],[783.99,.4,.5],[987.77,.8,.5],[783.99,1.2,.5],[880,1.6,.5],[783.99,2,.5],[659.25,2.4,.5],[587.33,2.8,.5],[659.25,3.2,.5],[783.99,3.6,.5],[880,4,.5],[987.77,4.4,.5],[880,4.8,.5],[783.99,5.2,.5],[659.25,5.6,.8]]},
+ digital:{label:"Digital",voice:"synth",gain:.17,period:6000,
+  notes:[[523.25,0,.55],[659.25,.5,.55],[783.99,1,.55],[1046.5,1.5,.7],[783.99,2,.55],[659.25,2.5,.55],[587.33,3,.55],[739.99,3.5,.55],[880,4,.55],[1174.66,4.5,.7],[880,5,.55],[739.99,5.5,.7]]},
  silent:{label:"အသံမပါ (Silent)",voice:"chime",gain:0,period:2600,notes:[]}};
 const MSG_TONES={
- chime:{label:"ခေါင်းလောင်း တို",voice:"chime",gain:.13,notes:[[987.77,0,.35],[1318.5,.11,.5]]},
- pop:{label:"Pop",voice:"pop",gain:.16,notes:[[620,0,.12,1,980]]},
- bell:{label:"ခေါင်းလောင်း ရှည်",voice:"bell",gain:.12,notes:[[1567.98,0,.85]]},
- soft:{label:"နူးညံ့သော အသံ",voice:"soft",gain:.13,notes:[[659.25,0,.4],[523.25,.16,.55]]}};
+ chime:{label:"Chime (ပုံမှန်)",voice:"glass",gain:.13,notes:[[1318.5,0,.45],[1760,.12,.55]]},
+ bell:{label:"Bell",voice:"glass",gain:.13,notes:[[987.77,0,.7],[1479.98,.02,.4,.4]]},
+ marimba:{label:"Marimba",voice:"marimba",gain:.17,notes:[[659.25,0,.45],[987.77,.13,.55]]},
+ digital:{label:"Digital",voice:"synth",gain:.14,notes:[[1046.5,0,.35],[1567.98,.1,.4]]}};
 const FONT_SIZES={small:14,normal:16,large:18};
 let soundOn=localStorage.getItem("fc-sound")!=="off";
-let ringtoneId=RINGTONES[localStorage.getItem("fc-ringtone")]?localStorage.getItem("fc-ringtone"):"classic";
+let ringtoneId=RINGTONES[localStorage.getItem("fc-ringtone")]?localStorage.getItem("fc-ringtone"):"burmese";
 let msgToneId=MSG_TONES[localStorage.getItem("fc-msg-tone")]?localStorage.getItem("fc-msg-tone"):"chime";
 let fontSizeId=FONT_SIZES[localStorage.getItem("fc-font-size")]?localStorage.getItem("fc-font-size"):"normal";
 let enterToSend=localStorage.getItem("fc-enter-send")!=="off";
@@ -624,11 +630,11 @@ function playNote(freq,delay,dur,opts={}){const ctx=ensureAudio();
 function playNotes(notes,voice,gain){for(const n of notes)
  playNote(n[0],n[1],n[2],{voice,gain:gain*(n[3]??1),freqEnd:n[4]})}
 function playTone(name){
- if(name==="sent")playNotes([[880,0,.14],[1174.66,.08,.2]],"soft",.1);
- else if(name==="reaction")playNotes([[540,0,.11,1,960]],"pop",.15);
- else if(name==="connected")playNotes([[523.25,0,.35],[659.25,.1,.35],[783.99,.2,.55]],"chime",.14);
- else if(name==="ended")playNotes([[659.25,0,.3],[523.25,.13,.3],[392,.26,.5]],"soft",.13);
- else if(name==="error")playNotes([[233.08,0,.18],[196,.2,.3]],"error",.16)}
+ if(name==="sent")playNotes([[700,0,.15,1,1500],[180,0,.16,.5]],"pop",.12);
+ else if(name==="reaction")playNotes([[600,0,.14,1,1250]],"pop",.15);
+ else if(name==="connected")playNotes([[659.25,0,.6],[830.61,.13,.6],[987.77,.26,.8]],"synth",.14);
+ else if(name==="ended")playNotes([[493.88,0,.55],[415.3,.15,.55],[329.63,.3,.75]],"synth",.13);
+ else if(name==="error")playNotes([[233.08,0,.24],[196,.18,.32]],"synth",.14)}
 function playReceivedTone(){const now=Date.now();
  if(now-lastReceivedToneAt<1500)return;lastReceivedToneAt=now;
  const t=MSG_TONES[msgToneId];playNotes(t.notes,t.voice,t.gain)}
@@ -637,13 +643,13 @@ function stopActiveTones(){for(const osc of [...activeOsc]){
 function ringCycle(){
  if(desiredRing==="incoming"){const r=RINGTONES[ringtoneId];playNotes(r.notes,r.voice,r.gain)}
  else if(desiredRing==="ringback"){ /* soft dual-tone ringback, 1.2s on */
-  playNote(440,0,1.2,{voice:"soft",gain:.045,sustain:true});
-  playNote(480,0,1.2,{voice:"soft",gain:.045,sustain:true})}}
+  playNote(440,0,1,{voice:"soft",gain:.05,sustain:true});
+  playNote(480,0,1,{voice:"soft",gain:.05,sustain:true})}}
 function attemptRing(){if(!desiredRing||ringTimer||!soundOn)return;
  const ctx=ensureAudio();if(!ctx)return;
  if(ctx.state!=="running"){ctx.resume().then(()=>attemptRing()).catch(()=>{});return}
  ringCycle();
- const period=desiredRing==="ringback"?3200:RINGTONES[ringtoneId].period;
+ const period=desiredRing==="ringback"?3000:RINGTONES[ringtoneId].period;
  ringTimer=setInterval(ringCycle,period)}
 function pauseRingPlayback(){if(ringTimer)clearInterval(ringTimer);ringTimer=null;stopActiveTones()}
 function startRing(kind){desiredRing=kind;pauseRingPlayback();attemptRing()}

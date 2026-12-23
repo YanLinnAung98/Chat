@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 3D icon background: deep navy gradient, soft gold glow, thin gold ring. -->
+<!-- International clean icon background: blue gradient (#3B82F6 -> #2563EB
+     -> #1E40AF, matching the mockup UI accent) with a soft top highlight. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp"
@@ -8,19 +9,15 @@
         <aapt:attr name="android:fillColor">
             <gradient android:type="linear" android:startX="0" android:startY="0"
                 android:endX="108" android:endY="108"
-                android:startColor="#234B73" android:centerColor="#142F4C"
-                android:endColor="#081627" />
+                android:startColor="#3B82F6" android:centerColor="#2563EB"
+                android:endColor="#1E40AF" />
         </aapt:attr>
     </path>
-    <path android:pathData="M54,52m-42,0a42,42 0 1,0 84,0a42,42 0 1,0 -84,0">
+    <path android:pathData="M30,18m-34,0a34,34 0 1,0 68,0a34,34 0 1,0 -68,0">
         <aapt:attr name="android:fillColor">
-            <gradient android:type="radial" android:centerX="54" android:centerY="48"
-                android:gradientRadius="42"
-                android:startColor="#59E3B341" android:endColor="#00E3B341" />
+            <gradient android:type="radial" android:centerX="30" android:centerY="18"
+                android:gradientRadius="34"
+                android:startColor="#40FFFFFF" android:endColor="#00FFFFFF" />
         </aapt:attr>
     </path>
-    <path android:pathData="M54,54m-42,0a42,42 0 1,0 84,0a42,42 0 1,0 -84,0"
-        android:strokeWidth="1.6" android:strokeColor="#73E3B341" android:fillColor="#00000000" />
-    <path android:pathData="M54,54m-38.5,0a38.5,38.5 0 1,0 77,0a38.5,38.5 0 1,0 -77,0"
-        android:strokeWidth="0.7" android:strokeColor="#40FFFFFF" android:fillColor="#00000000" />
 </vector>
