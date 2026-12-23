@@ -104,7 +104,8 @@ val decodeSounds = tasks.register("decodeSounds") {
     doLast {
         val out = outDir.get().asFile
         out.mkdirs()
-        srcDir.asFile.listFiles { f -> f.name.endsWith(".mp3.b64") }
+        srcDir.asFile.listFiles()
+            ?.filter { it.name.endsWith(".mp3.b64") }
             ?.forEach { f ->
                 val bytes = java.util.Base64.getMimeDecoder()
                     .decode(f.readText())
