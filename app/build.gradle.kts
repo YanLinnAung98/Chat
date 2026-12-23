@@ -155,10 +155,10 @@ dependencies {
 
 // Liquid Glass launcher foreground is a transparent PNG (Yan asked for
 // a transparent-PNG design), stored base64 in app/src/main/icons
-// (push tooling is text-only) and decoded into drawable-nodpi.
+// (push tooling is text-only) and decoded into mipmap-nodpi.
 val decodeIcons = tasks.register<Exec>("decodeIcons") {
     val srcDir = layout.projectDirectory.dir("src/main/icons")
-    val outDir = layout.buildDirectory.dir("generated/icons/res/drawable-nodpi")
+    val outDir = layout.buildDirectory.dir("generated/icons/res/mipmap-nodpi")
     inputs.dir(srcDir)
     outputs.dir(outDir)
     commandLine(
