@@ -16,8 +16,8 @@ android {
         applicationId = "com.yan.familychat"
         minSdk = 24
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.7.2"
+        versionCode = 13
+        versionName = "0.7.3"
         buildConfigField("String", "FCM_WORKER_URL", "\"$escapedFcmWorkerUrl\"")
     }
 
@@ -125,6 +125,11 @@ dependencies {
     // calls no longer depend on LiveKit Cloud being reachable (VPN-free).
     // 125.6422.07 is the maintained webrtc-sdk build matching compileSdk 35.
     implementation("io.github.webrtc-sdk:android:125.6422.07")
+
+    // Full emoji picker (categories, recents, skin-tone variants via
+    // long-press). 1.6.0 is the newest line compatible with compileSdk 35
+    // / current AGP (1.7 needs AGP 9.2+); device emoji font, no images.
+    implementation("androidx.emoji2:emoji2-emojipicker:1.6.0")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")

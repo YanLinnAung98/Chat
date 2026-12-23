@@ -105,6 +105,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.emoji2.emojipicker.EmojiPickerView
 import androidx.core.content.ContextCompat
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.Job
@@ -302,30 +307,7 @@ internal fun MessageComposer(
             }
         }
         if (emojiOpen) {
-            // Simple emoji panel (full picker is a later task): tapping
-            // inserts at the cursor and keeps the panel open.
-            Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                ComposerEmojis.chunked(8).forEach { rowEmojis ->
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly
-                    ) {
-                        rowEmojis.forEach { emoji ->
-                            Box(
-                                Modifier.size(44.dp)
-                                    .clip(CircleShape)
-                                    .clickable { insertEmoji(emoji) }
-                                    .semantics {
-                                        contentDescription = "Emoji $emoji ထည့်ရန်"
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(emoji, fontSize = 24.sp, lineHeight = 30.sp)
-                            }
-                        }
-                    }
-                }
-            }
+            FullEmojiPicker(onPick = { insertEmoji(it) })
         }
         if (draft.length > 3500) {
             Text(
@@ -341,9 +323,143 @@ internal fun MessageComposer(
     }
 }
 
-private val ComposerEmojis = listOf(
-    "😀", "😂", "🥰", "😍", "😊", "🙏", "👍", "❤️",
-    "🔥", "🎉", "😢", "😮", "😡", "🤔", "👏", "💪",
-    "🌸", "☀️", "🌙", "⭐", "🍚", "☕", "🎂", "🎁",
-    "📸", "🎵", "⚽", "🚗", "🏠", "💡", "✅", "🙂"
+/**
+ * Full emoji picker (Task 3): AndroidX EmojiPickerView provides
+ * categories, recents (per-app, persisted by the library) and skin-tone
+ * / gender variants via long-press, rendered with the device emoji
+ * font. The library has no search, so a search field above it filters
+ * emoji by Unicode name (English, e.g. "heart", "fire") plus common
+ * Burmese keywords; while searching, results replace the picker grid.
+ */
+@Composable
+private fun FullEmojiPicker(onPick: (String) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            TextField(
+                value = query,
+                onValueChange = { query = it.take(40) },
+                singleLine = true,
+                placeholder = {
+                    Text(
+                        "Emoji ရှာရန် (heart, fire, အသည်း…)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
+                leadingIcon = {
+                    Icon(Icons.Default.Search, contentDescription = null)
+                },
+                trailingIcon = if (query.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { query = "" }) {
+                            Icon(Icons.Default.Close, contentDescription = "ရှာဖွေမှု ရှင်းရန်")
+                        }
+                    }
+                } else null,
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    cursorColor = MaterialTheme.colorScheme.primary
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        if (query.trim().length >= 2) {
+            val results = remember(query) { searchEmoji(query) }
+            if (results.isEmpty()) {
+                Text(
+                    "မတွေ့ပါ — English နာမည်နဲ့ ရှာကြည့်ပါ (ဥပမာ heart, cat, food)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 16.dp)
+                )
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(8),
+                    modifier = Modifier.fillMaxWidth().height(264.dp)
+                ) {
+                    gridItems(results) { emoji ->
+                        Box(
+                            Modifier.size(44.dp)
+                                .clip(CircleShape)
+                                .clickable { onPick(emoji) }
+                                .semantics {
+                                    contentDescription = "Emoji $emoji ထည့်ရန်"
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(emoji, fontSize = 24.sp, lineHeight = 30.sp)
+                        }
+                    }
+                }
+            }
+        } else {
+            AndroidView(
+                factory = { context ->
+                    EmojiPickerView(context).apply {
+                        setOnEmojiPickedListener { onPick(it.emoji) }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().height(320.dp)
+            )
+            Text(
+                "အသားအရောင် ပြောင်းရန် emoji ကို ကြာကြာ ဖိထားပါ",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+        }
+    }
+}
+
+/** Common Burmese search words mapped to Unicode-name keywords. */
+private val EmojiSearchAliases = mapOf(
+    "အသည်း" to "heart", "နှလုံး" to "heart", "မီး" to "fire",
+    "ကြောင်" to "cat", "ခွေး" to "dog", "ပန်း" to "flower",
+    "နေ" to "sun", "လ" to "moon", "ကြယ်" to "star",
+    "အစားအစာ" to "food", "ထမင်း" to "rice", "ကော်ဖီ" to "coffee",
+    "ကိတ်" to "cake", "မွေးနေ့" to "birthday", "လက်ဆောင်" to "gift",
+    "ကား" to "car", "အိမ်" to "house", "ဘောလုံး" to "ball",
+    "ဂီတ" to "music", "သီချင်း" to "music", "ရယ်" to "laugh",
+    "ငို" to "cry", "ချစ်" to "love", "လက်" to "hand",
+    "မျက်နှာ" to "face", "ဆုတောင်း" to "pray", "ကျေးဇူး" to "thanks"
 )
+
+/**
+ * Search emoji by Unicode name without bundling a dataset: scan the
+ * pictographic codepoint ranges, match every query token against
+ * Character.getName, and keep only glyphs this device can render
+ * (Paint.hasGlyph), so results never show tofu boxes.
+ */
+private fun searchEmoji(rawQuery: String): List<String> {
+    var query = rawQuery.trim().lowercase()
+    EmojiSearchAliases.forEach { (burmese, english) ->
+        if (query.contains(burmese)) query = query.replace(burmese, english)
+    }
+    val tokens = query.split(Regex("\\s+")).filter { it.length >= 2 }
+    if (tokens.isEmpty()) return emptyList()
+    val paint = android.graphics.Paint()
+    val ranges = listOf(
+        0x1F300..0x1F5FF, 0x1F600..0x1F64F, 0x1F680..0x1F6FF,
+        0x1F900..0x1F9FF, 0x1FA70..0x1FAFF, 0x2600..0x27BF, 0x2B00..0x2BFF
+    )
+    val results = mutableListOf<String>()
+    for (range in ranges) {
+        for (codePoint in range) {
+            val name = Character.getName(codePoint)?.lowercase() ?: continue
+            if (!tokens.all { name.contains(it) }) continue
+            val emoji = String(Character.toChars(codePoint))
+            if (!paint.hasGlyph(emoji)) continue
+            results.add(emoji)
+            if (results.size >= 160) return results
+        }
+    }
+    return results
+}

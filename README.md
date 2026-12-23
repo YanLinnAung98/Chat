@@ -32,6 +32,7 @@ Current version: **0.6.0** (versionCode 9). Production setup checklist: see `FAM
 - Reuse of direct conversations for the same two users.
 - Per-user chat hiding (does not delete shared messages).
 - Reply, animated long-press emoji reaction picker, quick reaction button, typing indicators and delivered/seen markers.
+- Full emoji picker in the composer (categories, search, recents, skin tones; AndroidX EmojiPicker + own Unicode-name search on Android, emoji-picker-element 1.30.2 pinned on web; device emoji font, no bundled emoji images).
 - In-chat search (loaded window), linkified URLs/phone numbers, draft indicators, mark-as-read, and `lastMessageId`-based preview correction on edit/delete (Android + web).
 - Profile name, bio, status and profile-photo upload.
 - Dark/light theme and chat bubble color preferences.

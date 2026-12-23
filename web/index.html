@@ -269,6 +269,8 @@ html,body{font-size:16px;line-height:1.6}
 .emoji-row{display:flex;flex-wrap:wrap;gap:2px;padding:6px 2px 10px}
 .emoji-row button{width:44px;height:44px;border-radius:50%;font-size:24px;line-height:1.4}
 .emoji-row button:hover{background:var(--soft)}
+emoji-picker{width:100%;height:340px;--background:var(--panel);--border-color:var(--line);--input-border-color:var(--line);--input-font-color:var(--ink);--input-placeholder-color:var(--muted);--category-font-color:var(--ink);--button-hover-background:var(--soft);--button-active-background:var(--accent-soft);--indicator-color:var(--accent);--outline-color:var(--accent);--num-columns:8;border:1px solid var(--line);border-radius:16px;margin-bottom:8px}
+body.dark emoji-picker{--background:#111827;--border-color:#374151;--input-border-color:#374151;--input-font-color:#F9FAFB;--input-placeholder-color:#9CA3AF;--category-font-color:#F9FAFB;--button-hover-background:#1F2937;--button-active-background:#1E3A5F}
 .send{height:48px;width:48px;flex:0 0 48px;background:var(--accent);color:#FFFFFF;font-size:19px}
 .field{background:var(--input);border:0;border-radius:14px}
 .brand-mark{background:var(--accent-soft);color:var(--accent);border:0}
@@ -354,6 +356,7 @@ html,body{font-size:16px;line-height:1.6}
   <div class="messages hidden" id="messages" aria-live="polite"></div>
   <div class="composer-wrap hidden" id="composerWrap">
    <div class="composer-banner hidden" id="composerBanner"><span id="composerBannerText"></span><button id="composerBannerClose" aria-label="ပိတ်ရန်">✕</button></div>
+   <div class="hidden" id="emojiPickerWrap" role="group" aria-label="Emoji ရွေးရန်"></div>
    <div class="emoji-row hidden" id="emojiRow" role="group" aria-label="Emoji ရွေးရန်"></div>
    <form class="composer" id="composer"><button class="emoji-btn" id="emojiBtn" type="button" aria-label="Emoji ထည့်ရန်" aria-expanded="false" title="Emoji ထည့်ရန်">☺</button><textarea id="messageInput" rows="1" maxlength="4000" placeholder="စာရိုက်ပါ" aria-label="Message ရေးရန်"></textarea><button class="send" id="sendBtn" type="submit" aria-label="ပို့ရန်">➤</button></form>
    <div class="send-pending hidden" id="sendPending" role="status">ပို့နေသည်…</div>
@@ -519,7 +522,7 @@ async function withLastMessageIdFallback(write){
    is silent (overlay still pulses) and starts ringing on the first click
    anywhere except Accept/Decline/Hang-up. One-shot tones never queue while
    suspended, so no stale tone bursts out after a later click. */
-const WEB_VERSION="0.7.2";
+const WEB_VERSION="0.7.3";
 const VOICES={
  chime:{type:"sine",attack:.01,partials:[[1,1,1],[2,.32,.6],[3,.1,.35]]},
  pluck:{type:"triangle",attack:.006,partials:[[1,1,1],[2,.25,.5],[3,.08,.3]]},
@@ -1033,7 +1036,7 @@ function refreshRoomHeader(){if(!activeChat)return;const name=titleFor(activeCha
 function openChat(id){const chat=chats.find(c=>c.id===id);if(!chat)return;
  saveDraft();activeChat=chat;activeChatListed=chats.some(c=>c.id===chat.id);msgLimit=100;replyTo=null;editing=null;emojiFor=null;updateComposerBanner();
  messagesLoaded=false;messagesHasMore=false;closeChatSearch();
- $("emojiRow").classList.add("hidden");$("emojiBtn").setAttribute("aria-expanded","false");
+ $("emojiRow").classList.add("hidden");$("emojiPickerWrap").classList.add("hidden");$("emojiBtn").setAttribute("aria-expanded","false");
  $("welcome").classList.add("hidden");$("roomHeader").classList.remove("hidden");
  $("messages").classList.remove("hidden");$("composerWrap").classList.remove("hidden");
  $("shell").classList.add("room-open");refreshRoomHeader();renderChats();
@@ -1047,7 +1050,7 @@ function closeChat(){saveDraft();setTyping(false);activeChat=null;messages=[];ca
  if(typingTicker)clearInterval(typingTicker);typingTicker=null;typingDocs=[];
  delete $("roomStatus").dataset.typing;
  stopCallLog();
- $("emojiRow").classList.add("hidden");$("emojiBtn").setAttribute("aria-expanded","false");
+ $("emojiRow").classList.add("hidden");$("emojiPickerWrap").classList.add("hidden");$("emojiBtn").setAttribute("aria-expanded","false");
  $("shell").classList.remove("room-open");$("roomHeader").classList.add("hidden");
  $("messages").classList.add("hidden");$("composerWrap").classList.add("hidden");
  $("welcome").classList.remove("hidden");renderChats()}
@@ -1187,19 +1190,70 @@ function isEmojiOnly(text){
   count++;if(count>3)return false;
   rest=rest.slice(m[0].length).replace(/^\s+/,"")}
  return count>=1}
-/* Composer emoji row: inserts at the textarea cursor. */
+/* Full emoji picker (Task 3): emoji-picker-element pinned to exact
+   version 1.30.2, loaded lazily on first open so chat startup and
+   offline use are unaffected. Categories, English search, recents
+   (favorites) and skin tones come from the library; emoji render in
+   the device/browser font (no bundled images). If the CDN load fails
+   (offline), the small built-in row below is the honest fallback. */
 const COMPOSER_EMOJIS=["😀","😂","🥰","😍","😊","🙏","👍","❤️","🔥","🎉","😢","😮","😡","👏","💪","🌸"];
-$("emojiRow").innerHTML=COMPOSER_EMOJIS.map(em=>
- `<button type="button" data-emoji-insert="${em}" aria-label="${em} ထည့်ရန်">${em}</button>`).join("");
-$("emojiBtn").onclick=()=>{const row=$("emojiRow"),open=row.classList.toggle("hidden")===false;
- $("emojiBtn").setAttribute("aria-expanded",String(open));
- if(open)$("messageInput").focus()};
-$("emojiRow").querySelectorAll("[data-emoji-insert]").forEach(b=>b.onclick=()=>{
- const t=$("messageInput"),em=b.dataset.emojiInsert;
+function insertEmojiAtCursor(em){
+ const t=$("messageInput");
  const start=t.selectionStart??t.value.length,end=t.selectionEnd??t.value.length;
+ if(t.value.length-(end-start)+em.length>4000)return;
  t.value=t.value.slice(0,start)+em+t.value.slice(end);
  const pos=start+em.length;t.focus();t.setSelectionRange(pos,pos);
- t.dispatchEvent(new Event("input",{bubbles:true}))});
+ t.dispatchEvent(new Event("input",{bubbles:true}))}
+$("emojiRow").innerHTML=COMPOSER_EMOJIS.map(em=>
+ `<button type="button" data-emoji-insert="${em}" aria-label="${em} ထည့်ရန်">${em}</button>`).join("");
+$("emojiRow").querySelectorAll("[data-emoji-insert]").forEach(b=>
+ b.onclick=()=>insertEmojiAtCursor(b.dataset.emojiInsert));
+let emojiPickerEl=null,emojiPickerLoading=false;
+async function ensureEmojiPicker(){
+ if(emojiPickerEl||emojiPickerLoading)return;
+ emojiPickerLoading=true;
+ try{
+  await import("https://cdn.jsdelivr.net/npm/emoji-picker-element@1.30.2/index.js");
+  const picker=document.createElement("emoji-picker");
+  picker.i18n={
+   categories:{"smileys-emotion":"မျက်နှာ","people-body":"လူနှင့် ကိုယ်",
+    "animals-nature":"တိရစ္ဆာန်နှင့် သဘာဝ","food-drink":"အစားအစာ",
+    "travel-places":"ခရီးနှင့် နေရာ",activities:"လှုပ်ရှားမှု",
+    objects:"ပစ္စည်း",symbols:"သင်္ကေတ",flags:"အလံ",
+    custom:"အထူး",favorites:"မကြာသေးမီက သုံးထားသည်"},
+   categoriesLabel:"Emoji အမျိုးအစားများ",
+   emojiUnsupportedMessage:"ဒီ browser မှာ ဒီ emoji မပြနိုင်ပါ။",
+   favoritesLabel:"မကြာသေးမီက သုံးထားသည်",
+   loadingMessage:"ဖွင့်နေသည်…",
+   networkErrorMessage:"Emoji စာရင်း ဖွင့်၍ မရပါ။ Internet စစ်ပါ။",
+   regionLabel:"Emoji ရွေးရန်",
+   searchDescription:"ရှာဖွေမှု ရလဒ်ရှိလျှင် အပေါ်/အောက် နှိပ်၍ Enter ဖြင့် ရွေးပါ။",
+   searchLabel:"Emoji ရှာရန်",
+   searchPlaceholder:"Emoji ရှာရန် (English: heart, fire…)",
+   skinToneDescription:"ဖွင့်ထားလျှင် အပေါ်/အောက် နှိပ်၍ Enter ဖြင့် ရွေးပါ။",
+   skinToneLabel:"အသားအရောင် ရွေးရန် (လက်ရှိ {skinTone})",
+   skinTones:["ပုံမှန်","အဖျော့","အဖျော့အလတ်","အလတ်","အရင့်အလတ်","အရင့်"]};
+  picker.addEventListener("emoji-click",e=>{
+   if(e.detail&&e.detail.unicode)insertEmojiAtCursor(e.detail.unicode)});
+  $("emojiPickerWrap").appendChild(picker);
+  emojiPickerEl=picker;
+  if(!$("emojiPickerWrap").classList.contains("hidden"))
+   $("emojiRow").classList.add("hidden");
+ }catch(err){
+  /* Offline/CDN failure: keep the built-in row visible instead. */
+  if(!$("emojiPickerWrap").classList.contains("hidden")){
+   $("emojiPickerWrap").classList.add("hidden");
+   $("emojiRow").classList.remove("hidden")}
+ }finally{emojiPickerLoading=false}}
+$("emojiBtn").onclick=()=>{
+ const wrap=$("emojiPickerWrap");
+ const open=wrap.classList.toggle("hidden")===false;
+ $("emojiBtn").setAttribute("aria-expanded",String(open));
+ if(open){
+  if(emojiPickerEl)$("emojiRow").classList.add("hidden");
+  else{$("emojiRow").classList.remove("hidden");ensureEmojiPicker()}
+  $("messageInput").focus();
+ }else $("emojiRow").classList.add("hidden")};
 function renderMessages(hasMore){const box=$("messages");if(!activeChat)return;
  const nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<160;
  const prevHeight=box.scrollHeight,prevTop=box.scrollTop;
