@@ -538,51 +538,35 @@ async function withLastMessageIdFallback(write){
  try{return await write(true)}
  catch(e){if(!isPermissionDenied(e))throw e;
   const result=await write(false);lastMessageIdDenied=true;return result}}
-/* ---------- Sounds (WebAudio-synthesized, no audio files) + Settings ----------
-   Browser autoplay policy: the AudioContext is created/resumed on the first
-   user gesture (pointerdown/keydown). A call that rings before any gesture
+/* ---------- Sounds (Yan-provided mp3 files in sounds/) + Settings ----------
+   Browser autoplay policy: audio files can only play after a user
+   gesture (pointerdown/keydown). A call that rings before any gesture
    is silent (overlay still pulses) and starts ringing on the first click
-   anywhere except Accept/Decline/Hang-up. One-shot tones never queue while
-   suspended, so no stale tone bursts out after a later click. */
-const WEB_VERSION="0.7.10";
-const VOICES={
- chime:{type:"sine",attack:.01,partials:[[1,1,1],[2,.32,.6],[3,.1,.35]]},
- pluck:{type:"triangle",attack:.006,partials:[[1,1,1],[2,.25,.5],[3,.08,.3]]},
- piano:{type:"sine",attack:.005,partials:[[1,1,1],[2,.45,.55],[3,.2,.35],[4,.08,.2]]},
- marimba:{type:"sine",attack:.004,partials:[[1,1,1],[4,.35,.18],[3,.12,.25]]},
- digital:{type:"square",attack:.004,gain:.45,filter:2600,partials:[[1,1,1]]},
- soft:{type:"sine",attack:.02,partials:[[1,1,1],[2,.15,.5]]},
- bell:{type:"sine",attack:.004,partials:[[1,1,1],[2.76,.4,.7],[5.4,.15,.4]]},
- pop:{type:"sine",attack:.006,partials:[[1,1,1]]},
- synth:{type:"sine",attack:.012,partials:[[1,1,1],[2,.28,.62],[3,.1,.42],[4,.04,.3]]},
- glass:{type:"sine",attack:.004,partials:[[1,1,1],[2,.45,.45],[4,.1,.22]]},
- error:{type:"triangle",gain:.8,partials:[[1,1,1],[2,.2,.5]]}};
-/* notes: [freqHz, delaySec, durSec, gainMult?, freqEndHz?] — pentatonic sets */
+   anywhere except Accept/Decline/Hang-up. */
+const WEB_VERSION="0.7.11";
 const RINGTONES={
- burmese:{label:"Pop Melody (ပုံမှန်)",voice:"marimba",gain:.20,period:6400,
-  notes:[[659.25,0,.5],[783.99,.3,.5],[1046.5,.6,.5],[987.77,1,.5],[880,1.6,.5],[783.99,1.9,.5],[659.25,2.2,.5],[783.99,2.6,.5],[880,3.2,.5],[1046.5,3.5,.5],[1174.66,3.8,.5],[1046.5,4.2,.5],[987.77,4.8,.5],[880,5.1,.5],[783.99,5.4,.5],[659.25,5.9,.8],
-   [261.63,0,.9,.55],[196,1.6,.9,.55],[220,3.2,.9,.55],[174.61,4.8,.9,.55]]},
- classic:{label:"Classic Chime",voice:"glass",gain:.16,period:6000,
-  notes:[[783.99,0,.9],[659.25,.42,.9],[523.25,.84,.9],[659.25,1.26,1.1],[880,2.2,.9],[783.99,2.62,.9],[659.25,3.04,.9],[587.33,3.46,1.1],[659.25,4.4,.9],[783.99,4.82,.9],[1046.5,5.24,1.3]]},
- piano:{label:"Piano",voice:"piano",gain:.15,period:8000,
-  notes:[[220,0,2],[329.63,.32,2],[440,.64,2],[523.25,.96,2],[659.25,1.28,2],[523.25,1.6,2],
-   [174.61,2,2],[261.63,2.32,2],[349.23,2.64,2],[440,2.96,2],[523.25,3.28,2],[440,3.6,2],
-   [261.63,4,2],[392,4.32,2],[523.25,4.64,2],[659.25,4.96,2],[783.99,5.28,2],[659.25,5.6,2],
-   [196,6,2],[293.66,6.32,2],[392,6.64,2],[493.88,6.96,2],[587.33,7.28,2],[493.88,7.6,2]]},
- marimba:{label:"Marimba",voice:"marimba",gain:.2,period:6400,
-  notes:[[659.25,0,.5],[783.99,.4,.5],[987.77,.8,.5],[783.99,1.2,.5],[880,1.6,.5],[783.99,2,.5],[659.25,2.4,.5],[587.33,2.8,.5],[659.25,3.2,.5],[783.99,3.6,.5],[880,4,.5],[987.77,4.4,.5],[880,4.8,.5],[783.99,5.2,.5],[659.25,5.6,.8]]},
- digital:{label:"Digital",voice:"synth",gain:.17,period:6000,
-  notes:[[523.25,0,.55],[659.25,.5,.55],[783.99,1,.55],[1046.5,1.5,.7],[783.99,2,.55],[659.25,2.5,.55],[587.33,3,.55],[739.99,3.5,.55],[880,4,.55],[1174.66,4.5,.7],[880,5,.55],[739.99,5.5,.7]]},
- silent:{label:"အသံမပါ (Silent)",voice:"chime",gain:0,period:2600,notes:[]}};
+ ring2:{label:"မြည်သံ ၂ (ပုံမှန်)",file:"sounds/ringtone_2.mp3"},
+ ring1:{label:"မြည်သံ ၁",file:"sounds/ringtone_1.mp3"},
+ ring3:{label:"မြည်သံ ၃",file:"sounds/ringtone_3.mp3"},
+ ring4:{label:"မြည်သံ ၄",file:"sounds/ringtone_4.mp3"},
+ ring5:{label:"မြည်သံ ၅",file:"sounds/ringtone_5.mp3"},
+ ring6:{label:"မြည်သံ ၆",file:"sounds/ringtone_6.mp3"},
+ silent:{label:"အသံမပါ (Silent)",file:null}};
 const MSG_TONES={
- chime:{label:"Bubble Pop (ပုံမှန်)",voice:"pop",gain:.16,notes:[[640,0,.14,1,920],[820,.11,.16,1,1240]]},
- bell:{label:"Bell",voice:"glass",gain:.13,notes:[[987.77,0,.7],[1479.98,.02,.4,.4]]},
- marimba:{label:"Marimba",voice:"marimba",gain:.17,notes:[[659.25,0,.45],[987.77,.13,.55]]},
- digital:{label:"Digital",voice:"synth",gain:.14,notes:[[1046.5,0,.35],[1567.98,.1,.4]]}};
+ notif040:{label:"အသိပေးသံ (ပုံမှန်)",file:"sounds/message_received.mp3"},
+ notif051:{label:"အသိပေးသံ ၂",file:"sounds/message_tone_051.mp3"},
+ pop1:{label:"Pop ၁",file:"sounds/message_tone_pop1.mp3"},
+ pop2:{label:"Pop ၂",file:"sounds/message_tone_pop2.mp3"}};
+const TONE_FILES={sent:"sounds/message_sent.mp3",reaction:"sounds/reaction_pop.mp3",
+ tap:"sounds/tap.mp3",connected:"sounds/call_connected.mp3",
+ ended:"sounds/call_ended.mp3",error:"sounds/error_tone.mp3",
+ ringback:"sounds/ringback_outgoing.mp3"};
 const FONT_SIZES={small:14,normal:16,large:18};
 let soundOn=localStorage.getItem("fc-sound")!=="off";
-let ringtoneId=RINGTONES[localStorage.getItem("fc-ringtone")]?localStorage.getItem("fc-ringtone"):"burmese";
-let msgToneId=MSG_TONES[localStorage.getItem("fc-msg-tone")]?localStorage.getItem("fc-msg-tone"):"chime";
+let ringtoneId=({burmese:"ring2",classic:"ring1",piano:"ring3",marimba:"ring4",digital:"ring5"})[localStorage.getItem("fc-ringtone")]||localStorage.getItem("fc-ringtone");
+if(!RINGTONES[ringtoneId])ringtoneId="ring2";
+let msgToneId=({chime:"notif040",bell:"notif051",marimba:"pop1",digital:"pop2"})[localStorage.getItem("fc-msg-tone")]||localStorage.getItem("fc-msg-tone");
+if(!MSG_TONES[msgToneId])msgToneId="notif040";
 let fontSizeId=FONT_SIZES[localStorage.getItem("fc-font-size")]?localStorage.getItem("fc-font-size"):"normal";
 let enterToSend=localStorage.getItem("fc-enter-send")!=="off";
 let notifPreview=localStorage.getItem("fc-notif-preview")!=="off";
@@ -601,353 +585,52 @@ async function applyNoiseCancel(){
 const QUICK_EMOJI_CHOICES=["👍","❤️","😂","😮","🙏","🎉"];
 let quickEmoji=QUICK_EMOJI_CHOICES.includes(localStorage.getItem("fc-quick-emoji"))
  ?localStorage.getItem("fc-quick-emoji"):"👍";
-let audioCtx=null,masterGain=null,desiredRing=null,ringTimer=null,lastReceivedToneAt=0;
-const activeOsc=new Set();
-function ensureAudio(){if(!soundOn)return null;
- try{if(!audioCtx){const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return null;
-   audioCtx=new AC();masterGain=audioCtx.createGain();masterGain.gain.value=.9;
-   masterGain.connect(audioCtx.destination)}
-  if(audioCtx.state==="suspended")audioCtx.resume().catch(()=>{});
-  return audioCtx}catch(_){return null}}
-function playNote(freq,delay,dur,opts={}){const ctx=ensureAudio();
- if(!ctx||ctx.state!=="running")return; /* never queue while suspended */
- const voice=VOICES[opts.voice||"chime"]||VOICES.chime,t0=ctx.currentTime+delay;
- const peak=(opts.gain??.16)*(voice.gain??1);
- let dest=masterGain;
- if(voice.filter){const f=ctx.createBiquadFilter();f.type="lowpass";
-  f.frequency.value=voice.filter;f.connect(masterGain);dest=f}
- for(const [mult,ratio,durRatio] of voice.partials){
-  const osc=ctx.createOscillator(),g=ctx.createGain(),d=Math.max(.05,dur*durRatio);
-  osc.type=voice.type;osc.frequency.setValueAtTime(freq*mult,t0);
-  if(opts.freqEnd)osc.frequency.exponentialRampToValueAtTime(opts.freqEnd*mult,t0+dur);
-  g.gain.setValueAtTime(.0001,t0);
-  g.gain.exponentialRampToValueAtTime(Math.max(.0002,peak*ratio),t0+(voice.attack??.012));
-  if(opts.sustain)g.gain.setValueAtTime(Math.max(.0002,peak*ratio),t0+Math.max(.03,d-.12));
-  g.gain.exponentialRampToValueAtTime(.0001,t0+d);
-  osc.connect(g);g.connect(dest);activeOsc.add(osc);
-  osc.onended=()=>{activeOsc.delete(osc);try{osc.disconnect();g.disconnect()}catch(_){}};
-  osc.start(t0);osc.stop(t0+d+.05)}}
-function playNotes(notes,voice,gain){for(const n of notes)
- playNote(n[0],n[1],n[2],{voice,gain:gain*(n[3]??1),freqEnd:n[4]})}
-function playBubble(f0,f1,delay=0,dur=.16,gain=.18){
- /* Original bubble bloop: pitch sweep up, soft settle, tiny click. */
- const ctx=ensureAudio();if(!ctx||ctx.state!=="running")return;
- const t0=ctx.currentTime+delay,osc=ctx.createOscillator(),g=ctx.createGain();
- osc.type="sine";osc.frequency.setValueAtTime(f0,t0);
- osc.frequency.exponentialRampToValueAtTime(f1,t0+dur*.55);
- osc.frequency.exponentialRampToValueAtTime(f1*.82,t0+dur);
- g.gain.setValueAtTime(.0001,t0);
- g.gain.exponentialRampToValueAtTime(gain,t0+.006);
- g.gain.exponentialRampToValueAtTime(.0001,t0+dur);
- osc.connect(g);g.connect(masterGain);activeOsc.add(osc);
- osc.onended=()=>{activeOsc.delete(osc);try{osc.disconnect();g.disconnect()}catch(_){}};
- osc.start(t0);osc.stop(t0+dur+.05);
- const len=Math.floor(ctx.sampleRate*.012),buf=ctx.createBuffer(1,len,ctx.sampleRate),
-  d=buf.getChannelData(0);let sm=0;
- for(let i=0;i<len;i++){sm+=.45*((Math.random()*2-1)-sm);d[i]=sm*Math.exp(-i/(len*.25))}
- const src=ctx.createBufferSource(),cg=ctx.createGain();
- src.buffer=buf;cg.gain.value=gain*.5;src.connect(cg);cg.connect(masterGain);
- src.start(t0)}
-function playTone(name){
- if(name==="sent")playBubble(520,1020,0,.17,.20);
- else if(name==="reaction")playBubble(760,1420,0,.13,.18);
- else if(name==="tap")playBubble(900,1250,0,.07,.07);
- else if(name==="connected")playNotes([[659.25,0,.6],[830.61,.13,.6],[987.77,.26,.8]],"synth",.14);
- else if(name==="ended")playNotes([[493.88,0,.55],[415.3,.15,.55],[329.63,.3,.75]],"synth",.13);
- else if(name==="error")playNotes([[233.08,0,.24],[196,.18,.32]],"synth",.14)}
+let desiredRing=null,lastReceivedToneAt=0,ringAudio=null,previewAudio=null;
+const toneCache={}; /* file -> Promise<objectURL>; mp3s stored base64 (.b64) */
+function toneUrl(file){if(!toneCache[file])toneCache[file]=
+ fetch(file+".b64").then(r=>{if(!r.ok)throw new Error(r.status);return r.text()})
+ .then(t=>{const bin=atob(t.replace(/\s/g,"")),bytes=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+  return URL.createObjectURL(new Blob([bytes],{type:"audio/mpeg"}))})
+ .catch(()=>{delete toneCache[file];return null});
+ return toneCache[file]}
+function playFile(file,volume=1){if(!soundOn||!file)return;
+ toneUrl(file).then(url=>{if(!url||!soundOn)return;
+  const a=new Audio(url);a.volume=volume;a.play().catch(()=>{})})}
+function playTone(name){playFile(TONE_FILES[name],name==="tap"?.7:1)}
 function playReceivedTone(){const now=Date.now();
  if(now-lastReceivedToneAt<1500)return;lastReceivedToneAt=now;
- if(msgToneId==="chime"){playBubble(640,920,0,.14,.14);playBubble(820,1240,.11,.16,.16);return}
- const t=MSG_TONES[msgToneId];playNotes(t.notes,t.voice,t.gain)}
-function stopActiveTones(){for(const osc of [...activeOsc]){
- try{osc.stop()}catch(_){}try{osc.disconnect()}catch(_){}}activeOsc.clear()}
-function ringCycle(){
- if(desiredRing==="incoming"){const r=RINGTONES[ringtoneId];playNotes(r.notes,r.voice,r.gain)}
- else if(desiredRing==="ringback"){ /* soft dual-tone ringback, 1.2s on */
-  playNote(440,0,1,{voice:"soft",gain:.05,sustain:true});
-  playNote(480,0,1,{voice:"soft",gain:.05,sustain:true})}}
-function attemptRing(){if(!desiredRing||ringTimer||!soundOn)return;
- const ctx=ensureAudio();if(!ctx)return;
- if(ctx.state!=="running"){ctx.resume().then(()=>attemptRing()).catch(()=>{});return}
- ringCycle();
- const period=desiredRing==="ringback"?3000:RINGTONES[ringtoneId].period;
- ringTimer=setInterval(ringCycle,period)}
-function pauseRingPlayback(){if(ringTimer)clearInterval(ringTimer);ringTimer=null;stopActiveTones()}
+ playFile(MSG_TONES[msgToneId]?.file)}
+function pauseRingPlayback(){if(ringAudio&&ringAudio!=="loading"){try{ringAudio.pause()}catch(_){}}ringAudio=null}
+function attemptRing(){if(!desiredRing||!soundOn||ringAudio)return;
+ const kind=desiredRing;
+ const file=kind==="ringback"?TONE_FILES.ringback:RINGTONES[ringtoneId]?.file;
+ if(!file)return;
+ ringAudio="loading";
+ toneUrl(file).then(url=>{if(desiredRing!==kind||!soundOn){ringAudio=null;return}
+  if(!url){ringAudio=null;return}
+  const a=new Audio(url);a.loop=true;
+  a.volume=kind==="ringback"?.8:1;ringAudio=a;
+  a.play().catch(()=>{if(ringAudio===a)ringAudio=null})})}
 function startRing(kind){desiredRing=kind;pauseRingPlayback();attemptRing()}
 function stopRing(){desiredRing=null;pauseRingPlayback()}
-const unlockAudio=e=>{if(!soundOn)return;const ctx=ensureAudio();if(!ctx)return;
+function stopActiveTones(){if(previewAudio){try{previewAudio.pause()}catch(_){}previewAudio=null}}
+const unlockAudio=e=>{if(!soundOn)return;
  /* Tapping Accept/Decline/Hang-up must not flash the ringtone first. */
- const skipRing=e.target?.closest?.("#acceptBtn,#declineBtn,#hangBtn");
- const go=()=>{if(!skipRing)attemptRing()};
- if(ctx.state==="running")go();else ctx.resume().then(go).catch(()=>{})};
+ if(e.target?.closest?.("#acceptBtn,#declineBtn,#hangBtn"))return;
+ attemptRing()};
 document.addEventListener("pointerdown",unlockAudio,true);
 document.addEventListener("keydown",unlockAudio,true);
-function withAudioReady(fn){const ctx=ensureAudio();if(!ctx)return;
- if(ctx.state==="running")fn();else ctx.resume().then(()=>{if(ctx.state==="running")fn()}).catch(()=>{})}
+function previewFile(file){stopActiveTones();if(!file)return;
+ toneUrl(file).then(url=>{if(!url)return;
+  const a=new Audio(url);previewAudio=a;a.play().catch(()=>{})})}
 function previewRingtone(id){
  if(!soundOn)return toast("အသံ ပိတ်ထားပါတယ်။ အပေါ်က \"အသံများ ဖွင့်ရန်\" ကို အရင် ဖွင့်ပါ။");
  if(id==="silent")return toast("အသံမပါ (Silent) ရွေးထားပါတယ်။");
- withAudioReady(()=>{stopActiveTones();const r=RINGTONES[id];playNotes(r.notes,r.voice,r.gain)})}
+ previewFile(RINGTONES[id]?.file)}
 function previewMsgTone(id){
  if(!soundOn)return toast("အသံ ပိတ်ထားပါတယ်။ အပေါ်က \"အသံများ ဖွင့်ရန်\" ကို အရင် ဖွင့်ပါ။");
- withAudioReady(()=>{stopActiveTones();const t=MSG_TONES[id];playNotes(t.notes,t.voice,t.gain)})}
-
-async function requestNotify(){if(!("Notification" in window))return toast("ဒီ browser မှာ အသိပေးချက် မရပါ။");
- if(Notification.permission==="granted")return toast("Browser အသိပေးချက် ဖွင့်ပြီးသားပါ။");
- const r=await Notification.requestPermission().catch(()=>"denied");
- toast(r==="granted"?"အသိပေးချက် ဖွင့်ပြီးပါပြီ။":"အသိပေးချက် ခွင့်မပြုထားပါ။ Browser settings မှာ ဖွင့်နိုင်ပါတယ်။")}
-function applyFontSize(){document.documentElement.style.setProperty("--msg-font",FONT_SIZES[fontSizeId]+"px")}
-applyFontSize();
-function applyEnterHint(){$("messageInput").placeholder="စာရိုက်ပါ";
- $("messageInput").title=enterToSend?"Enter = ပို့ရန်":"➤ နှိပ်ပြီး ပို့ရန်"}
-applyEnterHint();
-function switchRow(key,label,hint,checked){return `<label class="set-row"><span>${label}<small>${hint}</small></span>
- <span class="switch"><input type="checkbox" data-toggle="${key}" ${checked?"checked":""} aria-label="${label}"><i></i></span></label>`}
-function toneRows(map,attr,previewAttr,selected){return Object.entries(map).map(([id,t])=>
- `<div class="tone-row"><label><input type="radio" name="${attr}" data-${attr}="${id}" ${id===selected?"checked":""}>${esc(t.label)}</label>
- <button type="button" class="preview-btn" data-${previewAttr}="${id}" aria-label="${esc(t.label)} အသံ စမ်းနားထောင်ရန်" title="စမ်းနားထောင်ရန်">▶</button></div>`).join("")}
-function settingsHtml(){const dark=document.body.classList.contains("dark");
- const perm=("Notification" in window)?Notification.permission:"unsupported";
- const permText=perm==="granted"?"ဖွင့်ထားပြီး":perm==="denied"?"Browser မှာ ပိတ်ထားသည်":perm==="unsupported"?"ဒီ browser မှာ မရပါ":"မဖွင့်ရသေးပါ";
- return `
- <div class="set-group"><h3>အသံ</h3>
-  ${switchRow("sound","အသံများ ဖွင့်ရန်","Message, reaction နှင့် ခေါ်ဆိုမှု အသံများ (ပိတ်ထားရင် preview လည်း မမြည်ပါ)",soundOn)}
-  <div class="set-note" style="padding-bottom:0">ခေါ်ဆိုမှု အသံ (Ringtone)</div>
-  ${toneRows(RINGTONES,"ringtone","preview-ring",ringtoneId)}
-  <div class="set-note" style="padding-bottom:0">Message အသံ</div>
-  ${toneRows(MSG_TONES,"msg-tone","preview-msg",msgToneId)}
-  ${switchRow("noise","Noise cancel (ဆူညံသံ လျှော့ချခြင်း)","ပန်ကာ၊ TV စသည့် နောက်ခံဆူညံသံများကို လျှော့ချသည်။ သီချင်း မျှဝေလိုလျှင် ပိတ်ထားပါ။ Echo cancel က အမြဲ ဖွင့်ထားသည်။",noiseCancelOn)}
- </div>
- <div class="set-group"><h3>ပြသမှု</h3>
-  <div class="set-note" style="padding-bottom:0">Message စာလုံး အရွယ်အစား</div>
-  <div class="seg small">${[["small","သေး"],["normal","ပုံမှန်"],["large","ကြီး"]].map(([id,l])=>
-   `<button type="button" data-font="${id}" class="${id===fontSizeId?"on":""}">${l}</button>`).join("")}</div>
-  <div class="set-note" style="padding-bottom:0">အပြင်အဆင် (Theme)</div>
-  <div class="seg small"><button type="button" data-theme="light" class="${dark?"":"on"}">☀ အလင်း</button>
-  <button type="button" data-theme="dark" class="${dark?"on":""}">☾ အမှောင်</button></div>
-  ${switchRow("effects","မျက်နှာပြင် effect များ","❤️ 🎉 😂 🔥 🎂 တစ်လုံးတည်း ရောက်လာလျှင် effect ပြရန်",screenEffectsOn)}
-  <div class="set-note" style="padding-bottom:0">အမြန် emoji ခလုတ် — စာမရိုက်ထားလျှင် ပို့ခလုတ်နေရာမှာ ပြမည်။ နှိပ်လျှင် တစ်လုံး၊ ကြာကြာဖိလျှင် သုံးလုံး ပို့မည်။</div>
-  <div class="quick-emoji-row">${QUICK_EMOJI_CHOICES.map(em=>
-   `<button type="button" data-quick-emoji="${em}" class="${em===quickEmoji?"on":""}" aria-label="အမြန် emoji ${em}">${em}</button>`).join("")}</div>
- </div>
- <div class="set-group"><h3>MESSAGE</h3>
-  ${switchRow("enter","Enter နှိပ်ပြီး ပို့ရန်","ပိတ်ထားရင် Enter = စာကြောင်းအသစ်၊ ပို့ရန် ခလုတ် (➤) ကိုပဲ နှိပ်ပါ",enterToSend)}
- </div>
- <div class="set-group"><h3>အသိပေးချက် နှင့် ကိုယ်ရေးလုံခြုံမှု</h3>
-  ${switchRow("preview","အသိပေးချက်တွင် Message စာ ပြရန်","ပိတ်ထားရင် \"Message အသစ် ရောက်လာပါတယ်\" လို့ပဲ ပြပါမယ် (ပို့သူနှင့် စာ မပေါ်ပါ)",notifPreview)}
-  <div class="set-row" style="cursor:default"><span>ကျွန်ုပ်၏ အခြေအနေ<small id="ownPresenceStatus">${ownPresenceStatusText()}</small></span>
-   <span id="ownPresenceDot" style="width:12px;height:12px;border-radius:50%;flex:none;background:${ownPresenceDotColor()}"></span></div>
-  <div class="set-row" style="cursor:default"><span>Browser အသိပေးချက်<small>အခြေအနေ — ${permText}</small></span>
-   <button type="button" class="mini-btn" id="notifEnableBtn" ${perm==="granted"||perm==="unsupported"?"disabled":""}>ဖွင့်ရန်</button></div>
- </div>
- <div class="set-group"><h3>အကြောင်း</h3>
-  <div class="set-note">Family Chat (Web) · v${WEB_VERSION}<br>
-  အသံအားလုံးကို WebAudio ဖြင့် ဖန်တီးထားသည် — audio file မလိုပါ။<br>လှုပ်ရှားသော emoji များ — Noto Emoji Animation, CC BY 4.0<br>
-  Browser စည်းမျဉ်းအရ ပထမဆုံး click မလုပ်ရသေးခင် ဝင်လာသော ခေါ်ဆိုမှုအသံ မမြည်နိုင်ပါ။ မျက်နှာပြင်ကို တစ်ချက် နှိပ်လိုက်သည်နှင့် စမြည်ပါမည်။</div>
- </div>`}
-function openSettings(){openModal("⚙ ဆက်တင်များ",settingsHtml());bindSettings()}
-function refreshSettings(){const m=document.querySelector(".modal"),top=m?m.scrollTop:0;
- openSettings();if(m)m.scrollTop=top}
-function bindSettings(){const body=$("modalBody");
- body.querySelectorAll("[data-toggle]").forEach(el=>el.onchange=()=>{
-  const key=el.dataset.toggle,on=el.checked;
-  if(key==="sound"){soundOn=on;localStorage.setItem("fc-sound",on?"on":"off");
-   if(on){ensureAudio();previewMsgTone(msgToneId)}else{pauseRingPlayback();stopActiveTones()}}
-  else if(key==="enter"){enterToSend=on;localStorage.setItem("fc-enter-send",on?"on":"off");applyEnterHint()}
-  else if(key==="preview"){notifPreview=on;localStorage.setItem("fc-notif-preview",on?"on":"off")}
-  else if(key==="effects"){screenEffectsOn=on;localStorage.setItem("fc-screen-effects",on?"on":"off")}
-  else if(key==="noise"){noiseCancelOn=on;localStorage.setItem("fc-noise-cancel",on?"on":"off");applyNoiseCancel()}});
- body.querySelectorAll("[data-quick-emoji]").forEach(el=>el.onclick=()=>{
-  quickEmoji=el.dataset.quickEmoji;
-  localStorage.setItem("fc-quick-emoji",quickEmoji);
-  refreshSendButton();refreshSettings()});
- body.querySelectorAll("[data-ringtone]").forEach(el=>el.onchange=()=>{
-  ringtoneId=el.dataset.ringtone;localStorage.setItem("fc-ringtone",ringtoneId)});
- body.querySelectorAll("[data-msg-tone]").forEach(el=>el.onchange=()=>{
-  msgToneId=el.dataset.msgTone;localStorage.setItem("fc-msg-tone",msgToneId)});
- body.querySelectorAll("[data-preview-ring]").forEach(el=>el.onclick=()=>previewRingtone(el.dataset.previewRing));
- body.querySelectorAll("[data-preview-msg]").forEach(el=>el.onclick=()=>previewMsgTone(el.dataset.previewMsg));
- body.querySelectorAll("[data-font]").forEach(el=>el.onclick=()=>{
-  fontSizeId=el.dataset.font;localStorage.setItem("fc-font-size",fontSizeId);applyFontSize();refreshSettings()});
- body.querySelectorAll("[data-theme]").forEach(el=>el.onclick=()=>{
-  localStorage.setItem("fc-theme",el.dataset.theme);applyTheme();refreshSettings()});
- const nb=$("notifEnableBtn");if(nb)nb.onclick=async()=>{await requestNotify();refreshSettings()}}
-$("settingsBtn").onclick=openSettings;
-
-/* ---------- Auth ---------- */
-function showAuthMessage(text,error=false){const el=$("authMessage");el.textContent=text;el.classList.remove("hidden");el.classList.toggle("error",error)}
-function setAuthMode(reg){registerMode=reg;$("tabLogin").classList.toggle("on",!reg);$("tabRegister").classList.toggle("on",reg);
- $("authSub").textContent=reg?"အကောင့်အသစ် ဖွင့်ပြီး စတင်ပါ":"မိသားစုနဲ့ စကားပြောဖို့ ဝင်ရောက်ပါ";
- $("displayField").classList.toggle("hidden",!reg);$("displayName").required=reg;
- $("confirmField").classList.toggle("hidden",!reg);$("confirmPassword").required=reg;
- if(!reg)$("confirmPassword").value="";
- $("authSubmit").textContent=reg?"အကောင့်ဖွင့်ရန်":"ဝင်ရောက်ရန်";
- $("password").autocomplete=reg?"new-password":"current-password";$("authMessage").classList.add("hidden")}
-$("tabLogin").onclick=()=>setAuthMode(false);$("tabRegister").onclick=()=>setAuthMode(true);
-$("pwToggle").onclick=()=>{const p=$("password");p.type=p.type==="password"?"text":"password";$("pwToggle").textContent=p.type==="password"?"ပြရန်":"ဖျောက်ရန်"};
-$("authForm").addEventListener("submit",async e=>{e.preventDefault();
- const username=$("username").value.trim().toLowerCase(),password=$("password").value,displayName=$("displayName").value.trim();
- if(!validUsername(username))return showAuthMessage("Username က ၃–၂၄ လုံး၊ a-z 0-9 _ . - ပဲ ရပါတယ်။",true);
- if(password.length<8)return showAuthMessage("Password အနည်းဆုံး ၈ လုံး ရှိရပါမယ်။",true);
- if(registerMode&&password!==$("confirmPassword").value)
-  return showAuthMessage("Password နှစ်ခု မတူပါ။ ပြန်စစ်ပြီး ရိုက်ထည့်ပါ။",true);
- if(registerMode&&(!displayName||displayName.length>60))return showAuthMessage("ပြသမည့်အမည် ၁–၆၀ လုံး ထည့်ပါ။",true);
- $("authSubmit").disabled=true;$("authSubmit").textContent="ခဏစောင့်ပါ…";
- try{
-  if(registerMode){
-   try{const pre=await getDoc(doc(db,"usernames",username));if(pre.exists())throw Error("ဒီ username ကို သုံးပြီးသားပါ။")}
-   catch(preErr){if(preErr?.message?.includes("သုံးပြီးသား"))throw preErr}
-   const credential=await createUserWithEmailAndPassword(auth,alias(username),password);
-   const uid=credential.user.uid,uref=doc(db,"usernames",username),pref=doc(db,"users",uid);
-   try{await runTransaction(db,async tx=>{const us=await tx.get(uref),ps=await tx.get(pref);
-     if(us.exists()&&us.data().uid!==uid)throw Error("ဒီ username ကို သုံးပြီးသားပါ။");
-     if(ps.exists()&&ps.data().username!==username)throw Error("ဒီအကောင့်က အခြား username နဲ့ ချိတ်ပြီးသားပါ။");
-     if(!ps.exists())tx.set(pref,{uid,username,displayName,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
-     if(!us.exists())tx.set(uref,{uid,createdAt:serverTimestamp()})})}
-   catch(txErr){try{await deleteUser(credential.user)}catch(_){}throw txErr}
-  }else await signInWithEmailAndPassword(auth,alias(username),password);
- }catch(err){showAuthMessage(friendlyError(err),true)}
- finally{$("authSubmit").disabled=false;$("authSubmit").textContent=registerMode?"အကောင့်ဖွင့်ရန်":"ဝင်ရောက်ရန်"}});
-
-onAuthStateChanged(auth,async user=>{stopListeners();currentUser=user;
- if(!user){profile=null;$("appPage").classList.add("hidden");$("authPage").classList.remove("hidden");document.title="Family Chat";return}
- try{
-  let snap=await getDoc(doc(db,"users",user.uid));
-  if(!snap.exists()){
-   const email=(user.email||"").toLowerCase(),username=email.endsWith("@chat-a447e.firebaseapp.com")?email.split("@")[0]:"";
-   if(!validUsername(username))throw new Error("ဒီအကောင့်မှာ Family Chat profile မရှိပါ။ အကောင့်အသစ် မဖွင့်ဘဲ အကူအညီ တောင်းပါ။");
-   const userRef=doc(db,"users",user.uid),usernameRef=doc(db,"usernames",username);
-   await runTransaction(db,async tx=>{const mapping=await tx.get(usernameRef);
-    if(mapping.exists()&&mapping.data().uid!==user.uid)throw new Error("ဒီ username က အခြားအကောင့်နဲ့ ချိတ်ထားပါတယ်။");
-    tx.set(userRef,{uid:user.uid,username,displayName:username,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
-    if(!mapping.exists())tx.set(usernameRef,{uid:user.uid,createdAt:serverTimestamp()})});
-   snap=await getDoc(userRef);
-  }
-  profile=snap.data();
-  $("authPage").classList.add("hidden");$("appPage").classList.remove("hidden");
-  renderMe();applyTheme();startListeners();
- }catch(e){showAuthMessage(friendlyError(e),true);await signOut(auth).catch(()=>{})}});
-
-function renderMe(){if(!profile)return;$("meName").textContent=profile.displayName||profile.username;
- $("meUsername").textContent=usernameLabel(profile);
- const p=safePhoto(profile.photoUrl);$("meAvatar").innerHTML=p?`<img src="${esc(p)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`:esc(initials(profile.displayName||profile.username))}
-
-function stopListeners(){unsubs.forEach(f=>{try{f()}catch(_){}});unsubs=[];
- unreadUnsubs.forEach(f=>{try{f()}catch(_){}});unreadUnsubs.clear();unreadMap.clear();
- if(messageUnsub)messageUnsub();messageUnsub=null;
- if(typingUnsub)typingUnsub();typingUnsub=null;
- if(typingTicker)clearInterval(typingTicker);typingTicker=null;typingDocs=[];
- if(usersUnsub)usersUnsub();usersUnsub=null;usersLoaded=false;usersLoadError="";
- stopPresenceHeartbeat();presenceMap.clear();presenceDenied=false;presenceReadDenied=false;
- presenceErrorShown=false;serverOffsetMs=0;
- if(presenceTickTimer)clearInterval(presenceTickTimer);presenceTickTimer=null;
- chatsLoaded=false;messagesLoaded=false;messagesHasMore=false;
- if(incomingCallUnsub)incomingCallUnsub();incomingCallUnsub=null;
- stopCallLog();callLog=[];latestCallByChat.clear();
- activeChat=null;activeChatListed=false;messages=[];chats=[];users=[]}
-
-/* Presence (v0.5.0, hardened v0.7.2): presence/{uid} = {lastSeenAt}.
-   Heartbeat every 60s while the tab is visible; hiding last-seen
-   stops it and deletes the doc, and reciprocally hides everyone
-   else's presence. A permission-denied read/write (Firestore rules
-   with the presence match not published yet) used to fail silently;
-   it now shows a one-per-session Burmese toast (reset on success or
-   when hide-last-seen is toggled off) and a denied state in
-   Settings. Chat itself is never affected. After each heartbeat the
-   own doc is read back from the server to estimate the server-clock
-   offset (approximate: includes read-back latency). */
-function ownPresenceStatusText(){
- if(presenceDenied||presenceReadDenied)
-  return "အွန်လိုင်း အခြေအနေ ပြလို့မရပါ — Firestore rules publish လုပ်ရန် လိုအပ်နိုင်သည်။";
- return hideLastSeen?"ဖျောက်ထားသည်":"အွန်လိုင်း ပြနေသည်"}
-function ownPresenceDotColor(){
- if(presenceDenied||presenceReadDenied)return "var(--red)";
- return hideLastSeen?"var(--muted)":"#1f9d66"}
-function updateOwnPresenceRow(){const t=$("ownPresenceStatus"),d=$("ownPresenceDot");
- if(t){t.textContent=ownPresenceStatusText();
-  t.style.color=(presenceDenied||presenceReadDenied)?"var(--red)":""}
- if(d)d.style.background=ownPresenceDotColor()}
-function notifyPresenceDenied(){updateOwnPresenceRow();
- if(hideLastSeen||presenceErrorShown)return;presenceErrorShown=true;
- toast("အွန်လိုင်း အခြေအနေ ပြလို့မရပါ — Firestore rules publish လုပ်ရန် လိုအပ်နိုင်သည်။ [stage: presence_permission]")}
-async function writePresence(){if(!currentUser||hideLastSeen||presenceDenied||document.hidden)return;
- const ref=doc(db,"presence",currentUser.uid);
- try{await setDoc(ref,{lastSeenAt:serverTimestamp()});
-  if(!presenceReadDenied)presenceErrorShown=false;
-  try{const snap=await getDocFromServer(ref);
-   const off=estimateServerOffset(tsMs(snap.data()?.lastSeenAt),Date.now());
-   if(off!==null)serverOffsetMs=off}
-  catch(e){if((e?.code||"").includes("permission-denied"))throw e}
-  updateOwnPresenceRow()}
- catch(e){if((e?.code||"").includes("permission-denied")){
-   presenceDenied=true;stopPresenceHeartbeat();notifyPresenceDenied()}
-  else console.warn("presence",e)}}
-function startPresenceHeartbeat(){stopPresenceHeartbeat();
- if(hideLastSeen||presenceDenied)return;
- writePresence();presenceTimer=setInterval(writePresence,60000)}
-function stopPresenceHeartbeat(){if(presenceTimer)clearInterval(presenceTimer);presenceTimer=null}
-async function deletePresenceDoc(){if(!currentUser)return;
- try{await Promise.race([deleteDoc(doc(db,"presence",currentUser.uid)),
-  new Promise(r=>setTimeout(r,2000))])}catch(_){}}
-async function setHideLastSeen(hide){hideLastSeen=hide;
- localStorage.setItem("fc-hide-last-seen",hide?"on":"off");
- if(hide){stopPresenceHeartbeat();await deletePresenceDoc()}
- else{presenceDenied=false;presenceErrorShown=false;startPresenceHeartbeat();
-  if(presenceReadDenied)notifyPresenceDenied()}
- updateOwnPresenceRow();renderChats();refreshRoomHeader()}
-document.addEventListener("visibilitychange",()=>{
- if(!document.hidden)writePresence()});
-
-function startUsersListener(){if(usersUnsub)usersUnsub();
- const uid=currentUser.uid;usersLoaded=false;usersLoadError="";
- usersUnsub=onSnapshot(collection(db,"users"),
-  s=>{users=sortUsers(s.docs.map(d=>({uid:d.id,...d.data()})));
-      usersLoaded=true;usersLoadError="";
-      $("usersError").classList.add("hidden");
-      const me=users.find(u=>u.uid===uid);if(me){profile={...profile,...me};renderMe();
-       refreshProfileModalIfClean()}
-      renderChats();refreshRoomHeader()},
-  e=>{console.error(e);
-      /* Keep the last known people list on a transient listener error;
-         only surface the banner when nothing has loaded yet. */
-      if(usersLoaded)return;
-      usersLoadError="မိသားစုဝင်စာရင်းကို ဖွင့်၍မရပါ။ အင်တာနက်ချိတ်ဆက်မှုကို စစ်ဆေးပါ။";
-      const el=$("usersError");el.textContent=usersLoadError+" reload လုပ်ပါ။";
-      el.classList.remove("hidden")})}
-
-function startListeners(){const uid=currentUser.uid;
- startUsersListener();
- unsubs.push(onSnapshot(collection(db,"presence"),
-  s=>{presenceMap=new Map(s.docs.map(d=>[d.id,tsMs(d.data().lastSeenAt)]));
-      presenceReadDenied=false;
-      if(!presenceDenied)presenceErrorShown=false;
-      updateOwnPresenceRow();renderChats();refreshRoomHeader()},
-  e=>{console.warn("presence listener",e); /* keep last presence */
-      if((e?.code||"").includes("permission-denied")){
-       presenceReadDenied=true;notifyPresenceDenied()}}));
- startPresenceHeartbeat();
- /* Re-render presence every 60s so dots/labels expire as time passes
-    even when Firestore sends no update (mirrors Android nowTick). */
- if(presenceTickTimer)clearInterval(presenceTickTimer);
- presenceTickTimer=setInterval(()=>{if(currentUser){renderChats();refreshRoomHeader()}},60000);
- unsubs.push(onSnapshot(query(collection(db,"chats"),where("memberIds","array-contains",uid)),
-  s=>{chatsLoaded=true;chats=s.docs.map(d=>({id:d.id,...d.data()}));syncUnreadListeners();renderChats();
-      if(activeChat){const fresh=chats.find(c=>c.id===activeChat.id);
-       if(fresh){activeChat=fresh;activeChatListed=true;refreshRoomHeader()}
-       else if(activeChatListed){/* removed from group / left elsewhere */
-        activeChatListed=false;closeChat();
-        toast("ဒီ Chat ထဲမှာ သင် မရှိတော့ပါ။ စာရင်းသို့ ပြန်ရောက်ပါပြီ။")}}},
-  e=>{console.error(e);
-   /* Keep the last chat list on a transient error instead of wiping it. */
-   if(chatsLoaded){toast("စကားဝိုင်းစာရင်း update မရပါ။ နောက်ဆုံး data ကိုပဲ ပြထားပါသည်။");return}
-   $("chatList").innerHTML='<div class="notice">စကားဝိုင်းတွေ မရပါ။ အင်တာနက်နဲ့ Firestore rules publish လုပ်ထားခြင်း ရှိမရှိ စစ်ပြီး reload လုပ်ပါ။ ('+esc(e.code||e.message||"error")+')</div>'}));
- const watchSet=(name,apply)=>unsubs.push(onSnapshot(collection(db,"users",uid,name),
-  s=>{apply(s);renderChats()},e=>console.warn(name,e)));
- watchSet("hiddenChats",s=>{hiddenMap=new Map(s.docs.map(d=>[d.id,tsMs(d.data().hiddenAt)||Number.MAX_SAFE_INTEGER]))});
- watchSet("pinnedChats",s=>{pinnedSet=new Set(s.docs.map(d=>d.id))});
- watchSet("mutedChats",s=>{mutedSet=new Set(s.docs.map(d=>d.id))});
- listenForIncomingCalls();
-}
+ previewFile(MSG_TONES[id]?.file)}
 
 /* Unread counts from each chat's recent-40 window (same as Android).
    Also marks delivered and raises in-page/browser alerts for new arrivals. */

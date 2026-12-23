@@ -16,8 +16,8 @@ android {
         applicationId = "com.yan.familychat"
         minSdk = 24
         targetSdk = 35
-        versionCode = 20
-        versionName = "0.7.10"
+        versionCode = 21
+        versionName = "0.7.11"
         buildConfigField("String", "FCM_WORKER_URL", "\"$escapedFcmWorkerUrl\"")
     }
 
@@ -86,23 +86,33 @@ android {
 
     sourceSets {
         getByName("main") {
-            res.srcDir(layout.buildDirectory.dir("generated/tones/res"))
+            res.srcDir(layout.buildDirectory.dir("generated/sounds/res"))
         }
     }
+
 }
 
-// Original tones are synthesized at build time (tools/generate_tones.py,
-// Python stdlib only) so no binary audio lives in the repository.
-val generateTones = tasks.register<Exec>("generateTones") {
-    val outDir = layout.buildDirectory.dir("generated/tones/res/raw")
-    inputs.file(rootProject.file("tools/generate_tones.py"))
+// Sounds are Yan-provided mp3 files (tools/sounds-src, credits there),
+// processed by tools/process_sounds.py and stored base64-encoded in
+// app/src/main/sounds/*.mp3.b64 (the push tooling is text-only); decoded
+// into res/raw at build time.
+val decodeSounds = tasks.register("decodeSounds") {
+    val srcDir = layout.projectDirectory.dir("src/main/sounds")
+    val outDir = layout.buildDirectory.dir("generated/sounds/res/raw")
+    inputs.dir(srcDir)
     outputs.dir(outDir)
-    commandLine(
-        "python3", rootProject.file("tools/generate_tones.py").absolutePath,
-        "--format", "wav", "--out-dir", outDir.get().asFile.absolutePath
-    )
+    doLast {
+        val out = outDir.get().asFile
+        out.mkdirs()
+        srcDir.asFile.listFiles { f -> f.name.endsWith(".mp3.b64") }
+            ?.forEach { f ->
+                val bytes = java.util.Base64.getMimeDecoder()
+                    .decode(f.readText())
+                out.resolve(f.name.removeSuffix(".b64")).writeBytes(bytes)
+            }
+    }
 }
-tasks.named("preBuild") { dependsOn(generateTones) }
+tasks.named("preBuild") { dependsOn(decodeSounds) }
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))

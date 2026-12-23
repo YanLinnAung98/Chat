@@ -11,8 +11,9 @@ import android.os.Build
 import android.os.SystemClock
 
 /**
- * All Family Chat sounds: original tones synthesized for the app
- * (see tools/generate_tones.py), stored in res/raw as mono OGG Vorbis.
+ * All Family Chat sounds: mp3 files provided by Yan (2026-12-23),
+ * processed by tools/process_sounds.py from tools/sounds-src/ (credits
+ * there) into res/raw. No synthesized tones remain.
  *
  * Short one-shot tones play through a [SoundPool]; the incoming ringtone
  * and outgoing ringback loop through a [MediaPlayer] (the ringtone with transient audio
@@ -40,32 +41,45 @@ object AppSounds {
 
     /** Selectable incoming-call ringtones; resId 0 means silent. */
     val ringtoneOptions: List<ToneOption> = listOf(
-        ToneOption("burmese", "Pop Melody (ပုံမှန်)", R.raw.ringtone_incoming),
-        ToneOption("classic", "Classic Chime", R.raw.ringtone_classic),
-        ToneOption("piano", "Piano", R.raw.ringtone_piano),
-        ToneOption("marimba", "Marimba", R.raw.ringtone_marimba),
-        ToneOption("digital", "Digital", R.raw.ringtone_digital),
+        ToneOption("ring2", "မြည်သံ ၂ (ပုံမှန်)", R.raw.ringtone_2),
+        ToneOption("ring1", "မြည်သံ ၁", R.raw.ringtone_1),
+        ToneOption("ring3", "မြည်သံ ၃", R.raw.ringtone_3),
+        ToneOption("ring4", "မြည်သံ ၄", R.raw.ringtone_4),
+        ToneOption("ring5", "မြည်သံ ၅", R.raw.ringtone_5),
+        ToneOption("ring6", "မြည်သံ ၆", R.raw.ringtone_6),
         ToneOption("silent", "အသံမရှိ", 0)
     )
 
     /** Selectable message tones (notification + in-app received tone). */
     val messageToneOptions: List<ToneOption> = listOf(
-        ToneOption("chime", "Bubble Pop (ပုံမှန်)", R.raw.message_received),
-        ToneOption("bell", "Bell", R.raw.message_tone_bell),
-        ToneOption("marimba", "Marimba", R.raw.message_tone_marimba),
-        ToneOption("digital", "Digital", R.raw.message_tone_digital)
+        ToneOption("notif040", "အသိပေးသံ (ပုံမှန်)", R.raw.message_received),
+        ToneOption("notif051", "အသိပေးသံ ၂", R.raw.message_tone_051),
+        ToneOption("pop1", "Pop ၁", R.raw.message_tone_pop1),
+        ToneOption("pop2", "Pop ၂", R.raw.message_tone_pop2)
+    )
+
+    // Pre-v0.7.11 saved choices map onto the new files (silent stays).
+    private val legacyRingtoneKeys = mapOf(
+        "burmese" to "ring2", "classic" to "ring1", "piano" to "ring3",
+        "marimba" to "ring4", "digital" to "ring5"
+    )
+    private val legacyMessageKeys = mapOf(
+        "chime" to "notif040", "bell" to "notif051",
+        "marimba" to "pop1", "digital" to "pop2"
     )
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun selectedRingtone(context: Context): ToneOption {
-        val key = prefs(context).getString("ringtone_choice", "burmese")
+        val saved = prefs(context).getString("ringtone_choice", "ring2")
+        val key = legacyRingtoneKeys[saved] ?: saved
         return ringtoneOptions.firstOrNull { it.key == key } ?: ringtoneOptions.first()
     }
 
     fun selectedMessageTone(context: Context): ToneOption {
-        val key = prefs(context).getString("message_tone_choice", "chime")
+        val saved = prefs(context).getString("message_tone_choice", "notif040")
+        val key = legacyMessageKeys[saved] ?: saved
         return messageToneOptions.firstOrNull { it.key == key } ?: messageToneOptions.first()
     }
 
@@ -126,8 +140,8 @@ object AppSounds {
     private var callPool: PoolState? = null
 
     private val uiToneRes = listOf(
-        R.raw.message_sent, R.raw.message_received, R.raw.message_tone_bell,
-        R.raw.message_tone_marimba, R.raw.message_tone_digital,
+        R.raw.message_sent, R.raw.message_received, R.raw.message_tone_051,
+        R.raw.message_tone_pop1, R.raw.message_tone_pop2,
         R.raw.reaction_pop, R.raw.tap, R.raw.error_tone
     )
     private val callToneRes = listOf(
