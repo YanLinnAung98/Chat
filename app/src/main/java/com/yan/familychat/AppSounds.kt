@@ -72,13 +72,13 @@ object AppSounds {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun selectedRingtone(context: Context): ToneOption {
-        val saved = prefs(context).getString("ringtone_choice", "ring2")
+        val saved = prefs(context).getString("ringtone_choice", "ring2") ?: "ring2"
         val key = legacyRingtoneKeys[saved] ?: saved
         return ringtoneOptions.firstOrNull { it.key == key } ?: ringtoneOptions.first()
     }
 
     fun selectedMessageTone(context: Context): ToneOption {
-        val saved = prefs(context).getString("message_tone_choice", "notif040")
+        val saved = prefs(context).getString("message_tone_choice", "notif040") ?: "notif040"
         val key = legacyMessageKeys[saved] ?: saved
         return messageToneOptions.firstOrNull { it.key == key } ?: messageToneOptions.first()
     }
