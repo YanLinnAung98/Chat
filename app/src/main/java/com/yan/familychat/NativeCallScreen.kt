@@ -92,6 +92,9 @@ fun NativeCallScreen(
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val callPrefs = remember { context.getSharedPreferences("family_chat_settings", android.content.Context.MODE_PRIVATE) }
     var micEnabled by rememberSaveable(callSessionKey) { mutableStateOf(true) }
+    var noiseCancelOn by rememberSaveable(callSessionKey) {
+        mutableStateOf(callPrefs.getBoolean("noise_cancel", true))
+    }
     var cameraEnabled by rememberSaveable(callSessionKey) {
         mutableStateOf(mode == "video" && callPrefs.getBoolean("camera_default", true))
     }
@@ -477,7 +480,8 @@ fun NativeCallScreen(
                 callId = id,
                 localUid = localUid,
                 isCaller = !isIncoming,
-                mode = mode
+                mode = mode,
+                noiseCancelEnabled = noiseCancelOn
             )
             engine = eng
             ActiveCallSession.callId = id
@@ -754,6 +758,30 @@ fun NativeCallScreen(
                         Text("ပိတ်ရန်")
                     }
                 } else {
+                    // Quick noise-cancel toggle (also in Settings). Swaps
+                    // the audio track live; the call is not dropped.
+                    if (noiseCancelOn) {
+                        Button(
+                            onClick = {
+                                if (engine?.setNoiseCancelEnabled(false) ?: true) {
+                                    noiseCancelOn = false
+                                    callPrefs.edit().putBoolean("noise_cancel", false).apply()
+                                }
+                            },
+                            modifier = Modifier.heightIn(min = 44.dp)
+                        ) { Text("🎚 Noise cancel ဖွင့်ထား") }
+                    } else {
+                        OutlinedButton(
+                            onClick = {
+                                if (engine?.setNoiseCancelEnabled(true) ?: true) {
+                                    noiseCancelOn = true
+                                    callPrefs.edit().putBoolean("noise_cancel", true).apply()
+                                }
+                            },
+                            modifier = Modifier.heightIn(min = 44.dp)
+                        ) { Text("🎚 Noise cancel ပိတ်ထား") }
+                    }
+                    Spacer(Modifier.height(10.dp))
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.Top

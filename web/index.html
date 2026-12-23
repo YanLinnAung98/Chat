@@ -544,7 +544,7 @@ async function withLastMessageIdFallback(write){
    is silent (overlay still pulses) and starts ringing on the first click
    anywhere except Accept/Decline/Hang-up. One-shot tones never queue while
    suspended, so no stale tone bursts out after a later click. */
-const WEB_VERSION="0.7.6";
+const WEB_VERSION="0.7.7";
 const VOICES={
  chime:{type:"sine",attack:.01,partials:[[1,1,1],[2,.32,.6],[3,.1,.35]]},
  pluck:{type:"triangle",attack:.006,partials:[[1,1,1],[2,.25,.5],[3,.08,.3]]},
@@ -581,6 +581,17 @@ let fontSizeId=FONT_SIZES[localStorage.getItem("fc-font-size")]?localStorage.get
 let enterToSend=localStorage.getItem("fc-enter-send")!=="off";
 let notifPreview=localStorage.getItem("fc-notif-preview")!=="off";
 let screenEffectsOn=localStorage.getItem("fc-screen-effects")!=="off";
+/* Noise cancel (v0.7.7): browser echoCancellation always on;
+   noiseSuppression + autoGainControl follow the toggle. No RNNoise
+   WASM: an AudioWorklet denoiser from CDN risks breaking calls, so
+   web uses the browser's built-in processing (same as Android APM). */
+let noiseCancelOn=localStorage.getItem("fc-noise-cancel")!=="off";
+function micConstraints(){return{echoCancellation:true,
+ noiseSuppression:noiseCancelOn,autoGainControl:noiseCancelOn,
+ channelCount:{ideal:1}}}
+async function applyNoiseCancel(){
+ const tracks=callState?.localStream?.getAudioTracks()||[];
+ for(const tr of tracks){try{await tr.applyConstraints(micConstraints())}catch(_){}}}
 const QUICK_EMOJI_CHOICES=["👍","❤️","😂","😮","🙏","🎉"];
 let quickEmoji=QUICK_EMOJI_CHOICES.includes(localStorage.getItem("fc-quick-emoji"))
  ?localStorage.getItem("fc-quick-emoji"):"👍";
@@ -678,6 +689,7 @@ function settingsHtml(){const dark=document.body.classList.contains("dark");
   ${toneRows(RINGTONES,"ringtone","preview-ring",ringtoneId)}
   <div class="set-note" style="padding-bottom:0">Message အသံ</div>
   ${toneRows(MSG_TONES,"msg-tone","preview-msg",msgToneId)}
+  ${switchRow("noise","Noise cancel (ဆူညံသံ လျှော့ချခြင်း)","ပန်ကာ၊ TV စသည့် နောက်ခံဆူညံသံများကို လျှော့ချသည်။ သီချင်း မျှဝေလိုလျှင် ပိတ်ထားပါ။ Echo cancel က အမြဲ ဖွင့်ထားသည်။",noiseCancelOn)}
  </div>
  <div class="set-group"><h3>ပြသမှု</h3>
   <div class="set-note" style="padding-bottom:0">Message စာလုံး အရွယ်အစား</div>
@@ -716,7 +728,8 @@ function bindSettings(){const body=$("modalBody");
    if(on){ensureAudio();previewMsgTone(msgToneId)}else{pauseRingPlayback();stopActiveTones()}}
   else if(key==="enter"){enterToSend=on;localStorage.setItem("fc-enter-send",on?"on":"off");applyEnterHint()}
   else if(key==="preview"){notifPreview=on;localStorage.setItem("fc-notif-preview",on?"on":"off")}
-  else if(key==="effects"){screenEffectsOn=on;localStorage.setItem("fc-screen-effects",on?"on":"off")}});
+  else if(key==="effects"){screenEffectsOn=on;localStorage.setItem("fc-screen-effects",on?"on":"off")}
+  else if(key==="noise"){noiseCancelOn=on;localStorage.setItem("fc-noise-cancel",on?"on":"off");applyNoiseCancel()}});
  body.querySelectorAll("[data-quick-emoji]").forEach(el=>el.onclick=()=>{
   quickEmoji=el.dataset.quickEmoji;
   localStorage.setItem("fc-quick-emoji",quickEmoji);
@@ -2233,9 +2246,9 @@ async function connectWebRtc(){
  // or missing, fall back to audio-only instead of failing the call.
  let stream=null;
  try{stream=await navigator.mediaDevices.getUserMedia(
-   {audio:true,video:st.mode==="video"?{width:{ideal:1280},height:{ideal:720}}:false})}
+   {audio:micConstraints(),video:st.mode==="video"?{width:{ideal:1280},height:{ideal:720}}:false})}
  catch(e){if(st.mode!=="video")throw e;
-  stream=await navigator.mediaDevices.getUserMedia({audio:true,video:false});
+  stream=await navigator.mediaDevices.getUserMedia({audio:micConstraints(),video:false});
   st.camOn=false;toast("Camera ခွင့်ပြုချက် မရပါ။ အသံဖြင့်သာ ချိတ်ဆက်ပါမည်။")}
  if(callState!==st){stream.getTracks().forEach(t=>t.stop());return}
  st.localStream=stream;
@@ -2385,10 +2398,15 @@ function renderCallControls(){const st=callState;if(!st)return;const box=$("call
  box.innerHTML=`
   <div class="call-btn-wrap"><button class="call-btn ${st.micOn?"on":""}" id="micBtn" aria-label="Mic ဖွင့်/ပိတ်">${st.micOn?"🎙":"🔇"}</button><span>Mic ${st.micOn?"ဖွင့်":"ပိတ်"}</span></div>
   ${st.mode==="video"?`<div class="call-btn-wrap"><button class="call-btn ${st.camOn?"on":""}" id="camBtn" aria-label="Camera ဖွင့်/ပိတ်">${st.camOn?"📷":"🚫"}</button><span>Camera ${st.camOn?"ဖွင့်":"ပိတ်"}</span></div>`:""}
+  <div class="call-btn-wrap"><button class="call-btn ${noiseCancelOn?"on":""}" id="noiseBtn" aria-label="Noise cancel ဖွင့်/ပိတ်">🎚</button><span>Noise ${noiseCancelOn?"ဖွင့်":"ပိတ်"}</span></div>
   <div class="call-btn-wrap"><button class="call-btn decline" id="hangBtn" aria-label="ချရန်">✕</button><span>ချရန်</span></div>`;
  $("hangBtn").onclick=()=>endCall("ended");
  $("micBtn").onclick=()=>{st.micOn=!st.micOn;renderCallControls();
   st.localStream?.getAudioTracks().forEach(t=>t.enabled=st.micOn)};
+ $("noiseBtn").onclick=async()=>{noiseCancelOn=!noiseCancelOn;
+  localStorage.setItem("fc-noise-cancel",noiseCancelOn?"on":"off");
+  renderCallControls();await applyNoiseCancel();
+  toast(noiseCancelOn?"Noise cancel ဖွင့်ပြီးပါပြီ":"Noise cancel ပိတ်ပြီးပါပြီ — သီချင်း မျှဝေရန် သင့်တော်သည်")};
  const cam=$("camBtn");if(cam)cam.onclick=()=>{
   const tracks=st.localStream?.getVideoTracks()||[];
   if(!tracks.length){toast("Camera ခွင့်ပြုချက် မရထားပါ။ Browser address bar မှာ ခွင့်ပြုပြီး ပြန်ခေါ်ပါ။");return}

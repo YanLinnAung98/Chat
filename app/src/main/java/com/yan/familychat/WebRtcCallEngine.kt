@@ -76,8 +76,21 @@ class WebRtcCallEngine(
     private val callId: String,
     private val localUid: String,
     private val isCaller: Boolean,
-    private val mode: String
+    private val mode: String,
+    noiseCancelEnabled: Boolean = true
 ) {
+    /**
+     * Noise-cancel toggle (Settings / call screen). Controls the WebRTC
+     * audio-processing module (noise suppression, auto gain, high-pass,
+     * typing-noise detection). Echo cancellation and the phone's hardware
+     * AEC/NS stay on always. Note: org.webrtc exposes no public hook to
+     * inject an external denoiser (e.g. RNNoise) into the capture path --
+     * SamplesReadyCallback only receives a copy after native processing --
+     * so this is hardware + WebRTC APM, not a neural denoiser.
+     */
+    @Volatile var noiseCancelEnabled: Boolean = noiseCancelEnabled
+        private set
+    @Volatile private var micEnabledState: Boolean = true
     interface Listener {
         /** connecting / connected / disconnected / failed / closed */
         fun onIceState(state: String)
@@ -195,9 +208,10 @@ class WebRtcCallEngine(
             ?: throw IllegalStateException("WebRTC peer connection ဖန်တီး၍ မရပါ။")
         peerConnection = pc
 
-        val aSource = pcFactory.createAudioSource(MediaConstraints())
+        val aSource = pcFactory.createAudioSource(audioConstraints(noiseCancelEnabled))
         audioSource = aSource
         val aTrack = pcFactory.createAudioTrack("audio0", aSource)
+        micEnabledState = micEnabled
         aTrack.setEnabled(micEnabled)
         audioTrack = aTrack
         pc.addTrack(aTrack, listOf("stream0"))
@@ -262,7 +276,62 @@ class WebRtcCallEngine(
     }
 
     fun setMicEnabled(enabled: Boolean) {
+        micEnabledState = enabled
         runCatching { audioTrack?.setEnabled(enabled) }
+    }
+
+    private fun audioConstraints(noiseCancel: Boolean): MediaConstraints =
+        MediaConstraints().apply {
+            fun opt(key: String, value: Boolean) =
+                optional.add(MediaConstraints.KeyValuePair(key, value.toString()))
+            // Echo cancellation always on (design point 1).
+            opt("googEchoCancellation", true)
+            opt("googEchoCancellation2", true)
+            opt("googDAEchoCancellation", true)
+            // Noise-cancel toggle: suppression + gain + high-pass. Turning
+            // it off keeps music / ambient sound intact when sharing.
+            opt("googNoiseSuppression", noiseCancel)
+            opt("googNoiseSuppression2", noiseCancel)
+            opt("googAutoGainControl", noiseCancel)
+            opt("googAutoGainControl2", noiseCancel)
+            opt("googHighpassFilter", noiseCancel)
+            opt("googTypingNoiseDetection", noiseCancel)
+        }
+
+    /**
+     * Toggle noise cancel mid-call without dropping it: build a fresh
+     * audio source/track with the new APM constraints and swap it into
+     * the existing sender (same kind, so no renegotiation). Returns
+     * false if the swap was refused; the old track keeps running then.
+     */
+    fun setNoiseCancelEnabled(enabled: Boolean): Boolean {
+        if (enabled == noiseCancelEnabled) return true
+        val pcFactory = factory
+        val pc = peerConnection
+        if (pcFactory == null || pc == null) {
+            noiseCancelEnabled = enabled
+            return true
+        }
+        val newSource = pcFactory.createAudioSource(audioConstraints(enabled))
+        val newTrack = pcFactory.createAudioTrack("audio0", newSource)
+        newTrack.setEnabled(micEnabledState)
+        val sender = pc.senders.firstOrNull { it.track()?.kind() == "audio" }
+        val swapped = sender != null && runCatching {
+            sender.replaceTrack(newTrack, false)
+        }.getOrDefault(false)
+        if (!swapped) {
+            runCatching { newTrack.dispose() }
+            runCatching { newSource.dispose() }
+            return false
+        }
+        val oldTrack = audioTrack
+        val oldSource = audioSource
+        audioTrack = newTrack
+        audioSource = newSource
+        noiseCancelEnabled = enabled
+        runCatching { oldTrack?.dispose() }
+        runCatching { oldSource?.dispose() }
+        return true
     }
 
     /** Returns false when there is no video track to toggle (audio call). */

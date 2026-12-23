@@ -164,6 +164,9 @@ fun SettingsScreen(
     var keepScreenOnCall by remember {
         mutableStateOf(prefs.getBoolean("keep_screen_on_call", false))
     }
+    var noiseCancel by remember {
+        mutableStateOf(prefs.getBoolean("noise_cancel", true))
+    }
     // Screen effects (Task 5): ❤️🎉😂🔥🎂 single-emoji arrivals.
     var quickEmoji by remember {
         mutableStateOf(prefs.getString("quick_emoji", "👍") ?: "👍")
@@ -643,6 +646,16 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            SettingsSwitch(
+                "Noise cancel (ဆူညံသံ လျှော့ချခြင်း)",
+                "ပန်ကာ၊ TV စသည့် နောက်ခံဆူညံသံများကို လျှော့ချပြီး အသံကို ရှင်းလင်းစေသည်။ " +
+                    "သီချင်း မျှဝေလိုလျှင် ပိတ်ထားပါ။ Echo cancel က အမြဲ ဖွင့်ထားသည်။",
+                noiseCancel
+            ) {
+                noiseCancel = it
+                prefs.edit().putBoolean("noise_cancel", it).apply()
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             SettingsSwitch(
                 "အသံ call တွင်လည်း screen မပိတ်ရန်",
                 "Video call တွင် screen အမြဲဖွင့်ထားသည်။ အသံ call အတွက်ပါ ဖွင့်ထားရန်",
