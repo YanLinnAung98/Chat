@@ -187,6 +187,7 @@ private fun GroupInfoSheet(
     usersById: Map<String, FamilyChatUser>,
     presenceByUid: Map<String, Long>,
     hideLastSeen: Boolean,
+    presenceNowMillis: Long,
     onDismiss: () -> Unit,
     onLeftGroup: () -> Unit
 ) {
@@ -395,7 +396,8 @@ private fun GroupInfoSheet(
                             Box(Modifier.align(Alignment.BottomEnd)) {
                                 PresenceDot(
                                     presenceByUid[member.uid] ?: 0L,
-                                    hideLastSeen
+                                    hideLastSeen,
+                                    presenceNowMillis
                                 )
                             }
                         }
@@ -430,7 +432,8 @@ private fun GroupInfoSheet(
                                 }
                             }
                             val presence = presenceLabel(
-                                presenceByUid[member.uid] ?: 0L, hideLastSeen
+                                presenceByUid[member.uid] ?: 0L, hideLastSeen,
+                                presenceNowMillis
                             )
                             Text(
                                 if (presence.isNotBlank()) {
@@ -570,6 +573,9 @@ internal fun ChatScreen(
     allUsers: List<FamilyChatUser> = emptyList(),
     presenceByUid: Map<String, Long> = emptyMap(),
     hideLastSeen: Boolean = false,
+    // Estimated serverNow - deviceNow (v0.7.2, see PresenceLogic.kt):
+    // presence is judged against server time, not the device clock.
+    serverOffsetMillis: Long = 0L,
     darkMode: Boolean,
     onStartCall: (String) -> Unit,
     onBack: () -> Unit
@@ -657,7 +663,9 @@ internal fun ChatScreen(
     var deleteTarget by remember { mutableStateOf<FamilyChatMessage?>(null) }
     var showGroupInfo by remember(chat.id) { mutableStateOf(false) }
     // Re-evaluate presence labels each minute while the room is open.
+    // presenceNowMillis is server-adjusted (device tick + offset).
     var presenceTick by remember(chat.id) { mutableLongStateOf(System.currentTimeMillis()) }
+    val presenceNowMillis = presenceTick + serverOffsetMillis
     LaunchedEffect(chat.id) {
         while (true) {
             delay(30_000)
@@ -869,9 +877,9 @@ internal fun ChatScreen(
 
     val peerUser = usersById[chat.memberIds.firstOrNull { it != uid }]
     val peerPresenceMillis = peerUser?.let { presenceByUid[it.uid] } ?: 0L
-    val peerPresence = presenceLabel(peerPresenceMillis, hideLastSeen, presenceTick)
+    val peerPresence = presenceLabel(peerPresenceMillis, hideLastSeen, presenceNowMillis)
     val peerOnline = chat.type == "direct" &&
-        isOnlineNow(peerPresenceMillis, presenceTick) && !hideLastSeen
+        isOnlineNow(peerPresenceMillis, presenceNowMillis) && !hideLastSeen
     val headerSubtitle = when {
         othersTyping.isNotEmpty() -> "ရိုက်နေသည်…"
         chat.type == "group" ->
@@ -890,6 +898,7 @@ internal fun ChatScreen(
             usersById = usersById,
             presenceByUid = presenceByUid,
             hideLastSeen = hideLastSeen,
+            presenceNowMillis = presenceNowMillis,
             onDismiss = { showGroupInfo = false },
             onLeftGroup = {
                 showGroupInfo = false
@@ -1015,7 +1024,7 @@ internal fun ChatScreen(
                             )
                             if (chat.type == "direct") {
                                 Box(Modifier.align(Alignment.BottomEnd)) {
-                                    PresenceDot(peerPresenceMillis, hideLastSeen)
+                                    PresenceDot(peerPresenceMillis, hideLastSeen, presenceNowMillis)
                                 }
                             }
                         }

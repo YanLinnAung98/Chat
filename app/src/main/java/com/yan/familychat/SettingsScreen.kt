@@ -87,6 +87,11 @@ fun SettingsScreen(
     darkMode: Boolean,
     themeMode: String,
     onThemeModeChange: (String) -> Unit,
+    // Own presence state (v0.7.2): hidden via the Profile toggle, or
+    // unavailable because Firestore denied presence read/write (rules
+    // not published). Shown live in the privacy group below.
+    ownPresenceHidden: Boolean = false,
+    presenceDenied: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -600,6 +605,44 @@ fun SettingsScreen(
         }
 
         SettingsGroup("ကိုယ်ရေးလုံခြုံမှု") {
+            // Own online status at a glance (v0.7.2), matching web.
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier.size(12.dp).clip(CircleShape).background(
+                        when {
+                            presenceDenied -> MaterialTheme.colorScheme.error
+                            ownPresenceHidden -> MaterialTheme.colorScheme.outline
+                            else -> Color(0xFF1F9D66)
+                        }
+                    )
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "ကျွန်ုပ်၏ အခြေအနေ",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        when {
+                            presenceDenied ->
+                                "အွန်လိုင်း အခြေအနေ ပြလို့မရပါ — Firestore rules publish လုပ်ရန် လိုအပ်နိုင်သည်။"
+                            ownPresenceHidden -> "ဖျောက်ထားသည်"
+                            else -> "အွန်လိုင်း ပြနေသည်"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = when {
+                            presenceDenied -> MaterialTheme.colorScheme.error
+                            ownPresenceHidden -> MaterialTheme.colorScheme.onSurfaceVariant
+                            else -> Color(0xFF1F9D66)
+                        }
+                    )
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Text(
                 "Chat များကို အဖွဲ့ဝင်များသာ မြင်နိုင်ပါသည်။ Chat တစ်ခုကို ဖျောက်ထားခြင်းသည် သင့်စာရင်းထဲမှသာ ဖျောက်ခြင်းဖြစ်ပြီး တစ်ဖက်လူ၏ မှတ်တမ်းကို မဖျက်ပါ။ message အသစ်ရောက်လာလျှင် ထို Chat ပြန်ပေါ်လာပါမည်။",
                 style = MaterialTheme.typography.bodySmall,

@@ -786,11 +786,15 @@ private fun FamilyChatApp(
     val mutedChatIds by remember(uid) {
         repository.observeMutedChatIds(uid)
     }.collectAsState(initial = emptySet())
-    // Presence (v0.5.0): uid -> lastSeenAt millis. Decorative only; a
-    // listener failure (e.g. rules not published yet) shows nobody online.
-    val presenceByUid by remember(uid) {
+    // Presence (v0.5.0, hardened v0.7.2): uid -> lastSeenAt server
+    // millis. A permission-denied read (Firestore rules with the
+    // presence match not published yet) used to fail silently and
+    // nobody ever appeared online; it is now surfaced once per session
+    // (see presenceErrorShown below) and in Settings.
+    val presenceSnapshot by remember(uid) {
         repository.observePresence()
-    }.collectAsState(initial = emptyMap())
+    }.collectAsState(initial = PresenceSnapshot(emptyMap(), denied = false))
+    val presenceByUid = presenceSnapshot.byUid
     var hideLastSeen by remember {
         mutableStateOf(appPrefs.getBoolean("hide_last_seen", false))
     }
@@ -798,12 +802,29 @@ private fun FamilyChatApp(
     // published): stop retrying for the rest of this session instead of
     // hammering Firestore every minute. Core chat is unaffected.
     var presenceDenied by remember { mutableStateOf(false) }
+    val presenceUnavailable = presenceDenied || presenceSnapshot.denied
+    // Estimated serverNow - deviceNow from heartbeat read-backs (see
+    // PresenceLogic.kt); 0 until the first estimate. While last-seen
+    // is hidden it keeps its last known value and presence is hidden
+    // anyway. All online/last-seen judgements use deviceNow + offset.
+    var serverOffsetMillis by remember { mutableLongStateOf(0L) }
+    // Visible once per session (not spam): reset on success or when
+    // hide-last-seen is toggled off, so a still-broken setup re-warns.
+    var presenceErrorShown by remember { mutableStateOf(false) }
+    LaunchedEffect(presenceUnavailable, hideLastSeen) {
+        if (!presenceUnavailable) {
+            presenceErrorShown = false
+        } else if (!hideLastSeen && !presenceErrorShown) {
+            presenceErrorShown = true
+            error = "အွန်လိုင်း အခြေအနေ ပြလို့မရပါ — Firestore rules publish လုပ်ရန် လိုအပ်နိုင်သည်။ [stage: presence_permission]"
+        }
+    }
     LaunchedEffect(uid, hideLastSeen, resumeTick, presenceDenied) {
         if (hideLastSeen || presenceDenied) return@LaunchedEffect
         while (true) {
             if (AppForegroundState.isForeground) {
                 try {
-                    repository.writePresence(uid)
+                    repository.writePresence(uid)?.let { serverOffsetMillis = it }
                 } catch (e: Exception) {
                     if (isPermissionDenied(e)) {
                         presenceDenied = true
@@ -817,7 +838,10 @@ private fun FamilyChatApp(
     }
     fun setHideLastSeen(hide: Boolean) {
         hideLastSeen = hide
-        if (!hide) presenceDenied = false
+        if (!hide) {
+            presenceDenied = false
+            presenceErrorShown = false
+        }
         appPrefs.edit().putBoolean("hide_last_seen", hide).apply()
         if (hide) {
             // Stop publishing immediately and remove the stored doc so
@@ -1038,6 +1062,8 @@ private fun FamilyChatApp(
         }
     }
     var nowTick by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    // Server-adjusted "now" for every presence judgement (v0.7.2).
+    val serverNowMillis = nowTick + serverOffsetMillis
     // 1-second ticker: expire ringing dialogs older than 120 seconds even
     // when Firestore sends no further updates.
     LaunchedEffect(incomingCalls) {
@@ -1303,6 +1329,7 @@ private fun FamilyChatApp(
             user = person,
             presenceMillis = presenceByUid[person.uid] ?: 0L,
             hideLastSeen = hideLastSeen,
+            presenceNowMillis = serverNowMillis,
             busy = personSheetBusy,
             onDismiss = { if (!personSheetBusy) personSheetUser = null },
             onMessage = { openDirect(person) },
@@ -1322,6 +1349,7 @@ private fun FamilyChatApp(
             allUsers = users,
             presenceByUid = presenceByUid,
             hideLastSeen = hideLastSeen,
+            serverOffsetMillis = serverOffsetMillis,
             darkMode = darkMode,
             onStartCall = { mode -> startOutgoingCall(selectedChat, mode) },
             onBack = { selectChat(null) }
@@ -1385,7 +1413,8 @@ private fun FamilyChatApp(
                                         user = user,
                                         showChatIcon = false,
                                         presenceMillis = presenceByUid[user.uid] ?: 0L,
-                                        hideLastSeen = hideLastSeen
+                                        hideLastSeen = hideLastSeen,
+                                        presenceNowMillis = serverNowMillis
                                     ) { openDirect(user) }
                                     HorizontalDivider(
                                         modifier = Modifier.padding(start = 76.dp),
@@ -1754,7 +1783,7 @@ private fun FamilyChatApp(
                             timestamp = formatChatListTime(chat.lastMessageAtMillis),
                             unreadCount = unreadCounts[chat.id] ?: 0,
                             online = !hideLastSeen && chat.type == "direct" &&
-                                isOnlineNow(presenceByUid[peerIdFor(chat)] ?: 0L, nowTick),
+                                isOnlineNow(presenceByUid[peerIdFor(chat)] ?: 0L, serverNowMillis),
                             pinned = chat.id in pinnedChatIds,
                             muted = chat.id in mutedChatIds,
                             onClick = { selectChat(chat) },
@@ -1804,7 +1833,8 @@ private fun FamilyChatApp(
                             user = user,
                             showChatIcon = true,
                             presenceMillis = presenceByUid[user.uid] ?: 0L,
-                            hideLastSeen = hideLastSeen
+                            hideLastSeen = hideLastSeen,
+                            presenceNowMillis = serverNowMillis
                         ) { personSheetUser = user }
                         HorizontalDivider(
                             modifier = Modifier.padding(start = 84.dp),
@@ -1844,7 +1874,12 @@ private fun FamilyChatApp(
                     auth.signOut()
                 }
             }
-            else -> SettingsScreen(darkMode, themeMode, onThemeModeChange, modifier = Modifier.padding(padding))
+            else -> SettingsScreen(
+                darkMode, themeMode, onThemeModeChange,
+                ownPresenceHidden = hideLastSeen,
+                presenceDenied = presenceUnavailable,
+                modifier = Modifier.padding(padding)
+            )
         }
     }
 }
@@ -2211,15 +2246,15 @@ private fun ConversationRow(
     }
 }
 
-/** Online = heartbeat within the last two minutes (60s heartbeat). */
-internal fun isOnlineNow(lastSeenMillis: Long, nowMillis: Long): Boolean =
-    lastSeenMillis > 0L && nowMillis - lastSeenMillis in -60_000..120_000
-
-/** Burmese presence line, or "" when unknown/hidden by the viewer. */
+/**
+ * Burmese presence line, or "" when unknown/hidden by the viewer.
+ * [nowMillis] must be server-adjusted (deviceNow + server offset, see
+ * PresenceLogic.kt) so a skewed device clock cannot distort it.
+ */
 internal fun presenceLabel(
     lastSeenMillis: Long,
     hideLastSeen: Boolean,
-    nowMillis: Long = System.currentTimeMillis()
+    nowMillis: Long
 ): String {
     if (hideLastSeen || lastSeenMillis <= 0L) return ""
     if (isOnlineNow(lastSeenMillis, nowMillis)) return "အွန်လိုင်း ရှိနေသည်"
@@ -2238,8 +2273,8 @@ internal fun presenceLabel(
 }
 
 @Composable
-internal fun PresenceDot(lastSeenMillis: Long, hideLastSeen: Boolean) {
-    if (hideLastSeen || !isOnlineNow(lastSeenMillis, System.currentTimeMillis())) return
+internal fun PresenceDot(lastSeenMillis: Long, hideLastSeen: Boolean, nowMillis: Long) {
+    if (hideLastSeen || !isOnlineNow(lastSeenMillis, nowMillis)) return
     Box(
         Modifier.size(14.dp).clip(CircleShape)
             .background(Color(0xFF1F9D66))
@@ -2254,6 +2289,7 @@ private fun PersonDetailSheet(
     user: FamilyChatUser,
     presenceMillis: Long,
     hideLastSeen: Boolean,
+    presenceNowMillis: Long,
     busy: Boolean,
     onDismiss: () -> Unit,
     onMessage: () -> Unit,
@@ -2276,7 +2312,7 @@ private fun PersonDetailSheet(
                     size = 96.dp
                 )
                 Box(Modifier.align(Alignment.BottomEnd)) {
-                    PresenceDot(presenceMillis, hideLastSeen)
+                    PresenceDot(presenceMillis, hideLastSeen, presenceNowMillis)
                 }
             }
             Text(
@@ -2294,11 +2330,11 @@ private fun PersonDetailSheet(
                     fontWeight = FontWeight.SemiBold
                 )
             }
-            val presence = presenceLabel(presenceMillis, hideLastSeen)
+            val presence = presenceLabel(presenceMillis, hideLastSeen, presenceNowMillis)
             if (presence.isNotBlank()) {
                 Text(
                     presence,
-                    color = if (isOnlineNow(presenceMillis, System.currentTimeMillis())) {
+                    color = if (isOnlineNow(presenceMillis, presenceNowMillis)) {
                         Color(0xFF1F9D66)
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
@@ -2373,6 +2409,7 @@ private fun PersonRow(
     showChatIcon: Boolean,
     presenceMillis: Long = 0L,
     hideLastSeen: Boolean = false,
+    presenceNowMillis: Long = System.currentTimeMillis(),
     onClick: () -> Unit
 ) {
     Row(
@@ -2384,7 +2421,7 @@ private fun PersonRow(
         Box {
             AvatarImage(photoUrl = user.photoUrl, name = user.displayName, seed = user.uid, size = 52.dp)
             Box(Modifier.align(Alignment.BottomEnd)) {
-                PresenceDot(presenceMillis, hideLastSeen)
+                PresenceDot(presenceMillis, hideLastSeen, presenceNowMillis)
             }
         }
         Spacer(Modifier.width(14.dp))
@@ -2397,7 +2434,7 @@ private fun PersonRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            val presence = presenceLabel(presenceMillis, hideLastSeen)
+            val presence = presenceLabel(presenceMillis, hideLastSeen, presenceNowMillis)
             Text(
                 when {
                     user.status.isNotBlank() -> "@${user.username} · ${user.status}"

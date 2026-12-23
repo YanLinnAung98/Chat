@@ -7,6 +7,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -479,33 +480,62 @@ class FirebaseChatRepository(
         db.collection("chats").document(chat.id).update(update).await()
     }
 
-    // ---- v0.5.0 presence ----
+    // ---- presence (v0.5.0, hardened v0.7.2) ----
     // presence/{uid} = { lastSeenAt: serverTimestamp }. Heartbeat writes
     // happen only while the app is foregrounded (enforced by the UI
     // loop); hiding last-seen deletes the doc and stops the loop.
+    // v0.7.2: a permission-denied listener (Firestore rules with the
+    // presence match not published yet) is surfaced as
+    // [PresenceSnapshot.denied] instead of failing silently, and each
+    // heartbeat estimates the server-clock offset so online/last-seen
+    // is judged against server time, not a possibly skewed device clock.
 
-    /** uid -> lastSeenAt millis for every family member who publishes it. */
-    fun observePresence(): Flow<Map<String, Long>> = callbackFlow {
-        trySend(emptyMap())
+    /**
+     * Presence docs plus whether reading them is permission-denied.
+     * [byUid] keeps the last known values when a later snapshot errors.
+     */
+    fun observePresence(): Flow<PresenceSnapshot> = callbackFlow {
+        var lastKnown: Map<String, Long> = emptyMap()
+        trySend(PresenceSnapshot(lastKnown, denied = false))
         val registration = db.collection("presence")
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    // Presence is decorative: before the rules are
-                    // published (or offline) simply show nobody online.
                     Log.e("FamilyChat", "Presence listener failed", error)
+                    if (isPermissionDenied(error)) {
+                        trySend(PresenceSnapshot(lastKnown, denied = true))
+                    }
                     return@addSnapshotListener
                 }
                 if (snapshot == null) return@addSnapshotListener
-                trySend(snapshot.documents.associate { doc ->
+                lastKnown = snapshot.documents.associate { doc ->
                     doc.id to (doc.getTimestamp("lastSeenAt")?.toDate()?.time ?: 0L)
-                })
+                }
+                trySend(PresenceSnapshot(lastKnown, denied = false))
             }
         awaitClose { registration.remove() }
     }
 
-    suspend fun writePresence(uid: String) {
-        db.collection("presence").document(uid)
-            .set(mapOf("lastSeenAt" to FieldValue.serverTimestamp())).await()
+    /**
+     * Writes the heartbeat, then reads the own doc back from the server
+     * to estimate `serverNow - deviceNow`. The read happens after the
+     * write is acknowledged, so the estimate includes network latency
+     * and is approximate (typically well under the 120s online window);
+     * absurd offsets (>24h, e.g. a corrupt timestamp) are ignored.
+     * Returns the offset estimate, or null when it could not be made
+     * (offline read-back, missing field). A permission-denied read-back
+     * is rethrown so the UI can surface it like a denied write.
+     */
+    suspend fun writePresence(uid: String): Long? {
+        val ref = db.collection("presence").document(uid)
+        ref.set(mapOf("lastSeenAt" to FieldValue.serverTimestamp())).await()
+        return try {
+            val serverMillis = ref.get(Source.SERVER).await()
+                .getTimestamp("lastSeenAt")?.toDate()?.time ?: return null
+            estimateServerOffsetMillis(serverMillis, System.currentTimeMillis())
+        } catch (e: Exception) {
+            if (isPermissionDenied(e)) throw e
+            null
+        }
     }
 
     suspend fun deletePresence(uid: String) {

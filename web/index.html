@@ -378,7 +378,7 @@ html,body{font-size:16px;line-height:1.6}
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {getAuth,createUserWithEmailAndPassword,signInWithEmailAndPassword,onAuthStateChanged,signOut,deleteUser,setPersistence,browserLocalPersistence,EmailAuthProvider,reauthenticateWithCredential,updatePassword} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import {getFirestore,doc,getDoc,setDoc,updateDoc,deleteDoc,runTransaction,collection,query,where,orderBy,limit,onSnapshot,getDocs,addDoc,writeBatch,serverTimestamp,arrayUnion} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import {getFirestore,doc,getDoc,getDocFromServer,setDoc,updateDoc,deleteDoc,runTransaction,collection,query,where,orderBy,limit,onSnapshot,getDocs,addDoc,writeBatch,serverTimestamp,arrayUnion} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import {getStorage,ref as storageRef,uploadBytes,getDownloadURL,deleteObject} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 const firebaseConfig={apiKey:"AIzaSyD_ZVDzYMDxLXh_ebDlnSp3aqzIeHdM0Rc",authDomain:"chat-a447e.firebaseapp.com",projectId:"chat-a447e",storageBucket:"chat-a447e.firebasestorage.app",messagingSenderId:"376540218631",appId:"1:376540218631:web:ebb9f6914c63235decb1a2",measurementId:"G-YPBM12CC6L"};
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app),storage=getStorage(app);
@@ -393,7 +393,8 @@ let hiddenMap=new Map(),pinnedSet=new Set(),mutedSet=new Set(),unreadMap=new Map
 let messages=[],msgLimit=100,replyTo=null,editing=null,typingTimer=null,lastTypingWrite=0,emojiFor=null;
 let chatsLoaded=false,messagesLoaded=false,messagesHasMore=false,sendPending=false;
 let chatSearchOpen=false,chatSearchQuery="",chatSearchIndex=0;
-let presenceMap=new Map(),presenceTimer=null,presenceDenied=false;
+let presenceMap=new Map(),presenceTimer=null,presenceDenied=false,presenceReadDenied=false;
+let presenceErrorShown=false,serverOffsetMs=0,presenceTickTimer=null;
 let hideLastSeen=localStorage.getItem("fc-hide-last-seen")==="on";
 let usersLoaded=false,usersLoadError="",usersUnsub=null;
 let typingDocs=[],typingTicker=null,activeChatListed=false;
@@ -448,14 +449,23 @@ function safeChatImage(m){
 const sortUsers=list=>[...list].sort((a,b)=>String(a.displayName||a.username||"").toLowerCase()
  .localeCompare(String(b.displayName||b.username||"").toLowerCase())
  ||String(a.username||"").toLowerCase().localeCompare(String(b.username||"").toLowerCase()));
-const isOnlineNow=ms=>ms>0&&Date.now()-ms>=-60000&&Date.now()-ms<=120000;
+/* Presence time logic (v0.7.2, mirrors Android PresenceLogic.kt):
+   lastSeenAt is server time, so judge it against estimated server
+   time (deviceNow + serverOffsetMs from heartbeat read-backs), not
+   the raw device clock. Offset is 0 until the first estimate and
+   absurd offsets (>24h) are ignored. */
+const serverNow=()=>Date.now()+serverOffsetMs;
+const estimateServerOffset=(serverMs,deviceNowMs)=>{if(!(serverMs>0))return null;
+ const off=serverMs-deviceNowMs;return Math.abs(off)<=86400000?off:null};
+const isOnlineAt=(ms,nowMs)=>ms>0&&nowMs-ms>=-60000&&nowMs-ms<=120000;
+const isOnlineNow=ms=>isOnlineAt(ms,serverNow());
 function presenceLabel(uid){if(hideLastSeen||!uid)return "";const ms=presenceMap.get(uid)||0;
  if(!ms)return "";if(isOnlineNow(ms))return "အွန်လိုင်း ရှိနေသည်";
- const mins=Math.floor((Date.now()-ms)/60000),dig=myDigits;
+ const mins=Math.floor((serverNow()-ms)/60000),dig=myDigits;
  if(mins<1)return "ခုနက အွန်လိုင်း ရှိခဲ့သည်";
  if(mins<60)return `လွန်ခဲ့သော ${dig(mins)} မိနစ်က အွန်လိုင်း ရှိခဲ့သည်`;
  if(mins<1440)return `လွန်ခဲ့သော ${dig(Math.floor(mins/60))} နာရီက အွန်လိုင်း ရှိခဲ့သည်`;
- const d=new Date(ms),y=new Date();y.setDate(y.getDate()-1);
+ const d=new Date(ms),y=new Date(serverNow());y.setDate(y.getDate()-1);
  if(d.toDateString()===y.toDateString())return "မနေ့က "+myTime(ms)+" က အွန်လိုင်း ရှိခဲ့သည်";
  return myDate(ms)+" က အွန်လိုင်း ရှိခဲ့သည်"}
 function avatarWithPresence(name,photoUrl,uid,cls="avatar"){
@@ -509,7 +519,7 @@ async function withLastMessageIdFallback(write){
    is silent (overlay still pulses) and starts ringing on the first click
    anywhere except Accept/Decline/Hang-up. One-shot tones never queue while
    suspended, so no stale tone bursts out after a later click. */
-const WEB_VERSION="0.7.1";
+const WEB_VERSION="0.7.2";
 const VOICES={
  chime:{type:"sine",attack:.01,partials:[[1,1,1],[2,.32,.6],[3,.1,.35]]},
  pluck:{type:"triangle",attack:.006,partials:[[1,1,1],[2,.25,.5],[3,.08,.3]]},
@@ -653,6 +663,8 @@ function settingsHtml(){const dark=document.body.classList.contains("dark");
  </div>
  <div class="set-group"><h3>အသိပေးချက် နှင့် ကိုယ်ရေးလုံခြုံမှု</h3>
   ${switchRow("preview","အသိပေးချက်တွင် Message စာ ပြရန်","ပိတ်ထားရင် \"Message အသစ် ရောက်လာပါတယ်\" လို့ပဲ ပြပါမယ် (ပို့သူနှင့် စာ မပေါ်ပါ)",notifPreview)}
+  <div class="set-row" style="cursor:default"><span>ကျွန်ုပ်၏ အခြေအနေ<small id="ownPresenceStatus">${ownPresenceStatusText()}</small></span>
+   <span id="ownPresenceDot" style="width:12px;height:12px;border-radius:50%;flex:none;background:${ownPresenceDotColor()}"></span></div>
   <div class="set-row" style="cursor:default"><span>Browser အသိပေးချက်<small>အခြေအနေ — ${permText}</small></span>
    <button type="button" class="mini-btn" id="notifEnableBtn" ${perm==="granted"||perm==="unsupported"?"disabled":""}>ဖွင့်ရန်</button></div>
  </div>
@@ -748,21 +760,50 @@ function stopListeners(){unsubs.forEach(f=>{try{f()}catch(_){}});unsubs=[];
  if(typingUnsub)typingUnsub();typingUnsub=null;
  if(typingTicker)clearInterval(typingTicker);typingTicker=null;typingDocs=[];
  if(usersUnsub)usersUnsub();usersUnsub=null;usersLoaded=false;usersLoadError="";
- stopPresenceHeartbeat();presenceMap.clear();presenceDenied=false;
+ stopPresenceHeartbeat();presenceMap.clear();presenceDenied=false;presenceReadDenied=false;
+ presenceErrorShown=false;serverOffsetMs=0;
+ if(presenceTickTimer)clearInterval(presenceTickTimer);presenceTickTimer=null;
  chatsLoaded=false;messagesLoaded=false;messagesHasMore=false;
  if(incomingCallUnsub)incomingCallUnsub();incomingCallUnsub=null;
  stopCallLog();callLog=[];latestCallByChat.clear();
  activeChat=null;activeChatListed=false;messages=[];chats=[];users=[]}
 
-/* Presence (v0.5.0): presence/{uid} = {lastSeenAt}. Heartbeat every 60s
-   while the tab is visible; hiding last-seen stops it and deletes the
-   doc, and reciprocally hides everyone else's presence. A
-   permission-denied write (rules not published yet) stops retrying for
-   the session; chat itself is never affected. */
+/* Presence (v0.5.0, hardened v0.7.2): presence/{uid} = {lastSeenAt}.
+   Heartbeat every 60s while the tab is visible; hiding last-seen
+   stops it and deletes the doc, and reciprocally hides everyone
+   else's presence. A permission-denied read/write (Firestore rules
+   with the presence match not published yet) used to fail silently;
+   it now shows a one-per-session Burmese toast (reset on success or
+   when hide-last-seen is toggled off) and a denied state in
+   Settings. Chat itself is never affected. After each heartbeat the
+   own doc is read back from the server to estimate the server-clock
+   offset (approximate: includes read-back latency). */
+function ownPresenceStatusText(){
+ if(presenceDenied||presenceReadDenied)
+  return "အွန်လိုင်း အခြေအနေ ပြလို့မရပါ — Firestore rules publish လုပ်ရန် လိုအပ်နိုင်သည်။";
+ return hideLastSeen?"ဖျောက်ထားသည်":"အွန်လိုင်း ပြနေသည်"}
+function ownPresenceDotColor(){
+ if(presenceDenied||presenceReadDenied)return "var(--red)";
+ return hideLastSeen?"var(--muted)":"#1f9d66"}
+function updateOwnPresenceRow(){const t=$("ownPresenceStatus"),d=$("ownPresenceDot");
+ if(t){t.textContent=ownPresenceStatusText();
+  t.style.color=(presenceDenied||presenceReadDenied)?"var(--red)":""}
+ if(d)d.style.background=ownPresenceDotColor()}
+function notifyPresenceDenied(){updateOwnPresenceRow();
+ if(hideLastSeen||presenceErrorShown)return;presenceErrorShown=true;
+ toast("အွန်လိုင်း အခြေအနေ ပြလို့မရပါ — Firestore rules publish လုပ်ရန် လိုအပ်နိုင်သည်။ [stage: presence_permission]")}
 async function writePresence(){if(!currentUser||hideLastSeen||presenceDenied||document.hidden)return;
- try{await setDoc(doc(db,"presence",currentUser.uid),{lastSeenAt:serverTimestamp()})}
+ const ref=doc(db,"presence",currentUser.uid);
+ try{await setDoc(ref,{lastSeenAt:serverTimestamp()});
+  if(!presenceReadDenied)presenceErrorShown=false;
+  try{const snap=await getDocFromServer(ref);
+   const off=estimateServerOffset(tsMs(snap.data()?.lastSeenAt),Date.now());
+   if(off!==null)serverOffsetMs=off}
+  catch(e){if((e?.code||"").includes("permission-denied"))throw e}
+  updateOwnPresenceRow()}
  catch(e){if((e?.code||"").includes("permission-denied")){
-   presenceDenied=true;stopPresenceHeartbeat()}else console.warn("presence",e)}}
+   presenceDenied=true;stopPresenceHeartbeat();notifyPresenceDenied()}
+  else console.warn("presence",e)}}
 function startPresenceHeartbeat(){stopPresenceHeartbeat();
  if(hideLastSeen||presenceDenied)return;
  writePresence();presenceTimer=setInterval(writePresence,60000)}
@@ -773,8 +814,9 @@ async function deletePresenceDoc(){if(!currentUser)return;
 async function setHideLastSeen(hide){hideLastSeen=hide;
  localStorage.setItem("fc-hide-last-seen",hide?"on":"off");
  if(hide){stopPresenceHeartbeat();await deletePresenceDoc()}
- else{presenceDenied=false;startPresenceHeartbeat()}
- renderChats();refreshRoomHeader()}
+ else{presenceDenied=false;presenceErrorShown=false;startPresenceHeartbeat();
+  if(presenceReadDenied)notifyPresenceDenied()}
+ updateOwnPresenceRow();renderChats();refreshRoomHeader()}
 document.addEventListener("visibilitychange",()=>{
  if(!document.hidden)writePresence()});
 
@@ -799,9 +841,17 @@ function startListeners(){const uid=currentUser.uid;
  startUsersListener();
  unsubs.push(onSnapshot(collection(db,"presence"),
   s=>{presenceMap=new Map(s.docs.map(d=>[d.id,tsMs(d.data().lastSeenAt)]));
-      renderChats();refreshRoomHeader()},
-  e=>{console.warn("presence listener",e)})); /* keep last presence */
+      presenceReadDenied=false;
+      if(!presenceDenied)presenceErrorShown=false;
+      updateOwnPresenceRow();renderChats();refreshRoomHeader()},
+  e=>{console.warn("presence listener",e); /* keep last presence */
+      if((e?.code||"").includes("permission-denied")){
+       presenceReadDenied=true;notifyPresenceDenied()}}));
  startPresenceHeartbeat();
+ /* Re-render presence every 60s so dots/labels expire as time passes
+    even when Firestore sends no update (mirrors Android nowTick). */
+ if(presenceTickTimer)clearInterval(presenceTickTimer);
+ presenceTickTimer=setInterval(()=>{if(currentUser){renderChats();refreshRoomHeader()}},60000);
  unsubs.push(onSnapshot(query(collection(db,"chats"),where("memberIds","array-contains",uid)),
   s=>{chatsLoaded=true;chats=s.docs.map(d=>({id:d.id,...d.data()}));syncUnreadListeners();renderChats();
       if(activeChat){const fresh=chats.find(c=>c.id===activeChat.id);
@@ -976,8 +1026,9 @@ function refreshRoomHeader(){if(!activeChat)return;const name=titleFor(activeCha
   if(isGroup)$("roomStatus").textContent=
    `အဖွဲ့ဝင် ${myDigits((activeChat.memberIds||[]).length)} ဦး · အချက်အလက် ကြည့်ရန် နှိပ်ပါ`;
   else{const peer=peerFor(activeChat),pres=peer?presenceLabel(peer.uid):"";
-   $("roomStatus").textContent=pres||usernameLabel(peer)||"တစ်ဦးချင်း စကားဝိုင်း";
-   $("roomStatus").classList.toggle("online",pres==="အွန်လိုင်း ရှိနေသည်");
+   const online=pres==="အွန်လိုင်း ရှိနေသည်";
+   $("roomStatus").textContent=(online?"အွန်လိုင်း":pres)||usernameLabel(peer)||"တစ်ဦးချင်း စကားဝိုင်း";
+   $("roomStatus").classList.toggle("online",online);
    $("roomStatus").classList.remove("typing")}}}
 function openChat(id){const chat=chats.find(c=>c.id===id);if(!chat)return;
  saveDraft();activeChat=chat;activeChatListed=chats.some(c=>c.id===chat.id);msgLimit=100;replyTo=null;editing=null;emojiFor=null;updateComposerBanner();
