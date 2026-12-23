@@ -125,6 +125,7 @@ import kotlin.math.roundToInt
  * actions live in ChatScreen. Extracted from MainActivity.kt
  * (Task 1 refactor, no behaviour change).
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun MessageBubble(
     message: FamilyChatMessage,
