@@ -329,7 +329,7 @@ fun SettingsScreen(
                 onSelect = onAppStyleChange
             )
             Text(
-                "Liquid Glass က ဖန်သားအကြည် ကတ်များနှင့် အရောင်ပျော့ နောက်ခံပုံစံ ဖြစ်သည်။ အလင်း/အမှောင် မုဒ်နှင့် တွဲသုံးနိုင်သည်။",
+                "Liquid Glass က ဖန်သားအကြည် ကတ်များနှင့် အရောင်ပျော့ နောက်ခံပုံစံ ဖြစ်သည်။ အလင်း/အမှောင် မုဒ်နှင့် တွဲသုံးနိုင်ပြီး app icon ပါ Liquid Glass ပုံစံ ပြောင်းသွားမည် (launcher မှာ ပေါ်ဖို့ စက္ကန့်အနည်းငယ် ကြာနိုင်သည်)။",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

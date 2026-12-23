@@ -1783,7 +1783,11 @@ $("logoutBtn").onclick=()=>confirmModal("အကောင့်မှ ထွက�
   await signOut(auth)},"ထွက်ရန်");
 function applyTheme(){const dark=localStorage.getItem("fc-theme")==="dark";
  document.body.classList.toggle("dark",dark);
- document.body.classList.toggle("glass",localStorage.getItem("fc-app-style")==="glass");
+ const glass=localStorage.getItem("fc-app-style")==="glass";
+ document.body.classList.toggle("glass",glass);
+ document.querySelector('link[rel="icon"]').href=glass?"icon-glass.svg":"icon.svg";
+ document.querySelector('meta[name="theme-color"]').content=
+  glass?(dark?"#2A1B4E":"#D6B8FF"):(dark?"#0B1220":"#FFFFFF");
  $("themeBtn").textContent=dark?"☀":"☾"}
 function switchRow(key,label,desc,on){return `<label style="display:flex;gap:12px;align-items:flex-start;padding:10px 0;cursor:pointer">
  <input type="checkbox" data-toggle="${key}" ${on?"checked":""} style="width:20px;height:20px;flex:0 0 20px;margin-top:2px">

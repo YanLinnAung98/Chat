@@ -272,6 +272,7 @@ class MainActivity : ComponentActivity() {
                     onAppStyleChange = { style ->
                         appStyle = style
                         prefs.edit().putString("app_style", style).apply()
+                        applyLauncherIcon(style)
                     },
                     deepLink = pendingDeepLink.value,
                     onDeepLinkConsumed = { pendingDeepLink.value = null }
@@ -282,6 +283,34 @@ class MainActivity : ComponentActivity() {
                         .putBoolean("dark_mode", mode == "dark")
                         .apply()
                 }
+            }
+        }
+    }
+
+    /**
+     * Swap launcher icon with the theme: enable the matching
+     * activity-alias, disable the other. DONT_KILL_APP keeps this
+     * process (and any call) alive; the launcher may take a few
+     * seconds to redraw and some launchers need a restart to notice.
+     */
+    private fun applyLauncherIcon(style: String) {
+        runCatching {
+            val pm = packageManager
+            fun set(alias: String, enabled: Boolean) {
+                pm.setComponentEnabledSetting(
+                    android.content.ComponentName(this, alias),
+                    if (enabled) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                    else android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    android.content.pm.PackageManager.DONT_KILL_APP
+                )
+            }
+            // Enable the new one first so the app never has no launcher entry.
+            if (style == "glass") {
+                set("com.yan.familychat.MainActivityGlass", true)
+                set("com.yan.familychat.MainActivityClassic", false)
+            } else {
+                set("com.yan.familychat.MainActivityClassic", true)
+                set("com.yan.familychat.MainActivityGlass", false)
             }
         }
     }
