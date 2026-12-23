@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -135,7 +136,7 @@ internal fun ScreenEffectHost(
     val shakeX = if (effect == ScreenEffect.SHAKE && p in 0f..1f) {
         (sin(p * 40f) * 14f * (1f - p)).roundToInt()
     } else 0
-    Box(Modifier.fillMaxSize().onSizeChanged { boxSize = it }) {
+    Box(Modifier.fillMaxSize().clipToBounds().onSizeChanged { boxSize = it }) {
         Box(Modifier.fillMaxSize().offset { IntOffset(shakeX, 0) }) { content() }
         if (effect != null && boxSize.width > 0 && p > 0f) {
             val particles = remember(effectKey) {

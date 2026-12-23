@@ -302,7 +302,12 @@ class FirebaseChatRepository(
             .sortedWith(compareByDescending<DocumentSnapshot> {
                 (it.getString("lastMessage") ?: "").isNotBlank()
             }.thenByDescending {
-                it.getTimestamp("lastMessageAt")?.toDate()?.time ?: 0L
+                it.getTimestamp("lastMessageAt")?.toDate()?.time
+            // Pending serverTimestamp (just sent) reads null locally;
+            // treating it as 0 made duplicate-dedupe pick another doc
+            // and the open chat vanished from the list (chat exited
+            // right after sending). Estimate "now" while pending.
+            ?: if (it.metadata.hasPendingWrites()) System.currentTimeMillis() else 0L
             })
 
         val existing = matchingChats.firstOrNull()

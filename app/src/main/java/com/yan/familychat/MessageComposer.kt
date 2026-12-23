@@ -163,10 +163,10 @@ internal fun MessageComposer(
         onDraftChange(newText)
     }
     Column(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
-            .navigationBarsPadding().imePadding()
+        Modifier.fillMaxWidth().background(if (isGlass()) Color.Transparent else MaterialTheme.colorScheme.surface)
+            .navigationBarsPadding() // no imePadding: adjustResize already lifts the window; both together left a keyboard-height blank gap
     ) {
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        if (!isGlass()) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
         if (editingMessage != null) {
             Surface(
@@ -232,7 +232,7 @@ internal fun MessageComposer(
         Row(verticalAlignment = Alignment.Bottom) {
             IconButton(
                 onClick = { emojiOpen = !emojiOpen },
-                modifier = Modifier.size(44.dp)
+                modifier = Modifier.size(46.dp).glassSurface(CircleShape, strong = true)
             ) {
                 Icon(
                     Icons.Default.EmojiEmotions,
@@ -243,9 +243,10 @@ internal fun MessageComposer(
                 )
             }
             Surface(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).glassSurface(RoundedCornerShape(28.dp), strong = true),
                 shape = RoundedCornerShape(28.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant
+                color = if (isGlass()) Color.Transparent
+                else MaterialTheme.colorScheme.surfaceVariant
             ) {
                 TextField(
                     value = fieldValue,
@@ -305,7 +306,8 @@ internal fun MessageComposer(
                 Box(
                     modifier = Modifier.size(52.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .glassSurface(CircleShape, strong = true)
+                        .background(if (isGlass()) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant)
                         .combinedClickable(
                             onClick = { onQuickEmoji(quickEmoji) },
                             onLongClick = {

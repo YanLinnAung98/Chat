@@ -354,6 +354,8 @@ internal fun MessageBubble(
                             outgoingBubbleGradient != null
                         ) Color.Transparent else bubbleColor,
                         shape = bubbleShape,
+                        border = if (!own && isGlass() && !message.deleted)
+                            BorderStroke(1.dp, glassBorder()) else null,
                         modifier = bubbleModifier.then(
                             if (message.pending) Modifier.alpha(0.65f)
                             else Modifier

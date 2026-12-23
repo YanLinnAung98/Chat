@@ -691,13 +691,30 @@ internal fun ChatScreen(
     // Pop-in (Task 6): only arrivals while the chat is open animate.
     val popInMessageIds = rememberPopInMessageIds(chat.id, messages)
     val loadOlderOffset = if (messages.size >= messageLimit) 1 else 0
+    var initialScrollDone by remember(chat.id) { mutableStateOf(false) }
+    var previousMessageCount by remember(chat.id) { mutableIntStateOf(0) }
     LaunchedEffect(messages.size, visibleCallEntries.size, othersTyping.isNotEmpty()) {
         if (timeline.isNotEmpty()) {
-            val lastVisibleIndex = messageListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
             val typingOffset = if (othersTyping.isNotEmpty()) 1 else 0
             val lastIndex = timeline.lastIndex + loadOlderOffset + typingOffset
-            val wasNearBottom = lastVisibleIndex == null || lastVisibleIndex >= lastIndex - 2
-            if (wasNearBottom) messageListState.animateScrollToItem(lastIndex)
+            if (!initialScrollDone) {
+                // Open at the LATEST message instantly. Animating from
+                // the top of a long history left the chat stuck at the
+                // oldest message (Yan, 2026-12-23).
+                messageListState.scrollToItem(lastIndex, Int.MAX_VALUE / 2)
+                initialScrollDone = true
+            } else {
+                val lastVisibleIndex =
+                    messageListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+                val wasNearBottom =
+                    lastVisibleIndex == null || lastVisibleIndex >= lastIndex - 2
+                val ownNewMessage = messages.size > previousMessageCount &&
+                    messages.lastOrNull()?.senderId == uid
+                if (wasNearBottom || ownNewMessage) {
+                    messageListState.animateScrollToItem(lastIndex, Int.MAX_VALUE / 2)
+                }
+            }
+            previousMessageCount = messages.size
         }
     }
     var pendingAnchorId by remember { mutableStateOf<String?>(null) }
@@ -1039,7 +1056,16 @@ internal fun ChatScreen(
     ) {
     Scaffold(
         topBar = {
-          Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
+          Column(
+            Modifier.padding(
+                horizontal = if (isGlass()) 12.dp else 0.dp,
+                vertical = if (isGlass()) 8.dp else 0.dp
+            ).glassSurface(RoundedCornerShape(30.dp), strong = true)
+                .background(
+                    if (isGlass()) Color.Transparent
+                    else MaterialTheme.colorScheme.surface
+                )
+        ) {
             TopAppBar(
                 title = {
                     Row(
@@ -1138,7 +1164,8 @@ internal fun ChatScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
+                    containerColor = if (isGlass()) Color.Transparent
+                    else MaterialTheme.colorScheme.surface
                 )
             )
             if (searchOpen) {
@@ -1226,7 +1253,7 @@ internal fun ChatScreen(
                     }
                 }
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            if (!isGlass()) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
           }
         },
         bottomBar = {

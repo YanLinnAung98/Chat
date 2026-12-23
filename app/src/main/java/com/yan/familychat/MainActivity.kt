@@ -373,7 +373,7 @@ private fun FamilyChatTheme(
         typography = FamilyTypography,
         shapes = FamilyShapes
     ) {
-        CompositionLocalProvider(LocalAppStyle provides appStyle) {
+        CompositionLocalProvider(LocalAppStyle provides appStyle, LocalGlassDark provides darkMode) {
             if (appStyle == "glass") GlassBackground(darkMode, content) else content()
         }
     }
@@ -945,6 +945,12 @@ private fun FamilyChatApp(
         if (chats.any { it.id == id }) {
             selectedChatWasListed = true
         } else if (selectedChatWasListed && chatsResult is LoadResult.Ready) {
+            // Debounce: a transient list snapshot right after sending
+            // (pending timestamps / duplicate dedupe) must never kick
+            // the user out of the open chat. Only evict if the chat is
+            // still absent after a grace period.
+            delay(4_000)
+            if (selectedChatId != id) return@LaunchedEffect
             selectChat(null)
             selectedChatWasListed = false
             error = "ဒီ Chat ထဲမှာ သင် မရှိတော့ပါ။ စာရင်းသို့ ပြန်ရောက်ပါပြီ။"
@@ -1670,7 +1676,7 @@ private fun FamilyChatApp(
                             onClick = { showCreateMenu = true },
                             modifier = Modifier.size(48.dp),
                             colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                containerColor = if (isGlass()) glassFill(strong = true) else MaterialTheme.colorScheme.primaryContainer,
                                 contentColor = MaterialTheme.colorScheme.primary
                             )
                         ) {
@@ -1708,12 +1714,24 @@ private fun FamilyChatApp(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
+                    containerColor = if (isGlass()) Color.Transparent
+                    else MaterialTheme.colorScheme.surface
                 )
             )
         },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+            Box(
+                Modifier.fillMaxWidth()
+                    .padding(
+                        horizontal = if (isGlass()) 14.dp else 0.dp,
+                        vertical = if (isGlass()) 10.dp else 0.dp
+                    )
+                    .glassSurface(RoundedCornerShape(32.dp), strong = true)
+            ) {
+            NavigationBar(
+                containerColor = if (isGlass()) Color.Transparent
+                else MaterialTheme.colorScheme.surface
+            ) {
                 NavigationBarItem(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
@@ -1779,6 +1797,7 @@ private fun FamilyChatApp(
                         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 )
+            }
             }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -2095,7 +2114,7 @@ private fun SearchField(
     TextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier.fillMaxWidth().heightIn(min = 52.dp),
+        modifier = modifier.fillMaxWidth().glassSurface(RoundedCornerShape(50)).heightIn(min = 52.dp),
         singleLine = true,
         shape = RoundedCornerShape(50),
         textStyle = MaterialTheme.typography.bodyLarge,
@@ -2114,9 +2133,9 @@ private fun SearchField(
             }
         } else null,
         colors = TextFieldDefaults.colors(
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+            unfocusedContainerColor = if (isGlass()) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant,
+            focusedContainerColor = if (isGlass()) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant,
+            disabledContainerColor = if (isGlass()) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant,
             focusedIndicatorColor = Color.Transparent,
             unfocusedIndicatorColor = Color.Transparent,
             disabledIndicatorColor = Color.Transparent,
@@ -2148,9 +2167,10 @@ private fun ConversationRow(
     onMarkRead: () -> Unit = {}
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxWidth()) {
+    Box(Modifier.fillMaxWidth().padding(horizontal = if (isGlass()) 12.dp else 0.dp, vertical = if (isGlass()) 5.dp else 0.dp)) {
         Row(
             Modifier.fillMaxWidth()
+                .glassSurface(RoundedCornerShape(24.dp))
                 .combinedClickable(onClick = onClick, onLongClick = { menuExpanded = true })
                 .padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -2464,7 +2484,10 @@ private fun PersonRow(
     onClick: () -> Unit
 ) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 68.dp)
+        Modifier.fillMaxWidth()
+            .padding(horizontal = if (isGlass()) 12.dp else 0.dp, vertical = if (isGlass()) 5.dp else 0.dp)
+            .glassSurface(RoundedCornerShape(24.dp))
+            .heightIn(min = 68.dp)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically

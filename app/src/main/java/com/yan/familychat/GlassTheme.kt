@@ -1,6 +1,8 @@
 package com.yan.familychat
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -8,6 +10,9 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -22,6 +27,46 @@ import androidx.compose.ui.graphics.Color
  * (or light-on-dark) for Burmese readability.
  */
 internal val LocalAppStyle = compositionLocalOf { "classic" }
+internal val LocalGlassDark = compositionLocalOf { false }
+
+/** True when Liquid Glass style is active. */
+@Composable
+internal fun isGlass(): Boolean = LocalAppStyle.current == "glass"
+
+/** Glass fill colour (translucent) for bars/cards/buttons. */
+@Composable
+internal fun glassFill(strong: Boolean = false): Color {
+    val dark = LocalGlassDark.current
+    return if (dark) Color.White.copy(alpha = if (strong) 0.16f else 0.10f)
+    else Color.White.copy(alpha = if (strong) 0.55f else 0.38f)
+}
+
+@Composable
+internal fun glassBorder(): Color =
+    if (LocalGlassDark.current) Color.White.copy(alpha = 0.28f)
+    else Color.White.copy(alpha = 0.75f)
+
+/**
+ * Real glass surface matching the design shown to Yan: translucent
+ * gradient fill (brighter at the top = specular edge), 1dp light
+ * border, rounded corners. No-op in Classic style so Classic stays
+ * pixel-identical.
+ */
+@Composable
+internal fun Modifier.glassSurface(
+    shape: Shape = RoundedCornerShape(24.dp),
+    strong: Boolean = false
+): Modifier {
+    if (LocalAppStyle.current != "glass") return this
+    val dark = LocalGlassDark.current
+    val top = if (dark) Color.White.copy(alpha = if (strong) 0.20f else 0.14f)
+              else Color.White.copy(alpha = if (strong) 0.62f else 0.48f)
+    val bottom = if (dark) Color.White.copy(alpha = 0.06f)
+                 else Color.White.copy(alpha = 0.26f)
+    return this.clip(shape)
+        .background(Brush.verticalGradient(listOf(top, bottom)), shape)
+        .border(1.dp, glassBorder(), shape)
+}
 
 internal fun glassScheme(base: ColorScheme, darkMode: Boolean): ColorScheme =
     if (!darkMode) base.copy(
@@ -41,18 +86,18 @@ internal fun glassScheme(base: ColorScheme, darkMode: Boolean): ColorScheme =
         outline = Color(0xFF6B7280).copy(alpha = 0.55f)
     ) else base.copy(
         background = Color.Transparent,
-        surface = Color(0xFF0F172A).copy(alpha = 0.52f),
-        surfaceVariant = Color(0xFF1E293B).copy(alpha = 0.45f),
-        surfaceBright = Color(0xFF1E293B).copy(alpha = 0.58f),
-        surfaceDim = Color(0xFF0B1220).copy(alpha = 0.42f),
-        surfaceContainerLowest = Color(0xFF0B1220).copy(alpha = 0.60f),
-        surfaceContainerLow = Color(0xFF111827).copy(alpha = 0.52f),
-        surfaceContainer = Color(0xFF111827).copy(alpha = 0.48f),
-        surfaceContainerHigh = Color(0xFF1F2937).copy(alpha = 0.45f),
-        surfaceContainerHighest = Color(0xFF374151).copy(alpha = 0.45f),
+        surface = Color.White.copy(alpha = 0.10f),
+        surfaceVariant = Color.White.copy(alpha = 0.08f),
+        surfaceBright = Color.White.copy(alpha = 0.16f),
+        surfaceDim = Color.White.copy(alpha = 0.06f),
+        surfaceContainerLowest = Color(0xFF0B1026).copy(alpha = 0.55f),
+        surfaceContainerLow = Color.White.copy(alpha = 0.09f),
+        surfaceContainer = Color.White.copy(alpha = 0.11f),
+        surfaceContainerHigh = Color.White.copy(alpha = 0.14f),
+        surfaceContainerHighest = Color.White.copy(alpha = 0.18f),
         primaryContainer = Color(0xFF1E3A5F).copy(alpha = 0.65f),
         secondaryContainer = Color(0xFF1F2937).copy(alpha = 0.50f),
-        outlineVariant = Color.White.copy(alpha = 0.22f),
+        outlineVariant = Color.White.copy(alpha = 0.28f),
         outline = Color(0xFF9CA3AF).copy(alpha = 0.55f)
     )
 
@@ -62,7 +107,7 @@ internal fun GlassBackground(darkMode: Boolean, content: @Composable () -> Unit)
     val stops = if (!darkMode) listOf(
         Color(0xFFA8C8FF), Color(0xFFD6B8FF), Color(0xFFFFB8D1), Color(0xFFFFE3B3)
     ) else listOf(
-        Color(0xFF0B1E3F), Color(0xFF2A1B4E), Color(0xFF4A1638), Color(0xFF3A2A10)
+        Color(0xFF0B1026), Color(0xFF1B1140), Color(0xFF2B0F2E), Color(0xFF0D1B2E)
     )
     val blobs = if (!darkMode) listOf(
         Color(0xFF5B8CFF), Color(0xFFFF7AB8), Color(0xFF7BE0C3)

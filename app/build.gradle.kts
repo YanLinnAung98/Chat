@@ -16,8 +16,8 @@ android {
         applicationId = "com.yan.familychat"
         minSdk = 24
         targetSdk = 35
-        versionCode = 22
-        versionName = "0.7.12"
+        versionCode = 23
+        versionName = "0.7.13"
         buildConfigField("String", "FCM_WORKER_URL", "\"$escapedFcmWorkerUrl\"")
     }
 
@@ -87,6 +87,7 @@ android {
     sourceSets {
         getByName("main") {
             res.srcDir(layout.buildDirectory.dir("generated/sounds/res"))
+            res.srcDir(layout.buildDirectory.dir("generated/icons/res"))
         }
     }
 
@@ -151,3 +152,23 @@ dependencies {
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
+
+// Liquid Glass launcher foreground is a transparent PNG (Yan asked for
+// a transparent-PNG design), stored base64 in app/src/main/icons
+// (push tooling is text-only) and decoded into drawable-xxxhdpi.
+val decodeIcons = tasks.register<Exec>("decodeIcons") {
+    val srcDir = layout.projectDirectory.dir("src/main/icons")
+    val outDir = layout.buildDirectory.dir("generated/icons/res/drawable-xxxhdpi")
+    inputs.dir(srcDir)
+    outputs.dir(outDir)
+    commandLine(
+        "python3", "-c",
+        "import base64,pathlib,sys; src=pathlib.Path(sys.argv[1]); out=pathlib.Path(sys.argv[2]); out.mkdir(parents=True,exist_ok=True); [ (out/f.name[:-4]).write_bytes(base64.b64decode(f.read_text())) for f in sorted(src.glob('*.png.b64')) ]",
+        srcDir.asFile.absolutePath, outDir.get().asFile.absolutePath
+    )
+}
+tasks.named("preBuild") { dependsOn(decodeIcons) }
+tasks.matching {
+    (it.name.startsWith("merge") || it.name.startsWith("process")) &&
+        it.name.endsWith("Resources")
+}.configureEach { dependsOn(decodeIcons) }
