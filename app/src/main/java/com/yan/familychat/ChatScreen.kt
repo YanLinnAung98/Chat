@@ -635,8 +635,10 @@ internal fun ChatScreen(
     val clipboard = LocalClipboardManager.current
     val snackbarHostState = remember { SnackbarHostState() }
     val prefs = remember { context.getSharedPreferences("family_chat_settings", android.content.Context.MODE_PRIVATE) }
+    val chatColorKey = prefs.getString("chat_color", "navy") ?: "navy"
     val (outgoingBubbleColor, outgoingTextColor) =
-        chatBubbleColors(prefs.getString("chat_color", "navy") ?: "navy", darkMode)
+        chatBubbleColors(chatColorKey, darkMode)
+    val outgoingBubbleGradient = chatBubbleGradient(chatColorKey, darkMode)
     // Draft persists per chat (chat-list "အကြမ်း:" indicator reads the
     // same preference); editing text is never saved as a draft.
     var draft by rememberSaveable(chat.id) {
@@ -686,6 +688,28 @@ internal fun ChatScreen(
     }
     val messageListState = rememberLazyListState()
     var highlightedMessageId by remember { mutableStateOf<String?>(null) }
+    // Pop-in (Task 6): remember which message ids were already here so
+    // only arrivals while the chat is open animate — never history on
+    // first load, paging older messages, or scrolling.
+    var knownMessageIds by remember(chat.id) {
+        mutableStateOf<Set<String>?>(null)
+    }
+    var popInMessageIds by remember(chat.id) {
+        mutableStateOf<Set<String>>(emptySet())
+    }
+    LaunchedEffect(messages) {
+        val ids = messages.map { it.id }.toSet()
+        val known = knownMessageIds
+        if (known == null) {
+            if (ids.isNotEmpty()) knownMessageIds = ids
+        } else {
+            val fresh = ids - known
+            if (fresh.isNotEmpty()) {
+                popInMessageIds = fresh
+                knownMessageIds = known + ids
+            }
+        }
+    }
     val loadOlderOffset = if (messages.size >= messageLimit) 1 else 0
     LaunchedEffect(messages.size, visibleCallEntries.size, othersTyping.isNotEmpty()) {
         if (timeline.isNotEmpty()) {
@@ -956,6 +980,23 @@ internal fun ChatScreen(
         }
     }
 
+    fun toggleReaction(message: FamilyChatMessage, emoji: String) {
+        scope.launch {
+            val selected = message.reactions[uid] == emoji
+            runCatching {
+                repository.setReaction(
+                    chat.id, message.id, uid,
+                    if (selected) null else emoji
+                )
+            }.onSuccess {
+                if (!selected) AppSounds.playReactionPop(context)
+            }.onFailure {
+                AppSounds.playError(context)
+                error = "တုံ့ပြန်မှု မအောင်မြင်ပါ။"
+            }
+        }
+    }
+
     fun handleDraftChange(it: String) {
         if (it.length <= 4000) {
             draft = it
@@ -1218,6 +1259,17 @@ internal fun ChatScreen(
                 } ?: "",
                 onDraftChange = { handleDraftChange(it) },
                 onSend = { handleSend() },
+                onQuickEmoji = { emoji ->
+                    // Same path as a typed send, reply quote included;
+                    // the draft is empty by definition here.
+                    val replyToSend = replyTarget
+                    replyTarget = null
+                    sendTextNow(
+                        emoji,
+                        replyToSend?.id.orEmpty(),
+                        replyToSend?.text.orEmpty()
+                    )
+                },
                 onCancelEditing = { cancelEditing() },
                 onCancelReply = { replyTarget = null }
             )
@@ -1304,7 +1356,9 @@ internal fun ChatScreen(
                                 isHighlighted = highlightedMessageId == message.id ||
                                     currentSearchMatch?.id == message.id,
                                 outgoingBubbleColor = outgoingBubbleColor,
+                                outgoingBubbleGradient = outgoingBubbleGradient,
                                 outgoingTextColor = outgoingTextColor,
+                                animatePopIn = message.id in popInMessageIds,
                                 messageFontSizeSp = messageFontSizeSp,
                                 lastOwnMessageId = lastOwnMessageId,
                                 menuExpanded = menuMessageId == message.id,
@@ -1321,6 +1375,14 @@ internal fun ChatScreen(
                                 onTap = {
                                     menuMessageId = null
                                     reactionPickerMessageId = null
+                                },
+                                onDoubleTap = {
+                                    // Double-tap = ❤️, tap again to undo.
+                                    menuMessageId = null
+                                    reactionPickerMessageId = null
+                                    if (!message.deleted) {
+                                        toggleReaction(message, "❤️")
+                                    }
                                 },
                                 onLongClick = { menuMessageId = message.id },
                                 onReplyQuoteClick = {
@@ -1373,22 +1435,7 @@ internal fun ChatScreen(
                                 },
                                 onReactionPick = { emoji ->
                                     reactionPickerMessageId = null
-                                    scope.launch {
-                                        val selected = message.reactions[uid] == emoji
-                                        runCatching {
-                                            repository.setReaction(
-                                                chat.id, message.id, uid,
-                                                if (selected) null else emoji
-                                            )
-                                        }.onSuccess {
-                                            if (!selected) {
-                                                AppSounds.playReactionPop(context)
-                                            }
-                                        }.onFailure {
-                                            AppSounds.playError(context)
-                                            error = "တုံ့ပြန်မှု မအောင်မြင်ပါ။"
-                                        }
-                                    }
+                                    toggleReaction(message, emoji)
                                 }
                             )
                         }

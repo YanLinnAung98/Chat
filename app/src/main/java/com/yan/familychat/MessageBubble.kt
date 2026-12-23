@@ -16,6 +16,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.StartOffset
 import androidx.compose.animation.core.animateFloat
@@ -79,7 +81,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -138,13 +142,16 @@ internal fun MessageBubble(
     senderName: String,
     isHighlighted: Boolean,
     outgoingBubbleColor: Color,
+    outgoingBubbleGradient: Brush?,
     outgoingTextColor: Color,
+    animatePopIn: Boolean,
     messageFontSizeSp: Float,
     lastOwnMessageId: String?,
     menuExpanded: Boolean,
     reactionPickerExpanded: Boolean,
     onSwipeReply: () -> Unit,
     onTap: () -> Unit,
+    onDoubleTap: () -> Unit,
     onLongClick: () -> Unit,
     onReplyQuoteClick: () -> Unit,
     onPhotoClick: () -> Unit,
@@ -159,8 +166,42 @@ internal fun MessageBubble(
 ) {
     var horizontalDrag by remember(message.id) { mutableFloatStateOf(0f) }
     var emojiReplayKey by remember(message.id) { mutableIntStateOf(0) }
+    // Pop-in (Task 6): only for messages that arrived while this chat
+    // was open (ChatScreen decides); history never replays it, and the
+    // system reduce-motion setting turns it off entirely.
+    val popContext = LocalContext.current
+    val popScale = remember(message.id) { Animatable(1f) }
+    val popAlpha = remember(message.id) { Animatable(1f) }
+    var popPlayed by remember(message.id) { mutableStateOf(false) }
+    // Keyed on animatePopIn too: ChatScreen marks arrivals in an effect
+    // after first composition, so the flag can turn true a frame later.
+    LaunchedEffect(message.id, animatePopIn) {
+        if (popPlayed) return@LaunchedEffect
+        val reduceMotion = runCatching {
+            android.provider.Settings.Global.getFloat(
+                popContext.contentResolver,
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f
+            ) == 0f
+        }.getOrDefault(false)
+        if (animatePopIn && !reduceMotion) {
+            popPlayed = true
+            popScale.snapTo(0.75f)
+            popAlpha.snapTo(0f)
+            launch { popAlpha.animateTo(1f, tween(160)) }
+            popScale.animateTo(
+                1f, tween(240, easing = FastOutSlowInEasing)
+            )
+        }
+    }
     Column(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxWidth().graphicsLayer {
+            scaleX = popScale.value
+            scaleY = popScale.value
+            alpha = popAlpha.value
+            transformOrigin = TransformOrigin(
+                if (own) 1f else 0f, 1f
+            )
+        },
         horizontalAlignment = if (own) Alignment.End else Alignment.Start
     ) {
         if (showDateChip && message.createdAtMillis > 0L) {
@@ -263,6 +304,11 @@ internal fun MessageBubble(
                                     if (emojiOnly) emojiReplayKey++
                                     onTap()
                                 },
+                                // Double-tap reacts ❤️ (Task 6). On
+                                // emoji-only messages a single tap
+                                // still replays the motion emoji; it
+                                // just waits out the double-tap window.
+                                onDoubleClick = { onDoubleTap() },
                                 onLongClick = { onLongClick() }
                             )
                     }
@@ -288,11 +334,24 @@ internal fun MessageBubble(
                             )
                         }
                     } else Surface(
-                        color = bubbleColor,
+                        // My bubbles get the gradient (Task 6) unless
+                        // highlighted/deleted, which stay flat so the
+                        // state colour is unmistakable.
+                        color = if (own && !isHighlighted && !message.deleted &&
+                            outgoingBubbleGradient != null
+                        ) Color.Transparent else bubbleColor,
                         shape = bubbleShape,
                         modifier = bubbleModifier.then(
                             if (message.pending) Modifier.alpha(0.65f)
                             else Modifier
+                        ).then(
+                            if (own && !isHighlighted && !message.deleted &&
+                                outgoingBubbleGradient != null
+                            ) {
+                                Modifier.background(
+                                    outgoingBubbleGradient, bubbleShape
+                                )
+                            } else Modifier
                         )
                     ) {
                         Column(
@@ -374,6 +433,7 @@ internal fun MessageBubble(
                                                 onClick = {
                                                     onPhotoClick()
                                                 },
+                                                onDoubleClick = { onDoubleTap() },
                                                 onLongClick = { onLongClick() }
                                             )
                                     )

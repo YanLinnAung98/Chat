@@ -246,7 +246,8 @@ html,body{font-size:16px;line-height:1.6}
 .bubble-row.grouped{margin-top:3px}
 .row-avatar{width:32px;height:32px;flex:0 0 32px;background:var(--accent-soft);color:var(--accent);font-size:13px}
 .bubble{padding:9px 16px;border-radius:18px;background:var(--bubble);color:var(--ink);font-size:var(--msg-font,16px);line-height:1.6}
-.mine .bubble{background:var(--accent);color:#FFFFFF;border-radius:18px}
+.mine .bubble{background:linear-gradient(135deg,#3B82F6,#2563EB 55%,#1D4ED8);color:#FFFFFF;border-radius:18px}
+body.dark .mine .bubble{background:linear-gradient(135deg,#2563EB,#1D4ED8 55%,#1E40AF)}
 .bubble-row:not(.mine).join-top .bubble{border-top-left-radius:6px}
 .bubble-row:not(.mine).join-bottom .bubble{border-bottom-left-radius:6px}
 .bubble-row.mine.join-top .bubble{border-top-right-radius:6px}
@@ -262,6 +263,17 @@ html,body{font-size:16px;line-height:1.6}
 @keyframes fxShake{0%,100%{transform:translateX(0)}10%{transform:translateX(-9px)}25%{transform:translateX(8px)}40%{transform:translateX(-6px)}55%{transform:translateX(5px)}70%{transform:translateX(-3px)}85%{transform:translateX(2px)}}
 .fx-shake{animation:fxShake .9s ease}
 @media (prefers-reduced-motion:reduce){.fx-shake{animation:none}}
+/* Pop-in (Task 6): only messages that arrive while the chat is open. */
+@keyframes msgPopIn{0%{transform:scale(.75);opacity:0}100%{transform:scale(1);opacity:1}}
+.bubble-row.pop-in .bubble-wrap{animation:msgPopIn .24s cubic-bezier(.2,.9,.3,1.2)}
+.bubble-row.mine.pop-in .bubble-wrap{transform-origin:bottom right}
+.bubble-row:not(.mine).pop-in .bubble-wrap{transform-origin:bottom left}
+@media (prefers-reduced-motion:reduce){.bubble-row.pop-in .bubble-wrap{animation:none}}
+.send.quick-emoji{background:var(--input);font-size:26px;line-height:1}
+.send.quick-emoji:active{transform:scale(1.12)}
+.quick-emoji-row{display:flex;gap:10px;flex-wrap:wrap;padding:4px 0 8px}
+.quick-emoji-row button{width:48px;height:48px;border-radius:50%;background:var(--input);font-size:24px;line-height:1.4}
+.quick-emoji-row button.on{background:var(--accent-soft);outline:2px solid var(--accent)}
 .sender-name{font-size:12px;font-weight:700;color:var(--accent);line-height:1.6}
 .reply-quote{border-left:3px solid var(--accent)}
 .msg-caption{font-size:12px;color:var(--muted);line-height:1.6;margin-top:4px;padding:0 4px}
@@ -532,7 +544,7 @@ async function withLastMessageIdFallback(write){
    is silent (overlay still pulses) and starts ringing on the first click
    anywhere except Accept/Decline/Hang-up. One-shot tones never queue while
    suspended, so no stale tone bursts out after a later click. */
-const WEB_VERSION="0.7.5";
+const WEB_VERSION="0.7.6";
 const VOICES={
  chime:{type:"sine",attack:.01,partials:[[1,1,1],[2,.32,.6],[3,.1,.35]]},
  pluck:{type:"triangle",attack:.006,partials:[[1,1,1],[2,.25,.5],[3,.08,.3]]},
@@ -569,6 +581,9 @@ let fontSizeId=FONT_SIZES[localStorage.getItem("fc-font-size")]?localStorage.get
 let enterToSend=localStorage.getItem("fc-enter-send")!=="off";
 let notifPreview=localStorage.getItem("fc-notif-preview")!=="off";
 let screenEffectsOn=localStorage.getItem("fc-screen-effects")!=="off";
+const QUICK_EMOJI_CHOICES=["👍","❤️","😂","😮","🙏","🎉"];
+let quickEmoji=QUICK_EMOJI_CHOICES.includes(localStorage.getItem("fc-quick-emoji"))
+ ?localStorage.getItem("fc-quick-emoji"):"👍";
 let audioCtx=null,masterGain=null,desiredRing=null,ringTimer=null,lastReceivedToneAt=0;
 const activeOsc=new Set();
 function ensureAudio(){if(!soundOn)return null;
@@ -672,6 +687,9 @@ function settingsHtml(){const dark=document.body.classList.contains("dark");
   <div class="seg small"><button type="button" data-theme="light" class="${dark?"":"on"}">☀ အလင်း</button>
   <button type="button" data-theme="dark" class="${dark?"on":""}">☾ အမှောင်</button></div>
   ${switchRow("effects","မျက်နှာပြင် effect များ","❤️ 🎉 😂 🔥 🎂 တစ်လုံးတည်း ရောက်လာလျှင် effect ပြရန်",screenEffectsOn)}
+  <div class="set-note" style="padding-bottom:0">အမြန် emoji ခလုတ် — စာမရိုက်ထားလျှင် ပို့ခလုတ်နေရာမှာ ပြမည်။ နှိပ်လျှင် တစ်လုံး၊ ကြာကြာဖိလျှင် သုံးလုံး ပို့မည်။</div>
+  <div class="quick-emoji-row">${QUICK_EMOJI_CHOICES.map(em=>
+   `<button type="button" data-quick-emoji="${em}" class="${em===quickEmoji?"on":""}" aria-label="အမြန် emoji ${em}">${em}</button>`).join("")}</div>
  </div>
  <div class="set-group"><h3>MESSAGE</h3>
   ${switchRow("enter","Enter နှိပ်ပြီး ပို့ရန်","ပိတ်ထားရင် Enter = စာကြောင်းအသစ်၊ ပို့ရန် ခလုတ် (➤) ကိုပဲ နှိပ်ပါ",enterToSend)}
@@ -699,6 +717,10 @@ function bindSettings(){const body=$("modalBody");
   else if(key==="enter"){enterToSend=on;localStorage.setItem("fc-enter-send",on?"on":"off");applyEnterHint()}
   else if(key==="preview"){notifPreview=on;localStorage.setItem("fc-notif-preview",on?"on":"off")}
   else if(key==="effects"){screenEffectsOn=on;localStorage.setItem("fc-screen-effects",on?"on":"off")}});
+ body.querySelectorAll("[data-quick-emoji]").forEach(el=>el.onclick=()=>{
+  quickEmoji=el.dataset.quickEmoji;
+  localStorage.setItem("fc-quick-emoji",quickEmoji);
+  refreshSendButton();refreshSettings()});
  body.querySelectorAll("[data-ringtone]").forEach(el=>el.onchange=()=>{
   ringtoneId=el.dataset.ringtone;localStorage.setItem("fc-ringtone",ringtoneId)});
  body.querySelectorAll("[data-msg-tone]").forEach(el=>el.onchange=()=>{
@@ -1047,13 +1069,13 @@ function refreshRoomHeader(){if(!activeChat)return;const name=titleFor(activeCha
    $("roomStatus").classList.toggle("online",online);
    $("roomStatus").classList.remove("typing")}}}
 function openChat(id){const chat=chats.find(c=>c.id===id);if(!chat)return;
- saveDraft();activeChat=chat;activeChatListed=chats.some(c=>c.id===chat.id);msgLimit=100;replyTo=null;editing=null;emojiFor=null;updateComposerBanner();
+ saveDraft();activeChat=chat;activeChatListed=chats.some(c=>c.id===chat.id);msgLimit=100;replyTo=null;editing=null;emojiFor=null;knownMsgIds=null;popInIds=new Set();updateComposerBanner();refreshSendButton();
  messagesLoaded=false;messagesHasMore=false;closeChatSearch();
  $("emojiRow").classList.add("hidden");$("emojiPickerWrap").classList.add("hidden");$("emojiBtn").setAttribute("aria-expanded","false");
  $("welcome").classList.add("hidden");$("roomHeader").classList.remove("hidden");
  $("messages").classList.remove("hidden");$("composerWrap").classList.remove("hidden");
  $("shell").classList.add("room-open");refreshRoomHeader();renderChats();
- $("messageInput").value=localStorage.getItem("fc-draft-"+id)||"";autoGrow();
+ $("messageInput").value=localStorage.getItem("fc-draft-"+id)||"";autoGrow();refreshSendButton();
  listenMessages();listenTyping();listenCallLog();
  if(innerWidth>760)$("messageInput").focus()}
 function closeChat(){saveDraft();setTyping(false);activeChat=null;messages=[];callLog=[];
@@ -1328,9 +1350,14 @@ function playEmojiBubble(bubble){
  if(matchMedia("(prefers-reduced-motion: reduce)").matches)return;
  bubble.querySelectorAll(".emoji-unit").forEach((span,i)=>
   playEmojiUnit(span,i*120))}
+const emojiTapTimers=new Map();
 function initAnimatedEmoji(){
  document.querySelectorAll(".bubble.emoji-only").forEach(bubble=>{
-  bubble.onclick=()=>playEmojiBubble(bubble);
+  /* Single tap replays motion emoji; wait out the double-tap window
+     so double-tap can mean ❤️ instead (Task 6). */
+  bubble.onclick=()=>{const id=bubble.dataset.mid;
+   clearTimeout(emojiTapTimers.get(id));
+   emojiTapTimers.set(id,setTimeout(()=>playEmojiBubble(bubble),280))};
   const id=bubble.dataset.mid,ms=+bubble.dataset.ms||0;
   const age=Date.now()-ms;
   if(id&&ms&&age>-60000&&age<120000&&!playedEmojiIds.has(id)){
@@ -1402,8 +1429,15 @@ $("emojiBtn").onclick=()=>{
   else{$("emojiRow").classList.remove("hidden");ensureEmojiPicker()}
   $("messageInput").focus();
  }else $("emojiRow").classList.add("hidden")};
+let knownMsgIds=null,popInIds=new Set();
 function renderMessages(hasMore){const box=$("messages");if(!activeChat)return;
  destroyLottieAnims();
+ /* Pop-in (Task 6): first load is history (no animation); only ids
+    that appear afterwards, while this chat is open, pop in. */
+ {const ids=new Set(messages.map(m=>m.id));
+  if(knownMsgIds===null){if(ids.size)knownMsgIds=ids;popInIds=new Set()}
+  else{popInIds=new Set([...ids].filter(id=>!knownMsgIds.has(id)));
+   ids.forEach(id=>knownMsgIds.add(id))}}
  const nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<160;
  const prevHeight=box.scrollHeight,prevTop=box.scrollTop;
  let html=hasMore?'<button class="load-older" id="loadOlder">အဟောင်းများ ထပ်ကြည့်ရန်</button>':"";
@@ -1448,7 +1482,7 @@ function renderMessages(hasMore){const box=$("messages");if(!activeChat)return;
   const caption=m.type==="image"?(m.text===PHOTO_PLACEHOLDER?"":(m.text||"")):shown;
   const emojiOnly=!deleted&&!imgUrl&&!m.replyToText&&isEmojiOnly(caption);
   const showCaption=!joinBottom||!!receipt;
-  html+=`<div class="bubble-row ${mine?"mine":""} ${grouped?"grouped join-top":""} ${joinBottom?"join-bottom":""}">
+  html+=`<div class="bubble-row ${mine?"mine":""} ${grouped?"grouped join-top":""} ${joinBottom?"join-bottom":""} ${popInIds.has(m.id)?"pop-in":""}">
    ${!mine&&activeChat.type==="group"?(grouped?'<div class="row-avatar spacer"></div>':avatarHtml(senderName,sender?.photoUrl,"row-avatar")):""}
    <div class="bubble-wrap ${isSearchHit?"search-hit":""} ${isSearchCurrent?"search-current":""}" data-wrap="${esc(m.id)}"${m._pending?' style="opacity:.65"':""}>
     ${!deleted?`<div class="msg-actions">
@@ -1489,6 +1523,16 @@ function renderMessages(hasMore){const box=$("messages");if(!activeChat)return;
   openModal("ဓာတ်ပုံ",`<img class="lightbox-img" src="${esc(safeChatImage(m))}" alt="${esc(cap||"ဓာတ်ပုံ")}">`
    +(cap?`<p style="font-size:14px;margin:12px 0 0">${linkifyHtml(cap)}</p>`:""))});
  initAnimatedEmoji();
+ /* Double-tap a message to react ❤️ (tap again to undo). Links,
+    action buttons and reaction chips keep their own clicks. */
+ box.querySelectorAll(".bubble").forEach(bubble=>{
+  bubble.ondblclick=e=>{
+   if(e.target.closest("a,button"))return;
+   const wrap=bubble.closest("[data-wrap]");if(!wrap)return;
+   const m=messages.find(x=>x.id===wrap.dataset.wrap);
+   if(!m||m.deletedAt)return;
+   clearTimeout(emojiTapTimers.get(m.id));
+   setReaction(m.id,"❤️")}});
  if(nearBottom||prevTop===0)box.scrollTop=box.scrollHeight;
  else box.scrollTop=prevTop+(box.scrollHeight-prevHeight)}
 function messageAction(act,id){const m=messages.find(x=>x.id===id);if(!m)return;
@@ -1517,7 +1561,7 @@ function updateComposerBanner(){const b=$("composerBanner");
  if(editing){$("composerBannerText").textContent=editing.type==="image"
    ?"✎ ဓာတ်ပုံ caption ပြင်နေသည်":"✎ Message ပြင်နေသည်";b.classList.remove("hidden")}
  else if(replyTo){$("composerBannerText").textContent="↩ ပြန်ဖြေနေသည်: "+(replyTo.text||"").slice(0,80);b.classList.remove("hidden")}
- else b.classList.add("hidden");}
+ else b.classList.add("hidden");refreshSendButton()}
 $("composerBannerClose").onclick=()=>{
  const wasEditing=!!editing;replyTo=null;editing=null;
  if(wasEditing&&activeChat){
@@ -1526,7 +1570,7 @@ $("composerBannerClose").onclick=()=>{
  updateComposerBanner()};
 
 function autoGrow(){const t=$("messageInput");t.style.height="auto";t.style.height=Math.min(t.scrollHeight,130)+"px"}
-$("messageInput").addEventListener("input",()=>{autoGrow();saveDraft();renderChats();
+$("messageInput").addEventListener("input",()=>{autoGrow();saveDraft();renderChats();refreshSendButton();
  const now=Date.now();if(now-lastTypingWrite>3000){lastTypingWrite=now;setTyping(true)}
  clearTimeout(typingTimer);typingTimer=setTimeout(()=>setTyping(false),3500)});
 $("messageInput").addEventListener("keydown",e=>{
@@ -1568,13 +1612,42 @@ async function updateMessageWithPreview(chatId,msg,updates,preview){
     block the edit/delete itself: plain message update, preview stays
     stale until the next message. Cached for the session once it works. */
  await updateDoc(msgRef,updates);previewCorrectionDenied=true}
+/* Quick emoji (Task 6): empty input (not editing) turns the send
+   button into the chosen emoji. Tap = one, press-and-hold = three,
+   which the emoji-only rule renders large. Plain text message, so
+   old versions read it fine; no schema change. */
+function quickEmojiActive(){
+ return !editing&&!$("messageInput").value.trim()}
+function refreshSendButton(){
+ const btn=$("sendBtn");if(!btn)return;
+ if(quickEmojiActive()){
+  btn.textContent=quickEmoji;btn.classList.add("quick-emoji");
+  btn.setAttribute("aria-label",
+   "အမြန် emoji "+quickEmoji+" ပို့ရန်၊ ကြီးကြီးပို့ရန် ကြာကြာဖိထားပါ");
+  btn.title="နှိပ်လျှင် တစ်လုံး · ကြာကြာဖိလျှင် သုံးလုံး"}
+ else{btn.textContent="➤";btn.classList.remove("quick-emoji");
+  btn.setAttribute("aria-label","ပို့ရန်");btn.title=""}}
+let quickHoldTimer=null,quickHoldFired=false;
+$("sendBtn").addEventListener("pointerdown",()=>{
+ if(!quickEmojiActive()||sendPending)return;
+ quickHoldFired=false;
+ clearTimeout(quickHoldTimer);
+ quickHoldTimer=setTimeout(()=>{quickHoldFired=true;
+  performSend(quickEmoji+quickEmoji+quickEmoji)},450)});
+["pointerup","pointerleave","pointercancel"].forEach(ev=>
+ $("sendBtn").addEventListener(ev,()=>clearTimeout(quickHoldTimer)));
 function setSendPending(on,text="ပို့နေသည်…"){
  sendPending=on;
  $("sendBtn").disabled=on;
  const el=$("sendPending");el.textContent=text;
  el.classList.toggle("hidden",!on)}
-$("composer").addEventListener("submit",async e=>{e.preventDefault();
- const text=$("messageInput").value.trim();if(!activeChat||sendPending)return;
+$("composer").addEventListener("submit",e=>{e.preventDefault();
+ if(quickHoldFired){quickHoldFired=false;return}
+ const text=$("messageInput").value.trim();
+ if(!text&&quickEmojiActive()){performSend(quickEmoji);return}
+ performSend(text)});
+async function performSend(text){
+ if(!activeChat||sendPending)return;
  if(!text&&!(editing&&editing.type==="image"))return;
  setSendPending(true);
  try{
@@ -1602,7 +1675,7 @@ $("composer").addEventListener("submit",async e=>{e.preventDefault();
    $("messageInput").value="";saveDraft()}
   autoGrow();updateComposerBanner();setTyping(false);renderChats();
  }catch(err){toast(friendlyError(err))}
- finally{setSendPending(false);$("messageInput").focus()}});
+ finally{setSendPending(false);refreshSendButton();$("messageInput").focus()}}
 async function notifyWorker(action,extra){if(!currentUser)return null;
  try{const idToken=await currentUser.getIdToken();
   const res=await fetch(WORKER_URL,{method:"POST",

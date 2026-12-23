@@ -136,6 +136,7 @@ internal fun MessageComposer(
     replySenderName: String,
     onDraftChange: (String) -> Unit,
     onSend: () -> Unit,
+    onQuickEmoji: (String) -> Unit,
     onCancelEditing: () -> Unit,
     onCancelReply: () -> Unit
 ) {
@@ -288,7 +289,39 @@ internal fun MessageComposer(
             Spacer(Modifier.width(8.dp))
             val sendEnabled = draft.isNotBlank() ||
                 editingMessage?.type == "image"
-            FilledIconButton(
+            // Quick emoji (Task 6): empty input (and not editing) turns
+            // the send button into one big emoji. Tap sends one,
+            // press-and-hold sends three, which the emoji-only rule
+            // renders large — no schema change, old versions read it
+            // as a normal text message. Default 👍, changeable in
+            // Settings ("quick_emoji").
+            val composerContext = LocalContext.current
+            val quickEmoji = remember {
+                composerContext.getSharedPreferences(
+                    "family_chat_settings", android.content.Context.MODE_PRIVATE
+                ).getString("quick_emoji", "👍") ?: "👍"
+            }
+            if (draft.isBlank() && editingMessage == null) {
+                Box(
+                    modifier = Modifier.size(52.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .combinedClickable(
+                            onClick = { onQuickEmoji(quickEmoji) },
+                            onLongClick = {
+                                onQuickEmoji(quickEmoji + quickEmoji + quickEmoji)
+                            }
+                        )
+                        .semantics {
+                            contentDescription =
+                                "အမြန် emoji $quickEmoji ပို့ရန်၊ " +
+                                    "ကြီးကြီးပို့ရန် ကြာကြာဖိထားပါ"
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(quickEmoji, fontSize = 26.sp, lineHeight = 32.sp)
+                }
+            } else FilledIconButton(
                 onClick = { onSend() },
                 enabled = sendEnabled,
                 modifier = Modifier.size(52.dp),

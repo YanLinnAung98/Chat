@@ -25,7 +25,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -60,6 +62,37 @@ internal fun chatBubbleColors(key: String, darkMode: Boolean): Pair<Color, Color
     else -> if (darkMode) Color(0xFF3B82F6) to Color(0xFFFFFFFF)
     else Color(0xFF2563EB) to Color(0xFFFFFFFF)
 }
+
+/**
+ * Gradient for my message bubbles (Task 6). The default blue runs
+ * #3B82F6 -> #2563EB -> #1D4ED8 (mockup accent in the middle, white
+ * text stays readable on every stop); dark mode deepens it. Other
+ * chosen colors keep their hue: the gradient is the same color
+ * lightened toward the top-left and deepened toward the bottom-right,
+ * so the existing color setting still means what it meant.
+ */
+internal fun chatBubbleGradient(key: String, darkMode: Boolean): Brush {
+    if (key !in listOf("gold", "teal", "blue", "purple", "orange")) {
+        return Brush.linearGradient(
+            if (darkMode) listOf(
+                Color(0xFF2563EB), Color(0xFF1D4ED8), Color(0xFF1E40AF)
+            ) else listOf(
+                Color(0xFF3B82F6), Color(0xFF2563EB), Color(0xFF1D4ED8)
+            )
+        )
+    }
+    val base = chatBubbleColors(key, darkMode).first
+    return Brush.linearGradient(
+        listOf(
+            lerp(base, Color.White, 0.22f),
+            base,
+            lerp(base, Color.Black, 0.16f)
+        )
+    )
+}
+
+/** Quick-emoji choices for the empty-composer send button (Task 6). */
+internal val QuickEmojiChoices = listOf("👍", "❤️", "😂", "😮", "🙏", "🎉")
 
 /** Chat message text size in sp for a stored "message_font_size" key. */
 internal fun messageFontSizeSp(key: String): Float = when (key) {
@@ -132,6 +165,9 @@ fun SettingsScreen(
         mutableStateOf(prefs.getBoolean("keep_screen_on_call", false))
     }
     // Screen effects (Task 5): ❤️🎉😂🔥🎂 single-emoji arrivals.
+    var quickEmoji by remember {
+        mutableStateOf(prefs.getString("quick_emoji", "👍") ?: "👍")
+    }
     var screenEffects by remember {
         mutableStateOf(prefs.getBoolean("screen_effects", true))
     }
@@ -352,11 +388,15 @@ fun SettingsScreen(
                 }
             }
             // Live preview in the chosen color, exactly as it will appear.
-            val (previewBg, previewFg) = chatBubbleColors(chatColor, darkMode)
+            val (_, previewFg) = chatBubbleColors(chatColor, darkMode)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 Surface(
-                    color = previewBg,
-                    shape = RoundedCornerShape(18.dp)
+                    color = Color.Transparent,
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.background(
+                        chatBubbleGradient(chatColor, darkMode),
+                        RoundedCornerShape(18.dp)
+                    )
                 ) {
                     Text(
                         "မင်္ဂလာပါ 🙏",
@@ -374,6 +414,50 @@ fun SettingsScreen(
             ) {
                 screenEffects = it
                 prefs.edit().putBoolean("screen_effects", it).apply()
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Text(
+                "အမြန် emoji ခလုတ်",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                "စာမရိုက်ထားလျှင် ပို့ခလုတ်နေရာမှာ ဒီ emoji ပြမည်။ " +
+                    "နှိပ်လျှင် တစ်လုံး၊ ကြာကြာဖိလျှင် သုံးလုံး ပို့မည်။",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                QuickEmojiChoices.forEach { emoji ->
+                    val selected = quickEmoji == emoji
+                    Box(
+                        modifier = Modifier.size(48.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (selected) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant
+                            )
+                            .then(
+                                if (selected) Modifier.border(
+                                    2.dp, MaterialTheme.colorScheme.primary, CircleShape
+                                ) else Modifier
+                            )
+                            .clickable {
+                                quickEmoji = emoji
+                                prefs.edit().putString("quick_emoji", emoji).apply()
+                            }
+                            .semantics {
+                                contentDescription = "အမြန် emoji $emoji"
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(emoji, fontSize = 24.sp, lineHeight = 30.sp)
+                    }
+                }
             }
         }
 
