@@ -55,6 +55,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Image
@@ -98,6 +99,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -114,9 +117,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-// Family Chat identity: deep navy + antique gold on warm ivory (light) /
-// deep navy (dark). Every Material token is set explicitly so no default
-// purple-grey leaks into either scheme.
+// Mockup composer: emoji button, compact attach button, pill input on
+// surfaceVariant (#F3F4F6 light / #1F2937 dark), blue circular send.
 
 /**
  * Message composer: editing/reply/pending-photo banners, text field,
@@ -140,11 +142,34 @@ internal fun MessageComposer(
     onCancelReply: () -> Unit,
     onRemovePendingPhoto: () -> Unit
 ) {
+    // Cursor-aware copy of the draft so emoji insert at the cursor.
+    // ChatScreen still owns the draft string (drafts, typing, send and
+    // edit logic untouched); external changes (send clears it, edit
+    // fills it, cancel restores it) resync here with cursor at the end.
+    var fieldValue by remember { mutableStateOf(TextFieldValue(draft)) }
+    LaunchedEffect(draft) {
+        if (fieldValue.text != draft) {
+            fieldValue = TextFieldValue(draft, selection = TextRange(draft.length))
+        }
+    }
+    var emojiOpen by remember { mutableStateOf(false) }
+    fun insertEmoji(emoji: String) {
+        val start = fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
+        val end = fieldValue.selection.end.coerceIn(start, fieldValue.text.length)
+        val newText = fieldValue.text.replaceRange(start, end, emoji)
+        if (newText.length > 4000) return
+        fieldValue = TextFieldValue(
+            newText,
+            selection = TextRange(start + emoji.length)
+        )
+        onDraftChange(newText)
+    }
     Column(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
             .navigationBarsPadding().imePadding()
-            .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
         if (editingMessage != null) {
             Surface(
                 shape = MaterialTheme.shapes.medium,
@@ -264,30 +289,51 @@ internal fun MessageComposer(
             }
         }
         Row(verticalAlignment = Alignment.Bottom) {
+            IconButton(
+                onClick = { emojiOpen = !emojiOpen },
+                modifier = Modifier.size(44.dp)
+            ) {
+                Icon(
+                    Icons.Default.EmojiEmotions,
+                    contentDescription = "Emoji ထည့်ရန်",
+                    tint = if (emojiOpen) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
             if (editingMessage == null) {
                 IconButton(
                     onClick = { onPickPhoto() },
                     enabled = photoUploadPercent == null,
-                    modifier = Modifier.size(52.dp)
+                    modifier = Modifier.size(44.dp)
                 ) {
                     Icon(
                         Icons.Default.Image,
                         contentDescription = "ဓာတ်ပုံ ရွေးရန်",
-                        tint = MaterialTheme.colorScheme.secondary,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(26.dp)
                     )
                 }
             }
             Surface(
                 modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(26.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant
             ) {
                 TextField(
-                    value = draft,
-                    onValueChange = { onDraftChange(it) },
+                    value = fieldValue,
+                    onValueChange = { newValue ->
+                        // Same 4000-char cap ChatScreen enforces, so the
+                        // field never shows text the draft rejected.
+                        if (newValue.text.length <= 4000) {
+                            fieldValue = newValue
+                            if (newValue.text != draft) {
+                                onDraftChange(newValue.text)
+                            }
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth(),
+                    textStyle = MaterialTheme.typography.bodyLarge,
                     placeholder = {
                         Text(
                             when {
@@ -295,8 +341,10 @@ internal fun MessageComposer(
                                     "caption ရေးရန်… (မရေးလည်းရသည်)"
                                 pendingPhoto != null ->
                                     "caption ရေးရန်… (မရေးလည်းရသည်)"
-                                else -> "message ရေးရန်…"
-                            }
+                                else -> "စာရိုက်ပါ"
+                            },
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     },
                     maxLines = 4,
@@ -306,7 +354,10 @@ internal fun MessageComposer(
                         disabledContainerColor = Color.Transparent,
                         focusedIndicatorColor = Color.Transparent,
                         unfocusedIndicatorColor = Color.Transparent,
-                        disabledIndicatorColor = Color.Transparent
+                        disabledIndicatorColor = Color.Transparent,
+                        cursorColor = MaterialTheme.colorScheme.primary,
+                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface
                     )
                 )
             }
@@ -319,8 +370,8 @@ internal fun MessageComposer(
                 enabled = sendEnabled,
                 modifier = Modifier.size(52.dp),
                 colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = Gold,
-                    contentColor = Navy,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                     disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
                     disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -330,6 +381,32 @@ internal fun MessageComposer(
                     contentDescription = if (editingMessage != null) "သိမ်းရန်" else "ပို့ရန်",
                     modifier = Modifier.size(24.dp)
                 )
+            }
+        }
+        if (emojiOpen) {
+            // Simple emoji panel (full picker is a later task): tapping
+            // inserts at the cursor and keeps the panel open.
+            Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                ComposerEmojis.chunked(8).forEach { rowEmojis ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        rowEmojis.forEach { emoji ->
+                            Box(
+                                Modifier.size(44.dp)
+                                    .clip(CircleShape)
+                                    .clickable { insertEmoji(emoji) }
+                                    .semantics {
+                                        contentDescription = "Emoji $emoji ထည့်ရန်"
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(emoji, fontSize = 24.sp, lineHeight = 30.sp)
+                            }
+                        }
+                    }
+                }
             }
         }
         if (draft.length > 3500) {
@@ -342,5 +419,13 @@ internal fun MessageComposer(
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp, end = 60.dp)
             )
         }
+        }
     }
 }
+
+private val ComposerEmojis = listOf(
+    "😀", "😂", "🥰", "😍", "😊", "🙏", "👍", "❤️",
+    "🔥", "🎉", "😢", "😮", "😡", "🤔", "👏", "💪",
+    "🌸", "☀️", "🌙", "⭐", "🍚", "☕", "🎂", "🎁",
+    "📸", "🎵", "⚽", "🚗", "🏠", "💡", "✅", "🙂"
+)

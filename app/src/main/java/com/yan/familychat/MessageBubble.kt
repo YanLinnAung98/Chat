@@ -114,9 +114,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-// Family Chat identity: deep navy + antique gold on warm ivory (light) /
-// deep navy (dark). Every Material token is set explicitly so no default
-// purple-grey leaks into either scheme.
+// Mockup tokens come from the theme in MainActivity.kt: incoming bubble
+// = surfaceVariant (#F3F4F6 light / #1F2937 dark), outgoing = primary
+// (#2563EB light / #3B82F6 dark) unless the user picked another color.
 
 /**
  * One message in the thread: date chip, group sender name, bubble
@@ -163,18 +163,16 @@ internal fun MessageBubble(
         horizontalAlignment = if (own) Alignment.End else Alignment.Start
     ) {
         if (showDateChip && message.createdAtMillis > 0L) {
-            Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceVariant
-                ) {
-                    Text(
-                        formatDateChip(message.createdAtMillis),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                    )
-                }
+            // Mockup: plain centered gray date text, no pill background.
+            Box(
+                Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    formatDateChip(message.createdAtMillis),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         } else if (!samePrev) {
             Spacer(Modifier.height(8.dp))
@@ -183,25 +181,32 @@ internal fun MessageBubble(
             Text(
                 senderName,
                 style = MaterialTheme.typography.labelMedium,
-                color = avatarColorFor(message.senderId),
+                color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(start = 8.dp, bottom = 2.dp)
             )
         }
             val bubbleColor by animateColorAsState(
             targetValue = when {
-                isHighlighted -> Gold
+                isHighlighted -> MaterialTheme.colorScheme.primaryContainer
                 message.deleted -> MaterialTheme.colorScheme.surfaceVariant
                 own -> outgoingBubbleColor
-                else -> MaterialTheme.colorScheme.surface
+                else -> MaterialTheme.colorScheme.surfaceVariant
             },
             label = "message-highlight"
         )
+        // 1-3 emoji and nothing else (no reply quote to show): render
+        // large with no bubble, Messenger-style. Gestures, menu,
+        // reactions and the time caption below are unchanged.
+        val emojiOnly = !message.deleted && !message.isImage &&
+            message.replyToText.isBlank() && isEmojiOnlyMessage(message.text)
+        // Mockup: radius 18, corners on the joined side of a same-sender
+        // group shrink to 6 (grouping computed in ChatScreen).
         val bubbleShape = if (own) {
             RoundedCornerShape(
                 topStart = 18.dp,
                 topEnd = if (samePrev) 6.dp else 18.dp,
-                bottomEnd = if (sameNext) 6.dp else 4.dp,
+                bottomEnd = if (sameNext) 6.dp else 18.dp,
                 bottomStart = 18.dp
             )
         } else {
@@ -209,7 +214,7 @@ internal fun MessageBubble(
                 topStart = if (samePrev) 6.dp else 18.dp,
                 topEnd = 18.dp,
                 bottomEnd = 18.dp,
-                bottomStart = if (sameNext) 6.dp else 4.dp
+                bottomStart = if (sameNext) 6.dp else 18.dp
             )
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -257,19 +262,36 @@ internal fun MessageBubble(
                                 onLongClick = { onLongClick() }
                             )
                     }
-                    Surface(
+                    if (emojiOnly) {
+                        Box(
+                            bubbleModifier.then(
+                                if (message.pending) Modifier.alpha(0.65f)
+                                else Modifier
+                            ).then(
+                                if (isHighlighted) {
+                                    Modifier.background(
+                                        MaterialTheme.colorScheme.primaryContainer,
+                                        RoundedCornerShape(18.dp)
+                                    )
+                                } else Modifier
+                            ).padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                message.text.trim(),
+                                fontSize = 56.sp,
+                                lineHeight = 70.sp
+                            )
+                        }
+                    } else Surface(
                         color = bubbleColor,
                         shape = bubbleShape,
-                        border = if (!own && !isHighlighted) {
-                            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                        } else null,
                         modifier = bubbleModifier.then(
                             if (message.pending) Modifier.alpha(0.65f)
                             else Modifier
                         )
                     ) {
                         Column(
-                            Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
+                            Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                         ) {
                             if (message.deleted) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -317,7 +339,8 @@ internal fun MessageBubble(
                                     }
                                 }
                                 val bubbleTextColor = when {
-                                    isHighlighted -> Navy
+                                    isHighlighted ->
+                                        MaterialTheme.colorScheme.onPrimaryContainer
                                     own -> outgoingTextColor
                                     else -> MaterialTheme.colorScheme.onSurface
                                 }
@@ -456,56 +479,77 @@ internal fun MessageBubble(
         }
         val showReceipt = own && (message.id == lastOwnMessageId || message.pending)
         if (!sameNext || showReceipt) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(
-                    start = 8.dp, end = 8.dp, top = 2.dp, bottom = 2.dp
+            // One caption under the group, mockup style: "6:40 · ဖတ်ပြီး".
+            val parts = mutableListOf<String>()
+            val timeLabel = formatMessageTime(message.createdAtMillis)
+            if (timeLabel.isNotEmpty()) parts += timeLabel
+            if (!message.deleted && message.editedAtMillis > 0L) {
+                parts += "ပြင်ထားသည်"
+            }
+            if (showReceipt) {
+                val seenCount = message.seenBy.count { it != uid }
+                val delivered = message.deliveredTo.any { it != uid }
+                parts += when {
+                    message.pending -> "ပို့နေသည်…"
+                    isGroup && seenCount > 0 ->
+                        "ကြည့်ပြီး ${burmeseDigits(seenCount.toString())} ဦး"
+                    seenCount > 0 -> "ဖတ်ပြီး"
+                    delivered -> "ရောက်ပြီး"
+                    else -> "ပို့ပြီး"
+                }
+            }
+            if (parts.isNotEmpty()) {
+                Text(
+                    parts.joinToString(" · "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(
+                        start = 8.dp, end = 8.dp, top = 3.dp, bottom = 2.dp
+                    )
                 )
-            ) {
-                val timeLabel = formatMessageTime(message.createdAtMillis)
-                if (timeLabel.isNotEmpty()) {
-                    Text(
-                        timeLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (!message.deleted && message.editedAtMillis > 0L) {
-                    Text(
-                        "ပြင်ထားသည်",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontStyle = FontStyle.Italic
-                    )
-                }
-                if (showReceipt) {
-                    val seenCount = message.seenBy.count { it != uid }
-                    val delivered = message.deliveredTo.any { it != uid }
-                    Text(
-                        when {
-                            message.pending -> "ပို့နေသည်…"
-                            isGroup && seenCount > 0 ->
-                                "ကြည့်ပြီး ${burmeseDigits(seenCount.toString())} ဦး"
-                            seenCount > 0 -> "ကြည့်ပြီး"
-                            delivered -> "ရောက်ပြီး"
-                            else -> "ပို့ပြီး"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (seenCount > 0) {
-                            MaterialTheme.colorScheme.tertiary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        fontWeight = if (seenCount > 0) FontWeight.SemiBold
-                        else FontWeight.Normal
-                    )
-                }
             }
         }
     }
 }
 
+/**
+ * True only when the trimmed text is 1-3 emoji and nothing else.
+ * Variation selectors, ZWJ and skin-tone modifiers attach to the emoji
+ * before them and do not count separately; any letter, digit,
+ * punctuation or other symbol makes it a normal bubble message, so
+ * mixed text is never enlarged. Keycap sequences (digit + U+20E3) stay
+ * bubbles because the digit itself is not an emoji codepoint.
+ */
+internal fun isEmojiOnlyMessage(text: String): Boolean {
+    val trimmed = text.trim()
+    if (trimmed.isEmpty()) return false
+    var emojiCount = 0
+    var index = 0
+    while (index < trimmed.length) {
+        val codePoint = Character.codePointAt(trimmed, index)
+        index += Character.charCount(codePoint)
+        when {
+            // Whitespace between emoji ("❤️ ❤️") is fine.
+            Character.isWhitespace(codePoint) -> Unit
+            // Joiners/modifiers belonging to the previous emoji.
+            codePoint == 0xFE0F || codePoint == 0xFE0E ||
+                codePoint == 0x200D ||
+                codePoint in 0x1F3FB..0x1F3FF -> {
+                if (emojiCount == 0) return false
+            }
+            codePoint in 0x1F000..0x1FAFF ||
+                codePoint in 0x2600..0x27BF ||
+                codePoint in 0x2300..0x23FF ||
+                codePoint in 0x2B00..0x2BFF ||
+                codePoint == 0x203C || codePoint == 0x2049 ||
+                codePoint == 0x3030 || codePoint == 0x303D ||
+                codePoint == 0x3297 || codePoint == 0x3299 -> emojiCount++
+            else -> return false
+        }
+        if (emojiCount > 3) return false
+    }
+    return emojiCount in 1..3
+}
 
 private val LinkPattern = Regex(
     """(?i)\b(?:https?://|www\.)[^\s<>"']+|(?:\+95|0)9[\d\s-]{7,12}\d"""

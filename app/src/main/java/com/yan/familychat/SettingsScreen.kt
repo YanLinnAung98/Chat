@@ -43,7 +43,8 @@ import java.io.File
 /**
  * Outgoing-bubble colors for a stored "chat_color" key, as (background, text).
  * Shared with the chat screen so the settings preview always matches reality.
- * Unknown/legacy keys fall back to the navy identity color.
+ * The default ("navy" key, kept for stored preferences) is the mockup
+ * accent #2563EB; unknown/legacy keys fall back to it too.
  */
 internal fun chatBubbleColors(key: String, darkMode: Boolean): Pair<Color, Color> = when (key) {
     "gold" -> if (darkMode) Color(0xFFD9A62E) to Color(0xFF1C2733)
@@ -56,8 +57,8 @@ internal fun chatBubbleColors(key: String, darkMode: Boolean): Pair<Color, Color
     else Color(0xFFEBDDFF) to Color(0xFF35224D)
     "orange" -> if (darkMode) Color(0xFF5B3A1D) to Color(0xFFFBEEDD)
     else Color(0xFFFFE7D2) to Color(0xFF4D2E12)
-    else -> if (darkMode) Color(0xFF2C537A) to Color(0xFFEAF2FA)
-    else Color(0xFF17324D) to Color(0xFFFFFFFF)
+    else -> if (darkMode) Color(0xFF3B82F6) to Color(0xFFFFFFFF)
+    else Color(0xFF2563EB) to Color(0xFFFFFFFF)
 }
 
 /** Chat message text size in sp for a stored "message_font_size" key. */
@@ -315,8 +316,8 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 listOf(
-                    "navy" to "နက်ပြာ", "gold" to "ရွှေ", "teal" to "စိမ်း",
-                    "blue" to "အပြာ", "purple" to "ခရမ်း", "orange" to "လိမ္မော်"
+                    "navy" to "အပြာ", "gold" to "ရွှေ", "teal" to "စိမ်း",
+                    "blue" to "အပြာနု", "purple" to "ခရမ်း", "orange" to "လိမ္မော်"
                 ).forEach { (key, label) ->
                     val (bubbleBg, bubbleFg) = chatBubbleColors(key, darkMode)
                     val selected = chatColor == key
@@ -346,9 +347,7 @@ fun SettingsScreen(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 Surface(
                     color = previewBg,
-                    shape = RoundedCornerShape(
-                        topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 4.dp
-                    )
+                    shape = RoundedCornerShape(18.dp)
                 ) {
                     Text(
                         "မင်္ဂလာပါ 🙏",

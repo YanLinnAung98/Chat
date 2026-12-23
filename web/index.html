@@ -2,39 +2,39 @@
 <html lang="my">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#101b2d"><meta name="description" content="Family Chat — မိသားစုအတွက် သီးသန့် စကားပြော app (Web)">
+<meta name="theme-color" content="#FFFFFF"><meta name="description" content="Family Chat — မိသားစုအတွက် သီးသန့် စကားပြော app (Web)">
 <title>Family Chat</title>
 <link rel="icon" type="image/svg+xml" href="icon.svg">
 <link rel="apple-touch-icon" href="icon.svg">
 <style>
-:root{color-scheme:light;--bg:#f4f1e8;--panel:#fffdf7;--panel2:#f8f4ea;--ink:#16233a;--muted:#758198;--line:#e7dfcf;--navy:#101b2d;--navy2:#1a2c47;--gold:#c9a24b;--gold2:#e3c478;--soft:#f1ead8;--green:#1db98b;--red:#d64b5c;--bubble:#efe9da;--shadow:0 18px 55px #1d2b4514}
-body.dark{color-scheme:dark;--bg:#0b1220;--panel:#121e33;--panel2:#16253f;--ink:#edf2ff;--muted:#9aa8bd;--line:#263449;--soft:#1d2c47;--bubble:#1d2c47;--shadow:0 18px 55px #0006}
+:root{color-scheme:light;--bg:#FFFFFF;--panel:#FFFFFF;--panel2:#F3F4F6;--input:#F3F4F6;--ink:#111827;--muted:#4B5563;--line:#E5E7EB;--navy:#111827;--navy2:#1D4ED8;--accent:#2563EB;--accent-soft:#DBEAFE;--soft:#EFF6FF;--green:#16A34A;--red:#DC2626;--bubble:#F3F4F6;--shadow:0 18px 55px #11182714}
+body.dark{color-scheme:dark;--bg:#0B1220;--panel:#111827;--panel2:#1F2937;--input:#1F2937;--ink:#F9FAFB;--muted:#9CA3AF;--line:#374151;--navy:#0B1220;--navy2:#1E40AF;--accent:#3B82F6;--accent-soft:#1E3A5F;--soft:#1F2937;--bubble:#1F2937;--shadow:0 18px 55px #0006}
 *{box-sizing:border-box}html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI","Noto Sans Myanmar",sans-serif;background:var(--bg);color:var(--ink);line-height:1.55}
 button,input,textarea{font:inherit;color:inherit}button{cursor:pointer;background:none;border:0}.hidden{display:none!important}
-:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #appPage{height:100dvh;display:grid;place-items:center;padding:20px}
 .shell{width:min(1180px,100%);height:min(820px,calc(100dvh - 40px));background:var(--panel);border:1px solid var(--line);border-radius:24px;box-shadow:var(--shadow);overflow:hidden;display:grid;grid-template-columns:350px 1fr}
 .sidebar{border-right:1px solid var(--line);display:flex;flex-direction:column;min-width:0;background:var(--panel2)}
 .side-head{padding:20px 20px 12px;display:flex;align-items:center;justify-content:space-between}
 .brand{display:flex;align-items:center;gap:11px;font-weight:800;font-size:19px}
-.brand-mark{width:38px;height:38px;border-radius:12px;background:linear-gradient(135deg,var(--navy2),var(--navy));color:var(--gold2);display:grid;place-items:center;font-size:18px;border:1px solid var(--gold)}
+.brand-mark{width:38px;height:38px;border-radius:12px;background:linear-gradient(135deg,var(--navy2),var(--navy));color:var(--accent);display:grid;place-items:center;font-size:18px;border:1px solid var(--accent)}
 .icon-btn{width:38px;height:38px;flex:0 0 38px;border:1px solid var(--line);border-radius:12px;background:var(--panel);display:grid;place-items:center;font-size:16px}
-.icon-btn:hover{border-color:var(--gold)}
+.icon-btn:hover{border-color:var(--accent)}
 .side-tools{padding:0 16px 12px}.search{width:100%;height:44px;border:1px solid var(--line);background:var(--panel);border-radius:13px;padding:0 14px;outline:none}
-.search:focus,.field:focus,.composer textarea:focus{border-color:var(--gold);box-shadow:0 0 0 3px #c9a24b2b}
+.search:focus,.field:focus,.composer textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px #2563EB2b}
 .section-label{padding:4px 20px 8px;color:var(--muted);font-size:11px;font-weight:800;letter-spacing:1px}
 .chat-list{overflow:auto;padding:0 8px 14px;flex:1}
 .chat-item{width:100%;display:flex;gap:12px;align-items:center;padding:11px;border-radius:16px;text-align:left;position:relative}
 .chat-item:hover,.chat-item.active{background:var(--soft)}
-.avatar{width:46px;height:46px;flex:0 0 46px;border-radius:50%;background:linear-gradient(135deg,var(--navy2),var(--navy));color:var(--gold2);display:grid;place-items:center;font-weight:800;font-size:16px;overflow:hidden;border:2px solid var(--gold)}
+.avatar{width:46px;height:46px;flex:0 0 46px;border-radius:50%;background:linear-gradient(135deg,var(--navy2),var(--navy));color:var(--accent);display:grid;place-items:center;font-weight:800;font-size:16px;overflow:hidden;border:2px solid var(--accent)}
 .avatar img{width:100%;height:100%;object-fit:cover}
 .chat-meta{min-width:0;flex:1}.chat-top{display:flex;justify-content:space-between;gap:8px;align-items:center}
 .chat-name{font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .chat-time{font-size:10px;color:var(--muted);white-space:nowrap}
 .chat-preview{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px}
 .chat-preview.unread{color:var(--ink);font-weight:700}
-.badge{background:var(--gold);color:#101b2d;font-size:11px;font-weight:800;border-radius:999px;padding:1px 7px;flex:0 0 auto}
-.pin-ico{color:var(--gold);font-size:11px}
+.badge{background:var(--accent);color:#FFFFFF;font-size:11px;font-weight:800;border-radius:999px;padding:1px 7px;flex:0 0 auto}
+.pin-ico{color:var(--accent);font-size:11px}
 .row-menu-btn{opacity:0;width:28px;height:28px;border-radius:8px;color:var(--muted);flex:0 0 28px}
 .chat-item:hover .row-menu-btn,.row-menu-btn:focus-visible{opacity:1}
 .side-foot{padding:13px 16px;border-top:1px solid var(--line);display:flex;align-items:center;gap:10px}
@@ -46,12 +46,12 @@ button,input,textarea{font:inherit;color:inherit}button{cursor:pointer;backgroun
 .top-name{font-weight:800;font-size:15px}.top-status{font-size:11px;color:var(--muted)}
 .top-actions{display:flex;gap:8px}
 .welcome{margin:auto;text-align:center;padding:36px;max-width:440px}
-.welcome-icon{width:84px;height:84px;margin:0 auto 20px;border-radius:50%;background:linear-gradient(135deg,var(--navy2),var(--navy));color:var(--gold2);display:grid;place-items:center;font-size:36px;border:2px solid var(--gold)}
+.welcome-icon{width:84px;height:84px;margin:0 auto 20px;border-radius:50%;background:linear-gradient(135deg,var(--navy2),var(--navy));color:var(--accent);display:grid;place-items:center;font-size:36px;border:2px solid var(--accent)}
 .welcome h2{margin:0 0 10px;font-size:24px}.welcome p{margin:0;color:var(--muted);font-size:14px}
 .messages{flex:1;overflow:auto;padding:20px clamp(14px,5vw,52px);display:flex;flex-direction:column;gap:3px}
 .day-label{align-self:center;background:var(--soft);color:var(--muted);font-size:11px;font-weight:700;padding:3px 12px;border-radius:999px;margin:14px 0 10px}
 .call-log{align-self:center;display:flex;align-items:center;gap:7px;background:var(--soft);border:1px solid var(--line);color:var(--ink);font-size:12px;font-weight:600;padding:5px 14px;border-radius:999px;margin:10px 0 6px;max-width:92%;text-align:center}
-.call-log .cl-ico{color:var(--gold);font-size:13px;white-space:nowrap}
+.call-log .cl-ico{color:var(--accent);font-size:13px;white-space:nowrap}
 .call-log .cl-time{color:var(--muted);font-size:11px;font-weight:500;white-space:nowrap}
 .call-log.missed{color:var(--red);border-color:#d64b5c66}
 .call-log.missed .cl-ico{color:var(--red)}
@@ -59,19 +59,19 @@ button,input,textarea{font:inherit;color:inherit}button{cursor:pointer;backgroun
 .load-older{align-self:center;border:1px solid var(--line);background:var(--panel2);border-radius:999px;padding:6px 16px;font-size:12px;margin-bottom:10px}
 .bubble-row{display:flex;align-items:flex-end;gap:7px;margin-top:7px}.bubble-row.mine{justify-content:flex-end}
 .bubble-row.grouped{margin-top:2px}
-.row-avatar{width:28px;height:28px;flex:0 0 28px;border-radius:50%;background:var(--navy2);color:var(--gold2);display:grid;place-items:center;font-size:11px;font-weight:800;overflow:hidden}
+.row-avatar{width:28px;height:28px;flex:0 0 28px;border-radius:50%;background:var(--navy2);color:var(--accent);display:grid;place-items:center;font-size:11px;font-weight:800;overflow:hidden}
 .row-avatar img{width:100%;height:100%;object-fit:cover}.row-avatar.spacer{background:transparent}
 .bubble-wrap{max-width:min(74%,540px);position:relative}
 .bubble{padding:10px 14px;border-radius:18px 18px 18px 6px;background:var(--bubble);font-size:var(--msg-font,14px);overflow-wrap:anywhere;white-space:pre-wrap}
-.mine .bubble{background:linear-gradient(135deg,var(--navy2),var(--navy));color:#f5efdd;border-radius:18px 18px 6px 18px}
-.sender-name{font-size:11px;font-weight:800;color:var(--gold);margin-bottom:2px}
-.reply-quote{border-left:3px solid var(--gold);background:#00000014;border-radius:8px;padding:5px 9px;font-size:12px;opacity:.85;margin-bottom:6px;white-space:pre-wrap;overflow-wrap:anywhere}
+.mine .bubble{background:var(--accent);color:#FFFFFF;border-radius:18px}
+.sender-name{font-size:11px;font-weight:800;color:var(--accent);margin-bottom:2px}
+.reply-quote{border-left:3px solid var(--accent);background:#00000014;border-radius:8px;padding:5px 9px;font-size:12px;opacity:.85;margin-bottom:6px;white-space:pre-wrap;overflow-wrap:anywhere}
 .mine .reply-quote{background:#ffffff1c}
 .bubble-time{font-size:10px;opacity:.65;margin-top:4px;text-align:right}
 .receipt{font-size:10px;color:var(--muted);text-align:right;margin-top:2px}
 .reactions{display:flex;gap:4px;margin-top:3px;flex-wrap:wrap}.mine .reactions{justify-content:flex-end}
 .react-chip{background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:1px 8px;font-size:12px}
-.react-chip.me{border-color:var(--gold);background:var(--soft)}
+.react-chip.me{border-color:var(--accent);background:var(--soft)}
 .msg-actions{position:absolute;top:-14px;display:none;gap:2px;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:2px;box-shadow:var(--shadow);z-index:3}
 .bubble-row:not(.mine) .msg-actions{left:8px}.mine .msg-actions{right:8px}
 .bubble-wrap:hover .msg-actions,.bubble-wrap:focus-within .msg-actions{display:flex}
@@ -79,27 +79,27 @@ button,input,textarea{font:inherit;color:inherit}button{cursor:pointer;backgroun
 .emoji-bar{position:absolute;bottom:calc(100% + 6px);display:flex;gap:2px;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:4px 6px;box-shadow:var(--shadow);z-index:4}
 .mine .emoji-bar{right:0}.emoji-bar button{font-size:19px;width:34px;height:34px;border-radius:50%}.emoji-bar button:hover{background:var(--soft)}
 .typing-row{display:flex;gap:7px;align-items:center;color:var(--muted);font-size:12px;padding:8px 4px}
-.typing-dots{display:inline-flex;gap:3px}.typing-dots i{width:6px;height:6px;border-radius:50%;background:var(--gold);animation:blink 1.2s infinite}
+.typing-dots{display:inline-flex;gap:3px}.typing-dots i{width:6px;height:6px;border-radius:50%;background:var(--accent);animation:blink 1.2s infinite}
 .typing-dots i:nth-child(2){animation-delay:.2s}.typing-dots i:nth-child(3){animation-delay:.4s}
 @keyframes blink{0%,80%,100%{opacity:.25}40%{opacity:1}}
 .composer-wrap{border-top:1px solid var(--line);padding:12px 18px max(14px,env(safe-area-inset-bottom))}
-.composer-banner{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--soft);border-left:3px solid var(--gold);border-radius:10px;padding:7px 12px;font-size:12px;margin-bottom:9px}
+.composer-banner{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--soft);border-left:3px solid var(--accent);border-radius:10px;padding:7px 12px;font-size:12px;margin-bottom:9px}
 .composer{display:flex;align-items:flex-end;gap:10px}
 .composer textarea{resize:none;max-height:130px;min-height:46px;flex:1;border:1px solid var(--line);background:var(--panel2);border-radius:16px;padding:12px 15px;outline:none}
-.send{height:46px;width:48px;flex:0 0 48px;border-radius:50%;background:linear-gradient(135deg,var(--gold2),var(--gold));color:#101b2d;font-size:18px;font-weight:800}
+.send{height:48px;width:48px;flex:0 0 48px;border-radius:50%;background:var(--accent);color:#FFFFFF;font-size:18px;font-weight:800}
 .send:disabled{opacity:.5;cursor:wait}
 .auth-page{min-height:100dvh;display:grid;place-items:center;padding:18px}
 .auth-wrap{width:min(430px,100%);background:var(--panel);border:1px solid var(--line);border-radius:26px;padding:32px;box-shadow:var(--shadow)}
-.auth-head{background:linear-gradient(135deg,var(--navy2),var(--navy));border-radius:18px;padding:22px;color:#f5efdd;margin:-8px -8px 24px;text-align:center}
+.auth-head{background:linear-gradient(135deg,var(--accent),var(--navy2));border-radius:18px;padding:22px;color:#FFFFFF;margin:-8px -8px 24px;text-align:center}
 .auth-head .brand-mark{margin:0 auto 10px;width:52px;height:52px;font-size:24px}
-.auth-head h1{margin:0;font-size:23px}.auth-head p{margin:5px 0 0;color:#c4cde0;font-size:13px}
+.auth-head h1{margin:0;font-size:23px}.auth-head p{margin:5px 0 0;color:#DBEAFE;font-size:13px}
 .seg{display:flex;background:var(--soft);border-radius:13px;padding:4px;margin-bottom:8px}
 .seg button{flex:1;padding:9px;border-radius:10px;font-weight:700;font-size:14px;color:var(--muted)}
 .seg button.on{background:var(--panel);color:var(--ink);box-shadow:0 2px 8px #0002}
 .field-label{display:block;font-size:12px;font-weight:700;margin:15px 0 7px}
 .field{width:100%;height:48px;border:1px solid var(--line);background:var(--panel2);border-radius:13px;padding:0 14px;outline:none}
 .pw-wrap{position:relative}.pw-wrap button{position:absolute;right:6px;top:6px;height:36px;padding:0 10px;color:var(--muted);font-size:12px;font-weight:700}
-.primary{width:100%;height:50px;border-radius:14px;background:linear-gradient(135deg,var(--gold2),var(--gold));color:#101b2d;font-weight:800;margin-top:22px;font-size:15px}
+.primary{width:100%;height:50px;border-radius:14px;background:var(--accent);color:#FFFFFF;font-weight:800;margin-top:22px;font-size:15px}
 .primary:disabled{opacity:.55;cursor:wait}
 .hint{font-size:11px;color:var(--muted);line-height:1.6;margin-top:15px}
 .notice{padding:11px 13px;border-radius:12px;background:var(--soft);font-size:13px;margin-top:14px}
@@ -110,51 +110,51 @@ button,input,textarea{font:inherit;color:inherit}button{cursor:pointer;backgroun
 .modal-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
 .people-list{max-height:44vh;overflow:auto;margin-top:8px}
 .check-row{display:flex;align-items:center;gap:12px;padding:10px;border-radius:14px;width:100%;text-align:left}
-.check-row:hover{background:var(--soft)}.check-row input{width:19px;height:19px;accent-color:var(--gold)}
+.check-row:hover{background:var(--soft)}.check-row input{width:19px;height:19px;accent-color:var(--accent)}
 .menu{position:fixed;z-index:40;background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:6px;min-width:190px}
 .menu button{display:block;width:100%;text-align:left;padding:9px 12px;border-radius:9px;font-size:14px}
 .menu button:hover{background:var(--soft)}
 #toasts{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:60;display:flex;flex-direction:column;gap:8px;align-items:center;width:min(94vw,480px)}
-.toast{background:var(--navy);color:#f5efdd;border:1px solid var(--gold);border-radius:14px;padding:11px 16px;font-size:13px;box-shadow:var(--shadow);width:100%;text-align:left}
-.call-overlay{position:fixed;inset:0;z-index:50;background:radial-gradient(720px 460px at 50% 18%,#c9a24b2e,transparent 65%),linear-gradient(160deg,var(--navy2),#070d18);color:#f5efdd;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center}
+.toast{background:var(--navy);color:#FFFFFF;border:1px solid var(--accent);border-radius:14px;padding:11px 16px;font-size:13px;box-shadow:var(--shadow);width:100%;text-align:left}
+.call-overlay{position:fixed;inset:0;z-index:50;background:radial-gradient(720px 460px at 50% 18%,#2563EB2e,transparent 65%),linear-gradient(160deg,#1E3A8A,#0B1220);color:#FFFFFF;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center}
 .call-overlay .avatar{width:128px;height:128px;flex-basis:128px;font-size:44px;box-shadow:0 14px 44px #0008}
 .call-overlay.ringing .avatar{animation:callPulse 1.8s ease-out infinite}
-@keyframes callPulse{0%{transform:scale(1);box-shadow:0 0 0 0 #c9a24b59,0 0 0 0 #c9a24b33}70%{transform:scale(1.045);box-shadow:0 0 0 26px #c9a24b00,0 0 0 52px #c9a24b00}100%{transform:scale(1);box-shadow:0 0 0 0 #c9a24b00,0 0 0 0 #c9a24b00}}
-.call-name{font-size:27px;font-weight:800;text-shadow:0 2px 14px #0009}.call-state{color:#c4cde0;font-size:14px;min-height:22px;letter-spacing:.2px}
-.call-videos{position:relative;width:min(860px,94vw);aspect-ratio:16/9;background:#000;border-radius:18px;overflow:hidden;border:1px solid #c9a24b55;box-shadow:0 18px 55px #0009}
+@keyframes callPulse{0%{transform:scale(1);box-shadow:0 0 0 0 #2563EB59,0 0 0 0 #2563EB33}70%{transform:scale(1.045);box-shadow:0 0 0 26px #2563EB00,0 0 0 52px #2563EB00}100%{transform:scale(1);box-shadow:0 0 0 0 #2563EB00,0 0 0 0 #2563EB00}}
+.call-name{font-size:27px;font-weight:800;text-shadow:0 2px 14px #0009}.call-state{color:#DBEAFE;font-size:14px;min-height:22px;letter-spacing:.2px}
+.call-videos{position:relative;width:min(860px,94vw);aspect-ratio:16/9;background:#000;border-radius:18px;overflow:hidden;border:1px solid #2563EB55;box-shadow:0 18px 55px #0009}
 .call-videos video{width:100%;height:100%;object-fit:cover}
-#localVideo{transform:scaleX(-1);position:absolute;right:12px;bottom:12px;width:26%;aspect-ratio:4/3;border-radius:12px;border:2px solid var(--gold);object-fit:cover;background:#111}
+#localVideo{transform:scaleX(-1);position:absolute;right:12px;bottom:12px;width:26%;aspect-ratio:4/3;border-radius:12px;border:2px solid var(--accent);object-fit:cover;background:#111}
 .call-controls{display:flex;gap:22px;margin-top:12px;flex-wrap:wrap;justify-content:center}
 .call-btn-wrap{display:flex;flex-direction:column;align-items:center;gap:7px}
-.call-btn-wrap span{font-size:11px;color:#c4cde0;font-weight:700}
+.call-btn-wrap span{font-size:11px;color:#DBEAFE;font-weight:700}
 .call-btn{width:62px;height:62px;border-radius:50%;background:#ffffff1f;border:1px solid #ffffff38;color:#fff;font-size:23px;display:grid;place-items:center;backdrop-filter:blur(6px);transition:transform .15s,box-shadow .15s,background .15s}
 .call-btn:hover{transform:translateY(-2px);background:#ffffff30}.call-btn:active{transform:scale(.94)}
-.call-btn.on{background:var(--gold);color:#101b2d;border-color:var(--gold2)}
+.call-btn.on{background:var(--accent);color:#FFFFFF;border-color:var(--accent)}
 .call-btn.accept{background:var(--green);width:70px;height:70px;border-color:#7fe6c4;box-shadow:0 10px 30px #1db98b55}
 .call-overlay.ringing .call-btn.accept{animation:acceptPulse 1.8s ease-in-out infinite}
 @keyframes acceptPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}
 .call-btn.decline{background:var(--red);width:70px;height:70px;border-color:#ff9aa8;box-shadow:0 10px 30px #d64b5c44}
 @media(prefers-reduced-motion:reduce){.call-overlay.ringing .avatar,.call-overlay.ringing .call-btn.accept{animation:none}}
 .set-group{margin-top:18px}.set-group:first-child{margin-top:6px}
-.set-group h3{margin:0 0 6px;font-size:12px;font-weight:800;letter-spacing:1px;color:var(--gold)}
+.set-group h3{margin:0 0 6px;font-size:12px;font-weight:800;letter-spacing:1px;color:var(--accent)}
 .set-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:10px 2px;border-bottom:1px solid var(--line);font-size:14px;font-weight:600;cursor:pointer}
 .set-row small{display:block;color:var(--muted);font-size:11px;font-weight:400;margin-top:2px;line-height:1.5}
 .set-row:last-child{border-bottom:0}
 .switch{position:relative;flex:0 0 auto}.switch input{position:absolute;opacity:0;width:100%;height:100%;cursor:pointer;margin:0}
 .switch i{display:block;width:48px;height:28px;border-radius:999px;background:var(--soft);border:1px solid var(--line);transition:background .15s;position:relative}
 .switch i::after{content:"";position:absolute;top:2px;left:2px;width:22px;height:22px;border-radius:50%;background:var(--panel);box-shadow:0 2px 6px #0003;transition:transform .15s}
-.switch input:checked+i{background:linear-gradient(135deg,var(--gold2),var(--gold));border-color:var(--gold)}
+.switch input:checked+i{background:var(--accent);border-color:var(--accent)}
 .switch input:checked+i::after{transform:translateX(20px)}
-.switch input:focus-visible+i{outline:2px solid var(--gold);outline-offset:2px}
+.switch input:focus-visible+i{outline:2px solid var(--accent);outline-offset:2px}
 .tone-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 2px;border-bottom:1px solid var(--line)}
 .tone-row:last-child{border-bottom:0}
 .tone-row label{display:flex;align-items:center;gap:10px;font-size:14px;cursor:pointer;flex:1;padding:3px 0}
-.tone-row input{width:18px;height:18px;accent-color:var(--gold)}
-.preview-btn{width:34px;height:34px;flex:0 0 34px;border-radius:50%;border:1px solid var(--gold);color:var(--gold);background:var(--soft);font-size:12px;display:grid;place-items:center}
-.preview-btn:hover{background:var(--gold);color:#101b2d}
+.tone-row input{width:18px;height:18px;accent-color:var(--accent)}
+.preview-btn{width:34px;height:34px;flex:0 0 34px;border-radius:50%;border:1px solid var(--accent);color:var(--accent);background:var(--soft);font-size:12px;display:grid;place-items:center}
+.preview-btn:hover{background:var(--accent);color:#FFFFFF}
 .seg.small{margin:8px 0 2px}.seg.small button{padding:7px;font-size:13px}
 .set-note{color:var(--muted);font-size:12px;line-height:1.65;padding:8px 2px}
-.mini-btn{border:1px solid var(--gold);color:var(--gold);border-radius:999px;padding:6px 14px;font-weight:700;font-size:13px;background:var(--soft);flex:0 0 auto}
+.mini-btn{border:1px solid var(--accent);color:var(--accent);border-radius:999px;padding:6px 14px;font-weight:700;font-size:13px;background:var(--soft);flex:0 0 auto}
 .mini-btn:disabled{opacity:.45;cursor:default}
 .mobile-back{display:none}
 @media(max-width:760px){#appPage{padding:0}.shell{width:100%;height:100dvh;border:0;border-radius:0;grid-template-columns:1fr}
@@ -163,7 +163,7 @@ button,input,textarea{font:inherit;color:inherit}button{cursor:pointer;backgroun
 .bubble-wrap{max-width:86%}.auth-wrap{padding:24px 20px}.call-videos{aspect-ratio:3/4}}
 .avatar-wrap{position:relative;flex:0 0 auto;display:inline-block}
 .presence-dot{position:absolute;right:1px;bottom:1px;width:13px;height:13px;border-radius:50%;background:#1f9d66;border:2px solid var(--panel);z-index:2}
-.admin-badge{background:var(--soft);border:1px solid var(--gold);color:var(--gold);border-radius:999px;padding:1px 8px;font-size:10px;font-weight:800;white-space:nowrap}
+.admin-badge{background:var(--soft);border:1px solid var(--accent);color:var(--accent);border-radius:999px;padding:1px 8px;font-size:10px;font-weight:800;white-space:nowrap}
 .mini-btn.danger{border-color:var(--red);color:var(--red)}
 .person-head{text-align:center;margin-bottom:8px}
 .person-actions{display:flex;gap:10px;margin-top:16px}
@@ -183,20 +183,20 @@ button,input,textarea{font:inherit;color:inherit}button{cursor:pointer;backgroun
 .msg-img{display:block;max-width:min(320px,100%);width:100%;border-radius:12px;cursor:pointer;margin-bottom:4px;background:var(--soft)}
 .bubble a{color:inherit;text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
 .reply-quote{display:block;width:100%;text-align:left;cursor:pointer;font:inherit;color:inherit}
-.bubble-wrap.search-hit .bubble{outline:2px solid var(--gold2)}
-.bubble-wrap.search-current .bubble{outline:3px solid var(--gold);box-shadow:0 0 0 4px #c9a24b33}
-.bubble-wrap.flash .bubble{outline:3px solid var(--gold)}
+.bubble-wrap.search-hit .bubble{outline:2px solid var(--accent)}
+.bubble-wrap.search-current .bubble{outline:3px solid var(--accent);box-shadow:0 0 0 4px #2563EB33}
+.bubble-wrap.flash .bubble{outline:3px solid var(--accent)}
 .search-bar{border-bottom:1px solid var(--line);padding:10px 16px;background:var(--panel2)}
 .search-bar-row{display:flex;gap:6px;align-items:center}
 .search-bar input{flex:1;min-width:0;height:40px;border:1px solid var(--line);background:var(--panel);border-radius:12px;padding:0 12px;outline:none}
-.search-bar input:focus{border-color:var(--gold);box-shadow:0 0 0 3px #c9a24b2b}
+.search-bar input:focus{border-color:var(--accent);box-shadow:0 0 0 3px #2563EB2b}
 .search-meta{display:flex;gap:10px;align-items:center;justify-content:space-between;margin-top:6px;color:var(--muted);font-size:12px}
-.search-meta button{color:var(--gold);font-weight:700;font-size:12px}
-.photo-strip{display:flex;gap:10px;align-items:center;background:var(--soft);border-left:3px solid var(--gold);border-radius:10px;padding:8px 12px;font-size:12px;margin-bottom:9px}
+.search-meta button{color:var(--accent);font-weight:700;font-size:12px}
+.photo-strip{display:flex;gap:10px;align-items:center;background:var(--soft);border-left:3px solid var(--accent);border-radius:10px;padding:8px 12px;font-size:12px;margin-bottom:9px}
 .photo-strip img{width:52px;height:52px;object-fit:cover;border-radius:8px}
 .photo-strip .grow{flex:1;min-width:0}
 .photo-progress{height:5px;border-radius:3px;background:var(--line);overflow:hidden;margin-top:5px}
-.photo-progress i{display:block;height:100%;background:var(--gold);transition:width .2s}
+.photo-progress i{display:block;height:100%;background:var(--accent);transition:width .2s}
 .photo-strip.failed{background:#d64b5c22;border-left-color:var(--red)}
 .attach-btn{height:46px;width:44px;flex:0 0 44px;border-radius:50%;border:1px solid var(--line);background:var(--panel2);font-size:19px}
 .attach-btn:disabled{opacity:.5;cursor:wait}
@@ -208,6 +208,111 @@ button,input,textarea{font:inherit;color:inherit}button{cursor:pointer;backgroun
  .mine .msg-actions{margin-left:auto}
  .emoji-bar{position:static;margin-bottom:4px;width:max-content;flex-wrap:wrap}
  .mine .emoji-bar{margin-left:auto}
+}
+
+/* v0.7.0 mockup UI: white / blue / gray, Burmese-safe line-height */
+html,body{font-size:16px;line-height:1.6}
+#appPage{background:var(--bg)}
+.shell{background:var(--panel)}
+.sidebar{background:var(--panel)}
+.side-head{padding:22px 20px 14px}
+.brand{font-size:28px;font-weight:800;letter-spacing:-.3px;line-height:1.3}
+#newChat{width:44px;height:44px;flex:0 0 44px;border:0;border-radius:50%;background:var(--accent-soft);color:var(--accent);font-size:24px;font-weight:600;line-height:1}
+#newChat:hover{background:var(--accent-soft);filter:brightness(.97)}
+.side-tools{padding:0 20px 14px}
+.search{height:50px;border:0;background:var(--input);border-radius:999px;padding:0 20px;font-size:16px}
+.search::placeholder{color:var(--muted)}
+.search:focus,.field:focus{border-color:var(--accent);box-shadow:0 0 0 3px #2563EB33}
+.composer textarea:focus{border-color:transparent;box-shadow:0 0 0 3px #2563EB33}
+.sidebar>.section-label{display:none}
+.chat-list{padding:0 8px 14px}
+.chat-item{gap:14px;padding:10px 12px;border-radius:18px;min-height:76px}
+.chat-item:hover,.chat-item.active{background:var(--soft)}
+.avatar{width:54px;height:54px;flex:0 0 54px;background:var(--accent-soft);color:var(--accent);border:0;font-size:19px;font-weight:700;line-height:1.6}
+.chat-name{font-size:16px;font-weight:700;line-height:1.6}
+.chat-preview{font-size:14px;line-height:1.6;margin-top:1px}
+.chat-time{font-size:12px;line-height:1.6}
+.badge{min-width:23px;height:23px;display:inline-grid;place-items:center;font-size:12px;font-weight:700;padding:0 6px}
+.pin-ico{color:var(--accent)}
+.row-menu-btn{width:44px;height:44px;flex:0 0 44px;border-radius:50%}
+.side-foot{background:var(--panel)}
+.icon-btn{width:44px;height:44px;flex:0 0 44px;border:0;border-radius:50%;background:transparent;color:var(--muted);font-size:19px}
+.icon-btn:hover{background:var(--soft);border-color:transparent;color:var(--ink)}
+.topbar{min-height:68px;padding:8px 16px}
+.top-person .avatar{width:48px;height:48px;flex-basis:48px}
+.top-name{font-size:17px;font-weight:700;line-height:1.5}
+.top-status{font-size:13px;line-height:1.6}
+.top-status.online{color:var(--green);font-weight:600}
+.top-status.typing{color:var(--accent)}
+.mobile-back{font-size:30px;line-height:1;color:var(--ink)}
+.welcome-icon{background:var(--accent-soft);color:var(--accent);border:0}
+.messages{gap:2px}
+.day-label{background:transparent;color:var(--muted);font-size:12px;font-weight:400;padding:0;margin:16px 0 12px;line-height:1.6}
+.call-log{background:var(--input);border:0}
+.call-log .cl-ico{color:var(--accent)}
+.bubble-row{margin-top:10px}
+.bubble-row.grouped{margin-top:3px}
+.row-avatar{width:32px;height:32px;flex:0 0 32px;background:var(--accent-soft);color:var(--accent);font-size:13px}
+.bubble{padding:9px 16px;border-radius:18px;background:var(--bubble);color:var(--ink);font-size:var(--msg-font,16px);line-height:1.6}
+.mine .bubble{background:var(--accent);color:#FFFFFF;border-radius:18px}
+.bubble-row:not(.mine).join-top .bubble{border-top-left-radius:6px}
+.bubble-row:not(.mine).join-bottom .bubble{border-bottom-left-radius:6px}
+.bubble-row.mine.join-top .bubble{border-top-right-radius:6px}
+.bubble-row.mine.join-bottom .bubble{border-bottom-right-radius:6px}
+.bubble.emoji-only{background:transparent;color:inherit;padding:2px 4px;font-size:56px;line-height:1.25}
+.sender-name{font-size:12px;font-weight:700;color:var(--accent);line-height:1.6}
+.reply-quote{border-left:3px solid var(--accent)}
+.msg-caption{font-size:12px;color:var(--muted);line-height:1.6;margin-top:4px;padding:0 4px}
+.mine .msg-caption{text-align:right}
+.bubble-time,.receipt{font-size:12px}
+.react-chip{min-height:32px}
+.react-chip.me{border-color:var(--accent);background:var(--soft);color:var(--accent)}
+.typing-dots i{background:var(--accent)}
+.composer-wrap{background:var(--panel);padding:10px 14px max(12px,env(safe-area-inset-bottom))}
+.composer-banner,.photo-strip{background:var(--soft);border-left:3px solid var(--accent);font-size:13px}
+.composer-banner button,.photo-strip button{min-width:44px;min-height:44px}
+.composer{gap:6px;align-items:flex-end}
+.composer textarea{min-height:48px;border:0;background:var(--input);border-radius:24px;padding:11px 18px;font-size:16px;line-height:1.6}
+.composer textarea::placeholder{color:var(--muted)}
+.emoji-btn,.attach-btn{height:48px;width:44px;flex:0 0 44px;border:0;border-radius:50%;background:transparent;font-size:23px;color:var(--muted);display:grid;place-items:center}
+.emoji-btn:hover,.attach-btn:hover{background:var(--soft)}
+.attach-btn{font-size:20px}
+.emoji-row{display:flex;flex-wrap:wrap;gap:2px;padding:6px 2px 10px}
+.emoji-row button{width:44px;height:44px;border-radius:50%;font-size:24px;line-height:1.4}
+.emoji-row button:hover{background:var(--soft)}
+.send{height:48px;width:48px;flex:0 0 48px;background:var(--accent);color:#FFFFFF;font-size:19px}
+.field{background:var(--input);border:0;border-radius:14px}
+.brand-mark{background:var(--accent-soft);color:var(--accent);border:0}
+.toast{background:var(--ink);color:var(--panel);border:0}
+.menu button{min-height:44px}
+.check-row{min-height:56px}
+.seg button{min-height:44px}
+.admin-badge{border-color:var(--accent-soft);color:var(--accent)}
+.set-group h3{color:var(--accent)}
+.mini-btn{border-color:var(--accent);color:var(--accent);min-height:44px}
+.preview-btn{border-color:var(--accent);color:var(--accent);width:44px;height:44px;flex-basis:44px}
+.search-bar{background:var(--panel)}
+.search-bar input{height:44px;border:0;background:var(--input);border-radius:999px;padding:0 16px}
+.search-bar input:focus{border-color:transparent;box-shadow:0 0 0 3px #2563EB33}
+.search-meta button{color:var(--accent);min-height:44px}
+.photo-progress i{background:var(--accent)}
+.bubble-wrap.search-hit .bubble{outline:2px solid var(--accent)}
+.bubble-wrap.search-current .bubble{outline:3px solid var(--accent);box-shadow:0 0 0 4px #2563EB33}
+.bubble-wrap.flash .bubble{outline:3px solid var(--accent)}
+@media(hover:none){
+ .msg-actions{flex-wrap:wrap;max-width:100%}
+ .msg-actions button{width:44px;height:44px}
+ .emoji-bar button{width:44px;height:44px}
+ .row-menu-btn{opacity:.55}
+}
+.pw-wrap button{height:44px;top:2px;min-width:44px}
+.load-older{min-height:44px}
+@media(max-width:760px){
+ .side-head{padding:20px 20px 12px}
+ .topbar{padding:6px 10px}
+ .messages{padding:14px 14px}
+ .bubble-wrap{max-width:82%}
+ .composer-wrap{padding:8px 10px max(10px,env(safe-area-inset-bottom))}
 }
 </style>
 </head>
@@ -230,11 +335,11 @@ button,input,textarea{font:inherit;color:inherit}button{cursor:pointer;backgroun
 
 <div id="appPage" class="hidden"><div class="shell" id="shell">
  <aside class="sidebar">
-  <div class="side-head"><div class="brand"><div class="brand-mark">✦</div>Family Chat</div><button class="icon-btn" id="newChat" aria-label="စကားဝိုင်းအသစ်" title="စကားဝိုင်းအသစ်">＋</button></div>
-  <div class="side-tools"><input class="search" id="search" placeholder="⌕  စကားဝိုင်း / လူ ရှာရန်" aria-label="ရှာရန်"></div>
+  <div class="side-head"><div class="brand">Family Chat</div><button class="icon-btn" id="newChat" aria-label="စကားဝိုင်းအသစ်" title="စကားဝိုင်းအသစ်">+</button></div>
+  <div class="side-tools"><input class="search" id="search" placeholder="ရှာဖွေရန်" aria-label="ရှာဖွေရန်"></div>
   <div id="usersError" class="notice error hidden" style="margin:0 16px 12px"></div>
   <div class="section-label">စကားဝိုင်းများ</div><div class="chat-list" id="chatList"></div>
-  <div class="side-foot"><button class="avatar" id="meAvatar" style="width:40px;height:40px;flex-basis:40px;font-size:14px" title="ကိုယ်ရေးအချက်အလက်">U</button>
+  <div class="side-foot"><button class="avatar" id="meAvatar" style="width:44px;height:44px;flex-basis:44px;font-size:15px" title="ကိုယ်ရေးအချက်အလက်">U</button>
    <div class="me-info"><div class="me-name" id="meName">—</div><div class="me-id" id="meUsername">@username</div></div>
    <button class="icon-btn" id="settingsBtn" title="ဆက်တင်များ" aria-label="ဆက်တင်များ">⚙</button>
    <button class="icon-btn" id="notifyBtn" title="Browser အသိပေးချက်" aria-label="Browser အသိပေးချက်">🔔</button>
@@ -265,7 +370,8 @@ button,input,textarea{font:inherit;color:inherit}button{cursor:pointer;backgroun
     <div class="photo-progress hidden" id="photoProgressWrap"><i id="photoProgressBar" style="width:0%"></i></div></div>
     <button type="button" id="photoStripRemove" aria-label="ဓာတ်ပုံ မပို့တော့ပါ">✕</button></div>
    <div class="composer-banner hidden" id="composerBanner"><span id="composerBannerText"></span><button id="composerBannerClose" aria-label="ပိတ်ရန်">✕</button></div>
-   <form class="composer" id="composer"><button class="attach-btn" id="photoBtn" type="button" aria-label="ဓာတ်ပုံ ရွေးရန်" title="ဓာတ်ပုံ ရွေးရန်">📷</button><input type="file" id="photoFile" accept="image/*" class="hidden" aria-label="ဓာတ်ပုံ ရွေးရန်"><textarea id="messageInput" rows="1" maxlength="4000" placeholder="Message ရေးပါ… (Enter = ပို့ရန်)" aria-label="Message ရေးရန်"></textarea><button class="send" id="sendBtn" type="submit" aria-label="ပို့ရန်">➤</button></form>
+   <div class="emoji-row hidden" id="emojiRow" role="group" aria-label="Emoji ရွေးရန်"></div>
+   <form class="composer" id="composer"><button class="emoji-btn" id="emojiBtn" type="button" aria-label="Emoji ထည့်ရန်" aria-expanded="false" title="Emoji ထည့်ရန်">☺</button><button class="attach-btn" id="photoBtn" type="button" aria-label="ဓာတ်ပုံ ရွေးရန်" title="ဓာတ်ပုံ ရွေးရန်">📷</button><input type="file" id="photoFile" accept="image/*" class="hidden" aria-label="ဓာတ်ပုံ ရွေးရန်"><textarea id="messageInput" rows="1" maxlength="4000" placeholder="စာရိုက်ပါ" aria-label="Message ရေးရန်"></textarea><button class="send" id="sendBtn" type="submit" aria-label="ပို့ရန်">➤</button></form>
    <div class="send-pending hidden" id="sendPending" role="status">ပို့နေသည်…</div>
   </div>
  </main>
@@ -312,7 +418,7 @@ let callLog=[],latestCallByChat=new Map(); // call-log entries for open thread +
 const alias=u=>u.trim().toLowerCase()+"@chat-a447e.firebaseapp.com";
 const validUsername=u=>/^[a-z0-9_.-]{3,24}$/.test(u);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const initials=s=>(String(s||"U").trim().split(/\s+/).slice(0,2).map(x=>x[0]||"").join("").toUpperCase()||"U");
+const initials=s=>(String(s||"U").trim().split(/\s+/).slice(0,1).map(x=>x[0]||"").join("").toUpperCase()||"U");
 const tsMs=t=>t?.toDate?t.toDate().getTime():(t?.seconds?t.seconds*1000:0);
 const usernameLabel=u=>u?.username?"@"+u.username:"";
 const myDigits=v=>String(v).replace(/\d/g,d=>"၀၁၂၃၄၅၆၇၈၉"[+d]);
@@ -420,7 +526,7 @@ async function withLastMessageIdFallback(write){
    is silent (overlay still pulses) and starts ringing on the first click
    anywhere except Accept/Decline/Hang-up. One-shot tones never queue while
    suspended, so no stale tone bursts out after a later click. */
-const WEB_VERSION="0.6.0";
+const WEB_VERSION="0.7.0";
 const VOICES={
  chime:{type:"sine",attack:.01,partials:[[1,1,1],[2,.32,.6],[3,.1,.35]]},
  pluck:{type:"triangle",attack:.006,partials:[[1,1,1],[2,.25,.5],[3,.08,.3]]},
@@ -449,7 +555,7 @@ const MSG_TONES={
  pop:{label:"Pop",voice:"pop",gain:.16,notes:[[620,0,.12,1,980]]},
  bell:{label:"ခေါင်းလောင်း ရှည်",voice:"bell",gain:.12,notes:[[1567.98,0,.85]]},
  soft:{label:"နူးညံ့သော အသံ",voice:"soft",gain:.13,notes:[[659.25,0,.4],[523.25,.16,.55]]}};
-const FONT_SIZES={small:13,normal:14,large:16};
+const FONT_SIZES={small:14,normal:16,large:18};
 let soundOn=localStorage.getItem("fc-sound")!=="off";
 let ringtoneId=RINGTONES[localStorage.getItem("fc-ringtone")]?localStorage.getItem("fc-ringtone"):"classic";
 let msgToneId=MSG_TONES[localStorage.getItem("fc-msg-tone")]?localStorage.getItem("fc-msg-tone"):"chime";
@@ -532,8 +638,8 @@ async function requestNotify(){if(!("Notification" in window))return toast("ဒ�
  toast(r==="granted"?"အသိပေးချက် ဖွင့်ပြီးပါပြီ။":"အသိပေးချက် ခွင့်မပြုထားပါ။ Browser settings မှာ ဖွင့်နိုင်ပါတယ်။")}
 function applyFontSize(){document.documentElement.style.setProperty("--msg-font",FONT_SIZES[fontSizeId]+"px")}
 applyFontSize();
-function applyEnterHint(){$("messageInput").placeholder=enterToSend
- ?"Message ရေးပါ… (Enter = ပို့ရန်)":"Message ရေးပါ… (➤ နှိပ်ပြီး ပို့ရန်)"}
+function applyEnterHint(){$("messageInput").placeholder="စာရိုက်ပါ";
+ $("messageInput").title=enterToSend?"Enter = ပို့ရန်":"➤ နှိပ်ပြီး ပို့ရန်"}
 applyEnterHint();
 function switchRow(key,label,hint,checked){return `<label class="set-row"><span>${label}<small>${hint}</small></span>
  <span class="switch"><input type="checkbox" data-toggle="${key}" ${checked?"checked":""} aria-label="${label}"><i></i></span></label>`}
@@ -887,10 +993,13 @@ function refreshRoomHeader(){if(!activeChat)return;const name=titleFor(activeCha
   if(isGroup)$("roomStatus").textContent=
    `အဖွဲ့ဝင် ${myDigits((activeChat.memberIds||[]).length)} ဦး · အချက်အလက် ကြည့်ရန် နှိပ်ပါ`;
   else{const peer=peerFor(activeChat),pres=peer?presenceLabel(peer.uid):"";
-   $("roomStatus").textContent=pres||usernameLabel(peer)||"တစ်ဦးချင်း စကားဝိုင်း"}}}
+   $("roomStatus").textContent=pres||usernameLabel(peer)||"တစ်ဦးချင်း စကားဝိုင်း";
+   $("roomStatus").classList.toggle("online",pres==="အွန်လိုင်း ရှိနေသည်");
+   $("roomStatus").classList.remove("typing")}}}
 function openChat(id){const chat=chats.find(c=>c.id===id);if(!chat)return;
  saveDraft();activeChat=chat;activeChatListed=chats.some(c=>c.id===chat.id);msgLimit=100;replyTo=null;editing=null;emojiFor=null;updateComposerBanner();
  messagesLoaded=false;messagesHasMore=false;clearPendingPhoto();closeChatSearch();
+ $("emojiRow").classList.add("hidden");$("emojiBtn").setAttribute("aria-expanded","false");
  $("welcome").classList.add("hidden");$("roomHeader").classList.remove("hidden");
  $("messages").classList.remove("hidden");$("composerWrap").classList.remove("hidden");
  $("shell").classList.add("room-open");refreshRoomHeader();renderChats();
@@ -904,6 +1013,7 @@ function closeChat(){saveDraft();setTyping(false);activeChat=null;messages=[];ca
  if(typingTicker)clearInterval(typingTicker);typingTicker=null;typingDocs=[];
  delete $("roomStatus").dataset.typing;
  stopCallLog();
+ $("emojiRow").classList.add("hidden");$("emojiBtn").setAttribute("aria-expanded","false");
  $("shell").classList.remove("room-open");$("roomHeader").classList.add("hidden");
  $("messages").classList.add("hidden");$("composerWrap").classList.add("hidden");
  $("welcome").classList.remove("hidden");renderChats()}
@@ -1033,6 +1143,29 @@ $("chatSearchInput").addEventListener("input",e=>{
 $("chatSearchPrev").onclick=()=>jumpToChatSearchMatch(chatSearchIndex-1);
 $("chatSearchNext").onclick=()=>jumpToChatSearchMatch(chatSearchIndex+1);
 $("chatSearchOlder").onclick=()=>{msgLimit+=100;listenMessages()};
+/* Large emoji-only messages: 1-3 emoji (incl. ZWJ sequences, skin tones,
+   VS16, flags, keycaps) and nothing else. Mixed text stays a bubble. */
+const EMOJI_UNIT=/^(?:\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|(?![©®™])\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?)*)/u;
+function isEmojiOnly(text){
+ let rest=String(text||"").trim();if(!rest)return false;
+ let count=0;
+ while(rest){const m=rest.match(EMOJI_UNIT);if(!m)return false;
+  count++;if(count>3)return false;
+  rest=rest.slice(m[0].length).replace(/^\s+/,"")}
+ return count>=1}
+/* Composer emoji row: inserts at the textarea cursor. */
+const COMPOSER_EMOJIS=["😀","😂","🥰","😍","😊","🙏","👍","❤️","🔥","🎉","😢","😮","😡","👏","💪","🌸"];
+$("emojiRow").innerHTML=COMPOSER_EMOJIS.map(em=>
+ `<button type="button" data-emoji-insert="${em}" aria-label="${em} ထည့်ရန်">${em}</button>`).join("");
+$("emojiBtn").onclick=()=>{const row=$("emojiRow"),open=row.classList.toggle("hidden")===false;
+ $("emojiBtn").setAttribute("aria-expanded",String(open));
+ if(open)$("messageInput").focus()};
+$("emojiRow").querySelectorAll("[data-emoji-insert]").forEach(b=>b.onclick=()=>{
+ const t=$("messageInput"),em=b.dataset.emojiInsert;
+ const start=t.selectionStart??t.value.length,end=t.selectionEnd??t.value.length;
+ t.value=t.value.slice(0,start)+em+t.value.slice(end);
+ const pos=start+em.length;t.focus();t.setSelectionRange(pos,pos);
+ t.dispatchEvent(new Event("input",{bubbles:true}))});
 function renderMessages(hasMore){const box=$("messages");if(!activeChat)return;
  const nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<160;
  const prevHeight=box.scrollHeight,prevTop=box.scrollTop;
@@ -1043,7 +1176,7 @@ function renderMessages(hasMore){const box=$("messages");if(!activeChat)return;
  const items=[...messages.map(m=>({m,ms:tsMs(m.createdAt)||Date.now()})),
   ...callLog.map(c=>({call:callEntryInfo(c)})).filter(x=>x.call).map(x=>({call:x.call,ms:x.call.ms}))]
   .sort((a,b)=>a.ms-b.ms);
- items.forEach(item=>{const ms=item.ms;
+ items.forEach((item,itemIdx)=>{const ms=item.ms;
   const day=dayLabel(ms);if(day!==lastDay){html+=`<div class="day-label">${esc(day)}</div>`;lastDay=day;lastSender=""}
   if(item.call){const ci=item.call;lastSender="";
    html+=`<div class="call-log ${ci.missed?"missed":""}" title="${ci.outgoing?"ထွက်သွားသော ခေါ်ဆိုမှု":"ဝင်လာသော ခေါ်ဆိုမှု"}"><span class="cl-ico">${ci.video?"▣":"☎"}${ci.outgoing?"↗":"↙"}</span><span>${esc(ci.label)}</span><span class="cl-time">${myTime(ms)}</span></div>`;
@@ -1052,6 +1185,9 @@ function renderMessages(hasMore){const box=$("messages");if(!activeChat)return;
   const mine=m.senderId===currentUser.uid;
   const grouped=m.senderId===lastSender&&ms-lastMs<5*60000;
   lastSender=m.senderId;lastMs=ms;
+  const nextItem=items[itemIdx+1];
+  const joinBottom=!!(nextItem&&nextItem.m&&nextItem.m.senderId===m.senderId
+   &&nextItem.ms-ms<5*60000&&dayLabel(nextItem.ms)===day);
   const sender=users.find(u=>u.uid===m.senderId);
   const senderName=sender?.displayName||sender?.username||"အဖွဲ့ဝင်";
   const deleted=!!m.deletedAt;
@@ -1066,15 +1202,17 @@ function renderMessages(hasMore){const box=$("messages");if(!activeChat)return;
    const seen=others.filter(id=>(m.seenBy||[]).includes(id)).length;
    const delivered=others.filter(id=>(m.deliveredTo||[]).includes(id)).length;
    receipt=m._pending?"ပို့နေသည်…"
-    :activeChat.type==="group"&&seen>0?`✓✓ ကြည့်ပြီး ${myDigits(seen)} ဦး`
-    :seen>0?"✓✓ ကြည့်ပြီး":delivered>0?"✓✓ ရောက်ပြီး":"✓ ပို့ပြီး"}
+    :activeChat.type==="group"&&seen>0?`ဖတ်ပြီး ${myDigits(seen)} ဦး`
+    :seen>0?"ဖတ်ပြီး":delivered>0?"ရောက်ပြီး":"ပို့ပြီး"}
   const isSearchHit=searchIds.includes(m.id);
   const isSearchCurrent=isSearchHit
    &&searchIds[Math.min(chatSearchIndex,searchIds.length-1)]===m.id;
   const imgUrl=deleted?"":safeChatImage(m);
   const caption=m.type==="image"?(m.text===PHOTO_PLACEHOLDER?"":(m.text||"")):shown;
-  html+=`<div class="bubble-row ${mine?"mine":""} ${grouped?"grouped":""}">
-   ${!mine?(grouped?'<div class="row-avatar spacer"></div>':avatarHtml(senderName,sender?.photoUrl,"row-avatar")):""}
+  const emojiOnly=!deleted&&!imgUrl&&!m.replyToText&&isEmojiOnly(caption);
+  const showCaption=!joinBottom||!!receipt;
+  html+=`<div class="bubble-row ${mine?"mine":""} ${grouped?"grouped join-top":""} ${joinBottom?"join-bottom":""}">
+   ${!mine&&activeChat.type==="group"?(grouped?'<div class="row-avatar spacer"></div>':avatarHtml(senderName,sender?.photoUrl,"row-avatar")):""}
    <div class="bubble-wrap ${isSearchHit?"search-hit":""} ${isSearchCurrent?"search-current":""}" data-wrap="${esc(m.id)}"${m._pending?' style="opacity:.65"':""}>
     ${!deleted?`<div class="msg-actions">
       <button data-act="reply" data-id="${esc(m.id)}" title="ပြန်ဖြေရန်" aria-label="ပြန်ဖြေရန်">↩</button>
@@ -1084,17 +1222,16 @@ function renderMessages(hasMore){const box=$("messages");if(!activeChat)return;
       <button data-act="delete" data-id="${esc(m.id)}" title="ဖျက်ရန်" aria-label="ဖျက်ရန်">🗑</button>`:""}
      </div>`:""}
     ${emojiFor===m.id?`<div class="emoji-bar" role="group" aria-label="တုံ့ပြန်မှု ရွေးရန်">${EMOJIS.map(em=>`<button data-pick="${esc(m.id)}" data-emoji="${em}" aria-label="${esc(REACTION_LABELS[em]||em)}${reactions[currentUser.uid]===em?" (ရွေးထားသည်)":""}" title="${esc(REACTION_LABELS[em]||em)}">${em}</button>`).join("")}</div>`:""}
-    <div class="bubble">
+    <div class="bubble${emojiOnly?" emoji-only":""}">
      ${!mine&&activeChat.type==="group"&&!grouped?`<div class="sender-name">${esc(senderName)}</div>`:""}
      ${m.replyToText&&!deleted?`<button type="button" class="reply-quote" data-quote="${esc(m.replyToMessageId||"")}" aria-label="မူရင်း message သို့ သွားရန်">↪ ${esc(m.replyToText)}</button>`:""}
      ${imgUrl?`<img class="msg-img" src="${esc(imgUrl)}" alt="${esc(caption||"ဓာတ်ပုံ")}" data-photo="${esc(m.id)}" ${m.imageWidth&&m.imageHeight?`width="${m.imageWidth}" height="${m.imageHeight}"`:""} loading="lazy">`:""}
      ${deleted?`<span style="opacity:.65;font-style:italic">${esc(shown)}</span>`
        :caption?`<span>${linkifyHtml(caption)}</span>`
        :imgUrl?"":`<span>${esc(shown)}</span>`}${m.editedAt&&!deleted?' <span style="opacity:.6;font-size:11px">(ပြင်ထားသည်)</span>':""}
-     <div class="bubble-time">${myTime(ms)}</div>
     </div>
     ${chips?`<div class="reactions">${chips}</div>`:""}
-    ${receipt?`<div class="receipt">${receipt}</div>`:""}
+    ${showCaption?`<div class="msg-caption">${myTime(ms)}${receipt?" · "+receipt:""}</div>`:""}
    </div></div>`});
  if(!items.length)html+='<div style="margin:auto;color:var(--muted);font-size:13px;text-align:center;padding:30px">Message မရှိသေးပါ။<br>ပထမဆုံး message ပို့လိုက်ပါ။</div>';
  box.innerHTML=html;
@@ -1163,7 +1300,7 @@ function renderTyping(){if(!activeChat)return;const now=Date.now();
  const names=typingDocs.filter(d=>d.id!==currentUser.uid&&now-tsMs(d.data.updatedAt)<10000)
   .map(d=>{const u=users.find(x=>x.uid===d.id);return u?.displayName||u?.username||"တစ်ယောက်"});
  const st=$("roomStatus");
- if(names.length){st.dataset.typing="1";st.textContent=names.join(", ")+" စာရိုက်နေသည်…"}
+ if(names.length){st.dataset.typing="1";st.classList.remove("online");st.classList.add("typing");st.textContent=names.join(", ")+" စာရိုက်နေသည်…"}
  else{delete st.dataset.typing;refreshRoomHeader()}}
 function listenTyping(){if(typingUnsub)typingUnsub();
  if(typingTicker)clearInterval(typingTicker);
@@ -1358,7 +1495,7 @@ $("newChat").onclick=()=>{openModal("စကားဝိုင်းအသစ်"
    const sub=[usernameLabel(u),u.status||pres].filter(Boolean).join(" · ");
    return groupMode
    ?`<label class="check-row"><input type="checkbox" data-check="${esc(u.uid)}" ${selected.has(u.uid)?"checked":""}>${avatarWithPresence(u.displayName||u.username,u.photoUrl,u.uid)}<div class="chat-meta"><div class="chat-name">${esc(u.displayName||u.username||"မိသားစုဝင်")}</div><div class="chat-preview">${esc(sub)}</div></div></label>`
-   :`<button class="check-row" data-person="${esc(u.uid)}">${avatarWithPresence(u.displayName||u.username,u.photoUrl,u.uid)}<div class="chat-meta"><div class="chat-name">${esc(u.displayName||u.username||"မိသားစုဝင်")}</div><div class="chat-preview">${esc(sub)}${u.bio?" · "+esc(u.bio):""}</div></div><span style="color:var(--gold);font-weight:700;font-size:12px">Message →</span></button>`}).join("")
+   :`<button class="check-row" data-person="${esc(u.uid)}">${avatarWithPresence(u.displayName||u.username,u.photoUrl,u.uid)}<div class="chat-meta"><div class="chat-name">${esc(u.displayName||u.username||"မိသားစုဝင်")}</div><div class="chat-preview">${esc(sub)}${u.bio?" · "+esc(u.bio):""}</div></div><span style="color:var(--accent);font-weight:700;font-size:12px">Message →</span></button>`}).join("")
    :`<div class="hint">${q?"ရှာဖွေမှုနှင့် ကိုက်ညီသူ မရှိပါ။":"အခြား အကောင့်များ မရှိသေးပါ။ အရင်ဆုံး အကောင့်ဖွင့်ခိုင်းပါ။"}</div>`;
   document.querySelectorAll("[data-person]").forEach(b=>b.onclick=()=>createDirect(b.dataset.person));
   document.querySelectorAll("[data-check]").forEach(c=>c.onchange=()=>{
@@ -1534,7 +1671,7 @@ $("meAvatar").onclick=()=>{if(!profile)return;
  const joined=tsMs(profile.createdAt);
  openModal("ကိုယ်ရေးအချက်အလက်",`
   <div style="text-align:center;margin-bottom:6px"><div id="profileAvatar" style="display:inline-block">${avatarHtml(profile.displayName||profile.username,profile.photoUrl)}</div>
-  <div><label class="hint" style="cursor:pointer;color:var(--gold);font-weight:700">📷 ဓာတ်ပုံ ပြောင်းရန်<input type="file" id="photoInput" accept="image/*" class="hidden"></label>
+  <div><label class="hint" style="cursor:pointer;color:var(--accent);font-weight:700">📷 ဓာတ်ပုံ ပြောင်းရန်<input type="file" id="photoInput" accept="image/*" class="hidden"></label>
   ${profile.photoUrl?' <button type="button" class="hint" id="removePhotoBtn" style="color:var(--red);font-weight:700;cursor:pointer">ဓာတ်ပုံ ဖယ်ရှားရန်</button>':""}</div>
   <div class="me-id">${esc(usernameLabel(profile))}</div>
   ${joined?`<div class="hint">စတင်သုံးစွဲသည့်ရက် · ${esc(myDate(joined,true))}</div>`:""}</div>
@@ -1568,7 +1705,7 @@ $("meAvatar").onclick=()=>{if(!profile)return;
  let pendingPhoto=null,removePhoto=false;
  $("photoInput").onchange=async e=>{const file=e.target.files[0];if(!file)return;
   try{pendingPhoto=await resizePhoto(file);removePhoto=false;body.dataset.dirty="1";
-   $("profileAvatar").innerHTML=`<img src="${URL.createObjectURL(pendingPhoto)}" style="width:84px;height:84px;border-radius:50%;object-fit:cover;border:2px solid var(--gold)">`}
+   $("profileAvatar").innerHTML=`<img src="${URL.createObjectURL(pendingPhoto)}" style="width:84px;height:84px;border-radius:50%;object-fit:cover;border:2px solid var(--accent)">`}
   catch(_){$("modalMessage").textContent="ဓာတ်ပုံ ဖတ်၍ မရပါ။ အခြားပုံ ရွေးပါ။"}};
  const removeBtn=$("removePhotoBtn");
  if(removeBtn)removeBtn.onclick=()=>{removePhoto=true;pendingPhoto=null;

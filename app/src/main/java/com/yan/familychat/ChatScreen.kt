@@ -43,7 +43,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddReaction
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.CallMade
 import androidx.compose.material.icons.filled.CallMissed
@@ -58,6 +57,9 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Logout
@@ -114,9 +116,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-// Family Chat identity: deep navy + antique gold on warm ivory (light) /
-// deep navy (dark). Every Material token is set explicitly so no default
-// purple-grey leaks into either scheme.
+// Mockup chat screen: white surface, chevron back, avatar + bold name +
+// green online status, dark-grey call icons, hairline divider.
 
 // Chat screen and its thread helpers, extracted from MainActivity.kt
 // (Task 1 refactor, no behaviour change). Message bubble, composer and
@@ -157,12 +158,12 @@ private fun CallLogEntryRow(call: FamilyCall, uid: String) {
         else -> Icons.Default.CallReceived
     }
     val tint = if (label.missed) MaterialTheme.colorScheme.error
-    else MaterialTheme.colorScheme.secondary
+    else MaterialTheme.colorScheme.onSurfaceVariant
     Box(
         Modifier.fillMaxWidth().padding(vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
-        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceVariant) {
             Row(
                 Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -895,10 +896,13 @@ internal fun ChatScreen(
     val peerUser = usersById[chat.memberIds.firstOrNull { it != uid }]
     val peerPresenceMillis = peerUser?.let { presenceByUid[it.uid] } ?: 0L
     val peerPresence = presenceLabel(peerPresenceMillis, hideLastSeen, presenceTick)
+    val peerOnline = chat.type == "direct" &&
+        isOnlineNow(peerPresenceMillis, presenceTick) && !hideLastSeen
     val headerSubtitle = when {
         othersTyping.isNotEmpty() -> "ရိုက်နေသည်…"
         chat.type == "group" ->
             "အဖွဲ့ဝင် ${burmeseDigits(chat.memberIds.size.toString())} ဦး · အချက်အလက် ကြည့်ရန် နှိပ်ပါ"
+        peerOnline -> "အွန်လိုင်း"
         peerPresence.isNotBlank() -> peerPresence
         !peerUser?.username.isNullOrBlank() -> "@${peerUser?.username}"
         else -> ""
@@ -1080,7 +1084,7 @@ internal fun ChatScreen(
                                 photoUrl = peerPhotoUrl,
                                 name = title,
                                 seed = peerUser?.uid ?: chat.id,
-                                size = 40.dp,
+                                size = 44.dp,
                                 isGroup = chat.type == "group"
                             )
                             if (chat.type == "direct") {
@@ -1095,20 +1099,23 @@ internal fun ChatScreen(
                                 title,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 fontWeight = FontWeight.Bold,
-                                style = MaterialTheme.typography.titleMedium,
+                                fontSize = 17.sp,
+                                lineHeight = 24.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             if (headerSubtitle.isNotEmpty()) {
                                 Text(
                                     headerSubtitle,
-                                    color = if (othersTyping.isNotEmpty()) {
+                                    color = if (othersTyping.isNotEmpty() || peerOnline) {
                                         MaterialTheme.colorScheme.tertiary
                                     } else {
                                         MaterialTheme.colorScheme.onSurfaceVariant
                                     },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 1
+                                    fontSize = 13.sp,
+                                    lineHeight = 20.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -1116,7 +1123,12 @@ internal fun ChatScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "နောက်သို့ ပြန်ရန်")
+                        Icon(
+                            Icons.Default.KeyboardArrowLeft,
+                            contentDescription = "နောက်သို့ ပြန်ရန်",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(30.dp)
+                        )
                     }
                 },
                 actions = {
@@ -1126,17 +1138,26 @@ internal fun ChatScreen(
                     }) {
                         Icon(
                             Icons.Default.Search,
-                            contentDescription = "ဒီ Chat ထဲတွင် ရှာရန်"
+                            contentDescription = "ဒီ Chat ထဲတွင် ရှာရန်",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     // Calls are 1-to-1 only; hide the buttons in group chats
                     // instead of erroring after a tap.
                     if (chat.type == "direct") {
                         IconButton(onClick = { onStartCall("audio") }) {
-                            Icon(Icons.Default.Call, contentDescription = "အသံ ခေါ်ဆိုရန်")
+                            Icon(
+                                Icons.Outlined.Call,
+                                contentDescription = "အသံ ခေါ်ဆိုရန်",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                         IconButton(onClick = { onStartCall("video") }) {
-                            Icon(Icons.Default.VideoCall, contentDescription = "Video ခေါ်ဆိုရန်")
+                            Icon(
+                                Icons.Outlined.Videocam,
+                                contentDescription = "Video ခေါ်ဆိုရန်",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 },
@@ -1150,16 +1171,31 @@ internal fun ChatScreen(
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
+                        TextField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             singleLine = true,
-                            shape = RoundedCornerShape(24.dp),
-                            placeholder = { Text("ဖွင့်ထားသော message များထဲတွင်သာ ရှာရန်") },
-                            leadingIcon = {
-                                Icon(Icons.Default.Search, contentDescription = null)
-                            }
+                            shape = RoundedCornerShape(50),
+                            textStyle = MaterialTheme.typography.bodyLarge,
+                            placeholder = {
+                                Text(
+                                    "ရှာဖွေရန်",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            },
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor =
+                                    MaterialTheme.colorScheme.surfaceVariant,
+                                unfocusedContainerColor =
+                                    MaterialTheme.colorScheme.surfaceVariant,
+                                focusedIndicatorColor = Color.Transparent,
+                                unfocusedIndicatorColor = Color.Transparent,
+                                cursorColor = MaterialTheme.colorScheme.primary,
+                                focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                unfocusedTextColor = MaterialTheme.colorScheme.onSurface
+                            )
                         )
                         IconButton(
                             onClick = { jumpToSearchMatch(searchMatchIndex - 1) },
@@ -1214,6 +1250,7 @@ internal fun ChatScreen(
                     }
                 }
             }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
           }
         },
         bottomBar = {
@@ -1414,10 +1451,7 @@ internal fun ChatScreen(
                     ) {
                         Surface(
                             color = MaterialTheme.colorScheme.errorContainer,
-                            shape = RoundedCornerShape(
-                                topStart = 18.dp, topEnd = 18.dp,
-                                bottomEnd = 4.dp, bottomStart = 18.dp
-                            ),
+                            shape = RoundedCornerShape(18.dp),
                             modifier = Modifier.widthIn(max = 300.dp)
                         ) {
                             Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) {
@@ -1473,12 +1507,8 @@ internal fun ChatScreen(
                                 )
                             }
                             Surface(
-                                color = MaterialTheme.colorScheme.surface,
-                                shape = RoundedCornerShape(
-                                    topStart = 6.dp, topEnd = 18.dp,
-                                    bottomEnd = 18.dp, bottomStart = 4.dp
-                                ),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                shape = RoundedCornerShape(18.dp)
                             ) {
                                 TypingDots()
                             }

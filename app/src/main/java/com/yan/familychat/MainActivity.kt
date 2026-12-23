@@ -114,89 +114,94 @@ import kotlinx.coroutines.sync.withLock
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-// Family Chat identity: deep navy + antique gold on warm ivory (light) /
-// deep navy (dark). Every Material token is set explicitly so no default
-// purple-grey leaks into either scheme.
+// Family Chat identity (Yan mockup): white + #2563EB blue in light mode,
+// dark blue-grey + #3B82F6 in dark mode. Navy/gold below remain only for
+// mockup-silent surfaces (app icon, auth header, call screens). Every
+// Material token is set explicitly so no default purple-grey leaks in.
 internal val Navy = Color(0xFF17324D)
 internal val Gold = Color(0xFFE3B341)
 private val DeepNavy = Color(0xFF0C1622)
 
 private val LightScheme = lightColorScheme(
-    primary = Color(0xFF17324D),
+    // Yan mockup tokens: white background, #2563EB accent, #F3F4F6
+    // incoming bubbles/inputs, #111827 text, #4B5563 secondary text.
+    primary = Color(0xFF2563EB),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFD3E0EE),
-    onPrimaryContainer = Color(0xFF0B2239),
-    inversePrimary = Color(0xFFA9C6E8),
-    secondary = Color(0xFF8A6414),
+    primaryContainer = Color(0xFFDBEAFE),
+    onPrimaryContainer = Color(0xFF1D4ED8),
+    inversePrimary = Color(0xFF93C5FD),
+    secondary = Color(0xFF4B5563),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFF3E2B3),
-    onSecondaryContainer = Color(0xFF3D2C05),
-    tertiary = Color(0xFF1F6F5B),
+    secondaryContainer = Color(0xFFE5E7EB),
+    onSecondaryContainer = Color(0xFF111827),
+    tertiary = Color(0xFF15803D),
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFCDE8DD),
-    onTertiaryContainer = Color(0xFF07392C),
-    background = Color(0xFFF6F3EC),
-    onBackground = Color(0xFF1C2733),
-    surface = Color(0xFFFFFDF8),
-    onSurface = Color(0xFF1C2733),
-    surfaceVariant = Color(0xFFE7E0D2),
-    onSurfaceVariant = Color(0xFF4E5A66),
-    surfaceTint = Color(0xFF17324D),
-    inverseSurface = Color(0xFF24384C),
-    inverseOnSurface = Color(0xFFF2EEE3),
+    tertiaryContainer = Color(0xFFDCFCE7),
+    onTertiaryContainer = Color(0xFF14532D),
+    background = Color(0xFFFFFFFF),
+    onBackground = Color(0xFF111827),
+    surface = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF111827),
+    surfaceVariant = Color(0xFFF3F4F6),
+    onSurfaceVariant = Color(0xFF4B5563),
+    surfaceTint = Color(0xFF2563EB),
+    inverseSurface = Color(0xFF111827),
+    inverseOnSurface = Color(0xFFF9FAFB),
     error = Color(0xFFB3261E),
     onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFF9DEDC),
     onErrorContainer = Color(0xFF410E0B),
-    outline = Color(0xFF7A8694),
-    outlineVariant = Color(0xFFC9C2B2),
+    outline = Color(0xFF9CA3AF),
+    outlineVariant = Color(0xFFE5E7EB),
     scrim = Color(0xFF000000),
-    surfaceBright = Color(0xFFFFFDF8),
-    surfaceDim = Color(0xFFE3DCCB),
+    surfaceBright = Color(0xFFFFFFFF),
+    surfaceDim = Color(0xFFF3F4F6),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFFBF8F0),
-    surfaceContainer = Color(0xFFF3EEE1),
-    surfaceContainerHigh = Color(0xFFECE4D3),
-    surfaceContainerHighest = Color(0xFFE5DCC8)
+    surfaceContainerLow = Color(0xFFF9FAFB),
+    surfaceContainer = Color(0xFFF3F4F6),
+    surfaceContainerHigh = Color(0xFFE5E7EB),
+    surfaceContainerHighest = Color(0xFFD1D5DB)
 )
 
 private val DarkScheme = darkColorScheme(
-    primary = Color(0xFFA9C6E8),
-    onPrimary = Color(0xFF0B2239),
-    primaryContainer = Color(0xFF274A6B),
-    onPrimaryContainer = Color(0xFFD3E0EE),
-    inversePrimary = Color(0xFF17324D),
-    secondary = Color(0xFFE3B341),
-    onSecondary = Color(0xFF3D2C05),
-    secondaryContainer = Color(0xFF5C470E),
-    onSecondaryContainer = Color(0xFFF3E2B3),
-    tertiary = Color(0xFF8FD0BC),
-    onTertiary = Color(0xFF07392C),
-    tertiaryContainer = Color(0xFF17503F),
-    onTertiaryContainer = Color(0xFFCDE8DD),
-    background = Color(0xFF0C1622),
-    onBackground = Color(0xFFE4EAF1),
-    surface = Color(0xFF12202F),
-    onSurface = Color(0xFFE4EAF1),
-    surfaceVariant = Color(0xFF2A3A4A),
-    onSurfaceVariant = Color(0xFFB9C6D2),
-    surfaceTint = Color(0xFFA9C6E8),
-    inverseSurface = Color(0xFFE4EAF1),
-    inverseOnSurface = Color(0xFF1C2733),
+    // Dark equivalents of the mockup tokens: near-black blue-grey
+    // background, #1F2937 incoming bubbles/inputs, #3B82F6 accent.
+    primary = Color(0xFF3B82F6),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFF1E3A5F),
+    onPrimaryContainer = Color(0xFFBFDBFE),
+    inversePrimary = Color(0xFF2563EB),
+    secondary = Color(0xFF9CA3AF),
+    onSecondary = Color(0xFF111827),
+    secondaryContainer = Color(0xFF1F2937),
+    onSecondaryContainer = Color(0xFFF9FAFB),
+    tertiary = Color(0xFF4ADE80),
+    onTertiary = Color(0xFF052E16),
+    tertiaryContainer = Color(0xFF14532D),
+    onTertiaryContainer = Color(0xFFDCFCE7),
+    background = Color(0xFF0B1220),
+    onBackground = Color(0xFFF9FAFB),
+    surface = Color(0xFF111827),
+    onSurface = Color(0xFFF9FAFB),
+    surfaceVariant = Color(0xFF1F2937),
+    onSurfaceVariant = Color(0xFF9CA3AF),
+    surfaceTint = Color(0xFF3B82F6),
+    inverseSurface = Color(0xFFF9FAFB),
+    inverseOnSurface = Color(0xFF111827),
     error = Color(0xFFF2B8B5),
     onError = Color(0xFF601410),
     errorContainer = Color(0xFF8C1D18),
     onErrorContainer = Color(0xFFF9DEDC),
-    outline = Color(0xFF7E93A6),
-    outlineVariant = Color(0xFF3A4C5E),
+    outline = Color(0xFF6B7280),
+    outlineVariant = Color(0xFF374151),
     scrim = Color(0xFF000000),
-    surfaceBright = Color(0xFF1D3042),
-    surfaceDim = Color(0xFF0C1622),
-    surfaceContainerLowest = Color(0xFF08101A),
-    surfaceContainerLow = Color(0xFF101E2C),
-    surfaceContainer = Color(0xFF142635),
-    surfaceContainerHigh = Color(0xFF1A2F42),
-    surfaceContainerHighest = Color(0xFF21394F)
+    surfaceBright = Color(0xFF1F2937),
+    surfaceDim = Color(0xFF0B1220),
+    surfaceContainerLowest = Color(0xFF070D18),
+    surfaceContainerLow = Color(0xFF0F172A),
+    surfaceContainer = Color(0xFF111827),
+    surfaceContainerHigh = Color(0xFF1F2937),
+    surfaceContainerHighest = Color(0xFF374151)
 )
 
 // Burmese script needs taller line boxes than Latin defaults (~1.55x).
@@ -215,7 +220,7 @@ private val FamilyTypography = Typography(
     bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 19.sp),
     labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium),
     labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium),
-    labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium)
+    labelSmall = TextStyle(fontSize = 12.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium)
 )
 
 private val FamilyShapes = Shapes(
@@ -1562,33 +1567,66 @@ private fun FamilyChatApp(
     }
     val totalUnread = visibleChats.sumOf { unreadCounts[it.id] ?: 0 }
     val ownUser = usersById[uid]
+    var showCreateMenu by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
-                    Column {
-                        Text(
-                            "Family Chat",
-                            fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            ownUser?.let { "${it.displayName} · @${it.username}" } ?: "မိသားစုအတွက်",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    // Mockup: big bold title, nothing else on the left.
+                    Text(
+                        "Family Chat",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 28.sp,
+                        lineHeight = 36.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        modifier = Modifier.padding(start = 4.dp)
+                    )
                 },
                 actions = {
-                    IconButton(onClick = { showNewChat = true }) {
-                        Icon(Icons.Default.Add, contentDescription = "Chat အသစ် စတင်ရန်")
-                    }
-                    IconButton(onClick = { showNewGroup = true }) {
-                        Icon(Icons.Default.GroupAdd, contentDescription = "အဖွဲ့အသစ် ဖွဲ့ရန်")
+                    // Mockup: one circular light-blue + button. It opens
+                    // the existing new-chat / new-group flows.
+                    Box(Modifier.padding(end = 12.dp)) {
+                        FilledIconButton(
+                            onClick = { showCreateMenu = true },
+                            modifier = Modifier.size(48.dp),
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.primary
+                            )
+                        ) {
+                            Icon(
+                                Icons.Default.Add,
+                                contentDescription = "အသစ် စတင်ရန်",
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showCreateMenu,
+                            onDismissRequest = { showCreateMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Chat အသစ် စတင်ရန်") },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Chat, contentDescription = null)
+                                },
+                                onClick = {
+                                    showCreateMenu = false
+                                    showNewChat = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("အဖွဲ့အသစ် ဖွဲ့ရန်") },
+                                leadingIcon = {
+                                    Icon(Icons.Default.GroupAdd, contentDescription = null)
+                                },
+                                onClick = {
+                                    showCreateMenu = false
+                                    showNewGroup = true
+                                }
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -1604,7 +1642,10 @@ private fun FamilyChatApp(
                     icon = {
                         BadgedBox(badge = {
                             if (totalUnread > 0) {
-                                Badge(containerColor = Gold, contentColor = Navy) {
+                                Badge(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                ) {
                                     Text(if (totalUnread >= 40) "၄၀+" else burmeseDigits(totalUnread.toString()))
                                 }
                             }
@@ -1612,25 +1653,53 @@ private fun FamilyChatApp(
                             Icon(Icons.Default.Chat, contentDescription = null)
                         }
                     },
-                    label = { Text("စကားဝိုင်းများ") }
+                    label = { Text("စကားဝိုင်းများ") },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 )
                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
                     icon = { Icon(Icons.Default.Groups, contentDescription = null) },
-                    label = { Text("မိသားစုဝင်များ") }
+                    label = { Text("မိသားစုဝင်များ") },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 )
                 NavigationBarItem(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
                     icon = { Icon(Icons.Default.Person, contentDescription = null) },
-                    label = { Text("ကိုယ်ရေးအချက်အလက်") }
+                    label = { Text("ကိုယ်ရေးအချက်အလက်") },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 )
                 NavigationBarItem(
                     selected = selectedTab == 3,
                     onClick = { selectedTab = 3 },
                     icon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                    label = { Text("ဆက်တင်များ") }
+                    label = { Text("ဆက်တင်များ") },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 )
             }
         },
@@ -1642,7 +1711,7 @@ private fun FamilyChatApp(
                 SearchField(
                     value = chatSearch,
                     onValueChange = { chatSearch = it },
-                    placeholder = "Chat ရှာရန်",
+                    placeholder = "ရှာဖွေရန်",
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                 )
                 LazyColumn(Modifier.fillMaxSize()) {
@@ -1712,10 +1781,6 @@ private fun FamilyChatApp(
                                         }
                                 }
                             }
-                        )
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = 84.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                         )
                     }
                 }
@@ -1875,7 +1940,8 @@ private fun IncomingCallScreen(
                         photoUrl = callerPhotoUrl,
                         name = callerName,
                         seed = callerSeed,
-                        size = 148.dp
+                        size = 148.dp,
+                        mockupStyle = false
                     )
                 }
             }
@@ -1938,14 +2004,22 @@ private fun SearchField(
     placeholder: String,
     modifier: Modifier = Modifier
 ) {
-    OutlinedTextField(
+    // Mockup: plain pill field on #F3F4F6 (surfaceVariant), no outline,
+    // no leading icon; the clear button stays once text is typed.
+    TextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().heightIn(min = 52.dp),
         singleLine = true,
-        shape = RoundedCornerShape(28.dp),
-        placeholder = { Text(placeholder) },
-        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+        shape = RoundedCornerShape(50),
+        textStyle = MaterialTheme.typography.bodyLarge,
+        placeholder = {
+            Text(
+                placeholder,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        },
         trailingIcon = if (value.isNotEmpty()) {
             {
                 IconButton(onClick = { onValueChange("") }) {
@@ -1953,9 +2027,16 @@ private fun SearchField(
                 }
             }
         } else null,
-        colors = OutlinedTextFieldDefaults.colors(
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        colors = TextFieldDefaults.colors(
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent,
+            cursorColor = MaterialTheme.colorScheme.primary,
+            focusedTextColor = MaterialTheme.colorScheme.onSurface,
+            unfocusedTextColor = MaterialTheme.colorScheme.onSurface
         )
     )
 }
@@ -1985,11 +2066,11 @@ private fun ConversationRow(
         Row(
             Modifier.fillMaxWidth()
                 .combinedClickable(onClick = onClick, onLongClick = { menuExpanded = true })
-                .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+                .padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box {
-                AvatarImage(photoUrl = photoUrl, name = title, seed = seed, size = 52.dp, isGroup = isGroup)
+                AvatarImage(photoUrl = photoUrl, name = title, seed = seed, size = 56.dp, isGroup = isGroup)
                 if (online) {
                     Box(
                         Modifier.align(Alignment.BottomEnd).size(14.dp)
@@ -2007,7 +2088,7 @@ private fun ConversationRow(
                         Icon(
                             Icons.Default.PushPin,
                             contentDescription = "ထိပ်တွင် ထားထားသည်",
-                            tint = MaterialTheme.colorScheme.secondary,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(Modifier.width(4.dp))
@@ -2015,7 +2096,7 @@ private fun ConversationRow(
                     Text(
                         title,
                         color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.bodyLarge,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -2024,12 +2105,11 @@ private fun ConversationRow(
                 }
                 Text(
                     preview,
-                    color = when {
-                        isDraft -> MaterialTheme.colorScheme.tertiary
-                        unreadCount > 0 && !muted -> MaterialTheme.colorScheme.onSurface
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (isDraft) MaterialTheme.colorScheme.tertiary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontSize = 15.sp, lineHeight = 23.sp
+                    ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     fontWeight = if (isDraft || (unreadCount > 0 && !muted)) {
@@ -2043,9 +2123,7 @@ private fun ConversationRow(
                     Text(
                         timestamp,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (unreadCount > 0 && !muted) MaterialTheme.colorScheme.secondary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = if (unreadCount > 0 && !muted) FontWeight.Bold else FontWeight.Normal
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Row(
@@ -2062,16 +2140,19 @@ private fun ConversationRow(
                     }
                     if (unreadCount > 0) {
                         Box(
-                            Modifier.clip(CircleShape)
+                            Modifier.defaultMinSize(minWidth = 22.dp, minHeight = 22.dp)
+                                .clip(CircleShape)
                                 .background(
-                                    if (muted) MaterialTheme.colorScheme.surfaceVariant else Gold
+                                    if (muted) MaterialTheme.colorScheme.surfaceVariant
+                                    else MaterialTheme.colorScheme.primary
                                 )
-                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 if (unreadCount >= 40) "၄၀+" else burmeseDigits(unreadCount.toString()),
-                                color = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else Navy,
+                                color = if (muted) MaterialTheme.colorScheme.onSurfaceVariant
+                                else MaterialTheme.colorScheme.onPrimary,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold
                             )
@@ -2081,7 +2162,11 @@ private fun ConversationRow(
             }
             Box {
                 IconButton(onClick = { menuExpanded = true }) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "Chat ရွေးချယ်စရာများ")
+                    Icon(
+                        Icons.Default.MoreVert,
+                        contentDescription = "Chat ရွေးချယ်စရာများ",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                     DropdownMenuItem(
@@ -2127,7 +2212,7 @@ private fun ConversationRow(
 }
 
 /** Online = heartbeat within the last two minutes (60s heartbeat). */
-private fun isOnlineNow(lastSeenMillis: Long, nowMillis: Long): Boolean =
+internal fun isOnlineNow(lastSeenMillis: Long, nowMillis: Long): Boolean =
     lastSeenMillis > 0L && nowMillis - lastSeenMillis in -60_000..120_000
 
 /** Burmese presence line, or "" when unknown/hidden by the viewer. */
@@ -2431,10 +2516,19 @@ internal fun AvatarImage(
     name: String,
     seed: String = name,
     size: androidx.compose.ui.unit.Dp,
-    isGroup: Boolean = false
+    isGroup: Boolean = false,
+    // Mockup style: light-blue circle, blue initial (groups included).
+    // Call screens pass false to keep their navy/gold identity.
+    mockupStyle: Boolean = true
 ) {
     when {
-        isGroup -> Box(
+        photoUrl.isNotBlank() -> AsyncImage(
+            model = photoUrl,
+            contentDescription = name,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(size).clip(CircleShape)
+        )
+        isGroup && !mockupStyle -> Box(
             Modifier.size(size).clip(CircleShape).background(Navy),
             contentAlignment = Alignment.Center
         ) {
@@ -2445,21 +2539,21 @@ internal fun AvatarImage(
                 modifier = Modifier.size(size * 0.52f)
             )
         }
-        photoUrl.isNotBlank() -> AsyncImage(
-            model = photoUrl,
-            contentDescription = name,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.size(size).clip(CircleShape)
-        )
         else -> Box(
-            Modifier.size(size).clip(CircleShape).background(avatarColorFor(seed)),
+            Modifier.size(size).clip(CircleShape).background(
+                if (mockupStyle) MaterialTheme.colorScheme.primaryContainer
+                else avatarColorFor(seed)
+            ),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 name.trim().take(1).uppercase().ifBlank { "?" },
-                color = Color.White,
+                color = if (mockupStyle) MaterialTheme.colorScheme.primary
+                else Color.White,
                 fontWeight = FontWeight.Bold,
-                fontSize = (size.value * 0.4f).sp
+                fontSize = (size.value * 0.38f).sp,
+                // Generous line box so tall Burmese initials never clip.
+                lineHeight = (size.value * 0.62f).sp
             )
         }
     }
