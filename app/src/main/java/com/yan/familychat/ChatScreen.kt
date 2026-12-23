@@ -688,28 +688,8 @@ internal fun ChatScreen(
     }
     val messageListState = rememberLazyListState()
     var highlightedMessageId by remember { mutableStateOf<String?>(null) }
-    // Pop-in (Task 6): remember which message ids were already here so
-    // only arrivals while the chat is open animate — never history on
-    // first load, paging older messages, or scrolling.
-    var knownMessageIds by remember(chat.id) {
-        mutableStateOf<Set<String>?>(null)
-    }
-    var popInMessageIds by remember(chat.id) {
-        mutableStateOf<Set<String>>(emptySet())
-    }
-    LaunchedEffect(messages) {
-        val ids = messages.map { it.id }.toSet()
-        val known = knownMessageIds
-        if (known == null) {
-            if (ids.isNotEmpty()) knownMessageIds = ids
-        } else {
-            val fresh = ids - known
-            if (fresh.isNotEmpty()) {
-                popInMessageIds = fresh
-                knownMessageIds = known + ids
-            }
-        }
-    }
+    // Pop-in (Task 6): only arrivals while the chat is open animate.
+    val popInMessageIds = rememberPopInMessageIds(chat.id, messages)
     val loadOlderOffset = if (messages.size >= messageLimit) 1 else 0
     LaunchedEffect(messages.size, visibleCallEntries.size, othersTyping.isNotEmpty()) {
         if (timeline.isNotEmpty()) {
@@ -1544,4 +1524,37 @@ private fun TypingDots() {
             )
         }
     }
+}
+
+/**
+ * Ids of messages that arrived after the first load of this chat, so
+ * only they pop in (Task 6) — never history on first load, paging
+ * older messages, or scrolling. Kept out of ChatScreen so that
+ * composable stays small.
+ */
+@Composable
+private fun rememberPopInMessageIds(
+    chatId: String,
+    messages: List<FamilyChatMessage>
+): Set<String> {
+    var knownMessageIds by remember(chatId) {
+        mutableStateOf<Set<String>?>(null)
+    }
+    var popInMessageIds by remember(chatId) {
+        mutableStateOf<Set<String>>(emptySet())
+    }
+    LaunchedEffect(messages) {
+        val ids = messages.map { it.id }.toSet()
+        val known = knownMessageIds
+        if (known == null) {
+            if (ids.isNotEmpty()) knownMessageIds = ids
+        } else {
+            val fresh = ids - known
+            if (fresh.isNotEmpty()) {
+                popInMessageIds = fresh
+                knownMessageIds = known + ids
+            }
+        }
+    }
+    return popInMessageIds
 }

@@ -129,6 +129,52 @@ import kotlin.math.roundToInt
  * actions live in ChatScreen. Extracted from MainActivity.kt
  * (Task 1 refactor, no behaviour change).
  */
+
+/**
+ * Pop-in for a message that arrived while the chat was open (Task 6).
+ * ChatScreen decides which ids are arrivals; history never replays
+ * it, and the system reduce-motion setting turns it off entirely.
+ * Kept in its own composable so MessageBubble stays small.
+ */
+@Composable
+private fun Modifier.messagePopIn(
+    messageId: String,
+    animatePopIn: Boolean,
+    own: Boolean
+): Modifier {
+    val context = LocalContext.current
+    val popScale = remember(messageId) { Animatable(1f) }
+    val popAlpha = remember(messageId) { Animatable(1f) }
+    var popPlayed by remember(messageId) { mutableStateOf(false) }
+    // Keyed on animatePopIn too: ChatScreen marks arrivals in an
+    // effect after first composition, so the flag can turn true a
+    // frame later.
+    LaunchedEffect(messageId, animatePopIn) {
+        if (popPlayed) return@LaunchedEffect
+        val reduceMotion = runCatching {
+            android.provider.Settings.Global.getFloat(
+                context.contentResolver,
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f
+            ) == 0f
+        }.getOrDefault(false)
+        if (animatePopIn && !reduceMotion) {
+            popPlayed = true
+            popScale.snapTo(0.75f)
+            popAlpha.snapTo(0f)
+            launch { popAlpha.animateTo(1f, tween(160)) }
+            popScale.animateTo(
+                1f, tween(240, easing = FastOutSlowInEasing)
+            )
+        }
+    }
+    return graphicsLayer {
+        scaleX = popScale.value
+        scaleY = popScale.value
+        alpha = popAlpha.value
+        transformOrigin = TransformOrigin(if (own) 1f else 0f, 1f)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun MessageBubble(
@@ -166,42 +212,9 @@ internal fun MessageBubble(
 ) {
     var horizontalDrag by remember(message.id) { mutableFloatStateOf(0f) }
     var emojiReplayKey by remember(message.id) { mutableIntStateOf(0) }
-    // Pop-in (Task 6): only for messages that arrived while this chat
-    // was open (ChatScreen decides); history never replays it, and the
-    // system reduce-motion setting turns it off entirely.
-    val popContext = LocalContext.current
-    val popScale = remember(message.id) { Animatable(1f) }
-    val popAlpha = remember(message.id) { Animatable(1f) }
-    var popPlayed by remember(message.id) { mutableStateOf(false) }
-    // Keyed on animatePopIn too: ChatScreen marks arrivals in an effect
-    // after first composition, so the flag can turn true a frame later.
-    LaunchedEffect(message.id, animatePopIn) {
-        if (popPlayed) return@LaunchedEffect
-        val reduceMotion = runCatching {
-            android.provider.Settings.Global.getFloat(
-                popContext.contentResolver,
-                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f
-            ) == 0f
-        }.getOrDefault(false)
-        if (animatePopIn && !reduceMotion) {
-            popPlayed = true
-            popScale.snapTo(0.75f)
-            popAlpha.snapTo(0f)
-            launch { popAlpha.animateTo(1f, tween(160)) }
-            popScale.animateTo(
-                1f, tween(240, easing = FastOutSlowInEasing)
-            )
-        }
-    }
     Column(
-        Modifier.fillMaxWidth().graphicsLayer {
-            scaleX = popScale.value
-            scaleY = popScale.value
-            alpha = popAlpha.value
-            transformOrigin = TransformOrigin(
-                if (own) 1f else 0f, 1f
-            )
-        },
+        Modifier.fillMaxWidth()
+            .messagePopIn(message.id, animatePopIn, own),
         horizontalAlignment = if (own) Alignment.End else Alignment.Start
     ) {
         if (showDateChip && message.createdAtMillis > 0L) {
