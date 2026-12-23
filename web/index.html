@@ -1670,7 +1670,7 @@ applyTheme();
    Signaling via Firestore: calls/{id}/signaling/{offer,answer} +
    calls/{id}/candidates/*. Media is direct peer-to-peer with Cloudflare
    TURN relay fallback (Worker mints short-lived ICE credentials; without
-   TURN secrets it returns STUN-only). No LiveKit, so no VPN needed.
+   provider secrets it uses free OpenRelay TURN). No LiveKit, no card, no VPN needed.
    Caller offers (epoch increments on ICE restart); callee answers. */
 let callState=null; // {callId,mode,role,peerName,peerPhoto,pc,localStream,unsub,timer,startedAt,micOn,camOn}
 const rejectedOldCalls=new Set();
@@ -1821,7 +1821,7 @@ function armConnectDeadline(st){
  st.connectTimer=setTimeout(()=>{if(callState!==st||st.startedAt)return;
   stopRing();playTone("error");
   const hint=st.turnConfigured===false
-   ?"TURN relay မရှိသေးပါ — Cloudflare TURN key secrets ထည့်ရန် လိုနိုင်သည်။"
+   ?"TURN relay မရပါ — network ပြောင်းပြီး ပြန်ခေါ်ကြည့်ပါ။"
    :"တစ်ဖက် app version (v0.6.0) နှင့် အင်တာနက် စစ်ပေးပါ။";
   setCallStateText("အသံ/ရုပ် ချိတ်ဆက်၍ မရပါ။ "+hint+" [stage: ice_connect]");
   setTimeout(()=>{if(callState===st)endCall("ended",null)},2500)},25000)}

@@ -117,9 +117,10 @@ async function handleRequest(request, env) {
       stage = "verify_firebase_identity";
       const identity = await verifyFirebaseIdToken(match[1], env.FIREBASE_WEB_API_KEY.trim());
       stage = "validate_configuration";
-      // TURN secrets are deliberately NOT required here: without them the
-      // ice-servers action degrades to STUN-only so peer-to-peer calls can
-      // still connect on many networks before Yan adds the TURN key.
+      // TURN secrets are deliberately NOT required here: with no provider
+      // secrets at all, ice-servers falls back to the free no-signup
+      // OpenRelay TURN (see openRelayIceServers), so relay works with no
+      // payment card and no account.
       const missingConfig = missingSecrets(env, [
         "GOOGLE_SERVICE_ACCOUNT_EMAIL",
         "GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY"
@@ -443,11 +444,49 @@ export function isCallExpiredForToken(call, now = Date.now()) {
 
 // Free public STUN (Cloudflare + Google). STUN only helps peers discover
 // their public address; it never relays media, so it is safe to hand out
-// without credentials and is the fallback until TURN secrets exist.
+// without credentials.
 export function stunOnlyIceServers() {
   return [
     { urls: ["stun:stun.cloudflare.com:3478"] },
     { urls: ["stun:stun.l.google.com:19302"] }
+  ];
+}
+
+// Metered Open Relay Project static-auth TURN: free, no signup, no card.
+// Metered publicly documents this shared secret for services that use
+// coturn auth-secret (Nextcloud Talk, Matrix): the credential is the
+// TURN REST convention username="<expiry_unix>:<label>",
+// credential=base64(HMAC-SHA1(secret, username)). It is a public shared
+// relay (20 GB/month class), so credentials are short-lived and only
+// handed to verified call parties; media stays DTLS-SRTP encrypted end
+// to end, the relay only forwards ciphertext. Ports 80/443 bypass
+// restrictive firewalls; turns:443 covers UDP-blocked networks.
+const OPENRELAY_STATIC_SECRET = "openrelayprojectsecret";
+export const OPENRELAY_TTL_SECONDS = 3600;
+
+export async function openRelayIceServers(nowMs = Date.now()) {
+  const username = `${Math.floor(nowMs / 1000) + OPENRELAY_TTL_SECONDS}:familychat`;
+  const key = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(OPENRELAY_STATIC_SECRET),
+    { name: "HMAC", hash: "SHA-1" }, false, ["sign"]);
+  const signature = new Uint8Array(await crypto.subtle.sign(
+    "HMAC", key, new TextEncoder().encode(username)));
+  let binary = "";
+  for (const byte of signature) binary += String.fromCharCode(byte);
+  const credential = btoa(binary);
+  return [
+    ...stunOnlyIceServers(),
+    {
+      urls: [
+        "turn:staticauth.openrelay.metered.ca:80",
+        "turn:staticauth.openrelay.metered.ca:443",
+        "turn:staticauth.openrelay.metered.ca:80?transport=tcp",
+        "turn:staticauth.openrelay.metered.ca:443?transport=tcp",
+        "turns:staticauth.openrelay.metered.ca:443?transport=tcp"
+      ],
+      username,
+      credential
+    }
   ];
 }
 
@@ -487,10 +526,10 @@ export function hasTurnServer(iceServers) {
 
 // Short-lived ICE configuration for one 1-to-1 WebRTC call. The caller may
 // fetch while ringing; the callee only after accepting, so TURN
-// credentials are never minted for a call nobody answered. Without TURN
-// secrets (or if Cloudflare TURN errors) this still returns 200 with
-// STUN-only servers plus an honest turnConfigured flag, so the call can
-// try direct peer-to-peer instead of failing outright.
+// credentials are never minted for a call nobody answered. No payment
+// card or signup is required: with no provider secrets the free
+// OpenRelay TURN is used, and a failing configured provider degrades to
+// the next one instead of failing the call outright.
 async function issueIceServers(callId, uid, googleToken, env, setStage = () => {}) {
   if (!isSafeDocumentId(uid)) return json({ error: "invalid_user" }, 403);
   const call = await getDocument(googleToken, `calls/${callId}`);
@@ -519,51 +558,87 @@ async function issueIceServers(callId, uid, googleToken, env, setStage = () => {
   if (!(await claimIceRateLimit(googleToken, uid, callId))) {
     return json({ error: "ice_rate_limited" }, 429);
   }
-  const missingTurn = missingSecrets(env, ["TURN_KEY_ID", "TURN_KEY_API_TOKEN"]);
-  if (missingTurn.length) {
-    return json({
-      ok: true,
-      iceServers: stunOnlyIceServers(),
-      turnConfigured: false,
-      missing: missingTurn
-    });
-  }
+  // TURN provider priority, all card-free except the optional last-but-one:
+  // (a) Metered account (free signup, no card, own 20 GB/month) when
+  //     METERED_APP_NAME + METERED_API_KEY secrets exist;
+  // (b) Cloudflare TURN when TURN_KEY_ID + TURN_KEY_API_TOKEN exist
+  //     (needs a payment method on the Cloudflare account, so optional);
+  // (c) OpenRelay static-auth, always available, no signup at all.
+  // A configured provider that errors degrades to the next one, never to
+  // a failed call: direct peer-to-peer plus OpenRelay may still connect.
   setStage("turn_credentials");
-  try {
-    const response = await fetchWithTimeout(
-      `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(env.TURN_KEY_ID.trim())}/credentials/generate-ice-servers`,
-      {
-        method: "POST",
-        headers: {
-          "authorization": `Bearer ${env.TURN_KEY_API_TOKEN.trim()}`,
-          "content-type": "application/json"
-        },
-        body: JSON.stringify({ ttl: 3600 })
-      }
-    );
-    logUpstreamStatus("cloudflare_turn", response.status);
-    if (!response.ok) throw stageError("turn_credentials_failed", "turn_credentials");
-    const iceServers = normalizeIceServers(await response.json().catch(() => null));
-    if (!iceServers.length) throw stageError("turn_credentials_invalid", "turn_credentials");
-    return json({
-      ok: true,
-      iceServers,
-      turnConfigured: hasTurnServer(iceServers)
-    });
-  } catch (error) {
-    // Degrade, never fail the call outright: direct peer-to-peer may still
-    // connect. Only the stage is reported; no upstream body is exposed.
-    console.error("turn_credentials_unavailable", JSON.stringify({
-      stage: "turn_credentials",
-      errorName: typeof error?.name === "string" ? error.name.slice(0, 40) : "Error"
-    }));
-    return json({
-      ok: true,
-      iceServers: stunOnlyIceServers(),
-      turnConfigured: false,
-      turnError: "turn_credentials_unavailable"
-    });
+  const providers = [];
+  if (!missingSecrets(env, ["METERED_APP_NAME", "METERED_API_KEY"]).length) {
+    providers.push(["metered", () => fetchMeteredIceServers(env)]);
   }
+  if (!missingSecrets(env, ["TURN_KEY_ID", "TURN_KEY_API_TOKEN"]).length) {
+    providers.push(["cloudflare", () => fetchCloudflareIceServers(env)]);
+  }
+  providers.push(["openrelay", () => openRelayIceServers()]);
+  for (const [provider, load] of providers) {
+    try {
+      const iceServers = await load();
+      if (!iceServers.length || !hasTurnServer(iceServers)) {
+        throw stageError("turn_credentials_invalid", "turn_credentials");
+      }
+      return json({
+        ok: true,
+        iceServers,
+        turnConfigured: true,
+        provider
+      });
+    } catch (error) {
+      // Only the stage/provider is logged; no upstream body is exposed.
+      console.error("turn_provider_unavailable", JSON.stringify({
+        stage: "turn_credentials",
+        provider,
+        errorName: typeof error?.name === "string" ? error.name.slice(0, 40) : "Error"
+      }));
+    }
+  }
+  // OpenRelay generation is local HMAC and cannot realistically fail;
+  // this is a last-resort guard so the call can still try direct P2P.
+  return json({
+    ok: true,
+    iceServers: stunOnlyIceServers(),
+    turnConfigured: false,
+    provider: "stun-only",
+    turnError: "turn_credentials_unavailable"
+  });
+}
+
+async function fetchMeteredIceServers(env) {
+  const appName = env.METERED_APP_NAME.trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(appName)) {
+    throw stageError("metered_app_name_invalid", "turn_credentials");
+  }
+  const response = await fetchWithTimeout(
+    `https://${appName}.metered.live/api/v1/turn/credentials` +
+      `?apiKey=${encodeURIComponent(env.METERED_API_KEY.trim())}`,
+    { method: "GET" }
+  );
+  logUpstreamStatus("metered_turn", response.status);
+  if (!response.ok) throw stageError("turn_credentials_failed", "turn_credentials");
+  const payload = await response.json().catch(() => null);
+  // Metered returns the iceServers array directly; tolerate a wrapper too.
+  return normalizeIceServers(Array.isArray(payload) ? { iceServers: payload } : payload);
+}
+
+async function fetchCloudflareIceServers(env) {
+  const response = await fetchWithTimeout(
+    `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(env.TURN_KEY_ID.trim())}/credentials/generate-ice-servers`,
+    {
+      method: "POST",
+      headers: {
+        "authorization": `Bearer ${env.TURN_KEY_API_TOKEN.trim()}`,
+        "content-type": "application/json"
+      },
+      body: JSON.stringify({ ttl: 3600 })
+    }
+  );
+  logUpstreamStatus("cloudflare_turn", response.status);
+  if (!response.ok) throw stageError("turn_credentials_failed", "turn_credentials");
+  return normalizeIceServers(await response.json().catch(() => null));
 }
 
 async function claimIceRateLimit(accessToken, uid, callId) {

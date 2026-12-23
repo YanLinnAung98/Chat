@@ -114,19 +114,28 @@ then **Deploy**.
 |---|---|
 | `GOOGLE_SERVICE_ACCOUNT_EMAIL` | The `client_email` field of a Google service-account key JSON. Create a dedicated service account (Google Cloud Console → IAM & Admin → Service Accounts, or Firebase Console → Project settings → Service accounts → Generate new private key). Grant only what FCM HTTP v1 + Firestore document read/write need, and enable the Firebase Cloud Messaging API (V1). |
 | `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY` | The `private_key` field (PEM, including `-----BEGIN PRIVATE KEY-----`) from that same service-account key JSON. Copy it only into the Cloudflare Secret — never into GitHub, the APK, or chat. |
-| `TURN_KEY_ID` | Cloudflare Dashboard → **Realtime** → **TURN keys** → Create (name it e.g. `family-chat`) → the key ID shown. |
-| `TURN_KEY_API_TOKEN` | The API token shown **once** when that TURN key is created. Copy it straight into the Runtime Secret — never into chat or GitHub. If lost, create a new TURN key. |
+| `METERED_APP_NAME` *(optional)* | Only if you want your own Metered relay: sign up free at metered.ca (**no credit card**), create an app; this is the app name in `<appname>.metered.live`. |
+| `METERED_API_KEY` *(optional)* | The TURN API key from that Metered app's dashboard. Copy it straight into the Runtime Secret — never into chat or GitHub. |
+| `TURN_KEY_ID` *(optional)* | Cloudflare Dashboard → **Realtime** → **TURN keys** → Create. ⚠️ Cloudflare asks for a **payment card** to enable this — skip it if you have no card; it is NOT required (see below). |
+| `TURN_KEY_API_TOKEN` *(optional)* | The API token shown **once** when that Cloudflare TURN key is created. |
 
 - [ ] The two Google Secrets added **as Runtime Secrets** and the Worker
       redeployed. (Without them, push and ICE issuance fail with a
       missing-config error naming the item.)
-- [ ] The two TURN Secrets added the same way. **Until they exist, calls
-      still try direct peer-to-peer with public STUN only** — that connects
-      on many networks but can fail behind strict NAT (some mobile data /
-      office Wi-Fi). Adding the TURN key is what makes calls reliable
-      everywhere. TURN pricing: first **1,000 GB/month free**, then
-      $0.05/GB; family use is far below the free tier, and TURN only
-      carries media when a direct path is impossible.
+- [ ] **TURN relay needs NO card and NO signup.** With no TURN secrets at
+      all, the Worker automatically uses the free Metered **Open Relay
+      Project** static-auth TURN (`staticauth.openrelay.metered.ca`,
+      ports 80/443) with short-lived credentials it mints per call, so
+      strict-NAT calls (some mobile data / office Wi-Fi) can still relay.
+      It is a shared public relay (20 GB/month class, may rate-limit);
+      call media stays end-to-end encrypted (DTLS-SRTP) — the relay only
+      forwards ciphertext. Optional upgrade for a more reliable own
+      relay: free Metered account (**no credit card**, 20 GB/month) →
+      add `METERED_APP_NAME` + `METERED_API_KEY` Runtime Secrets → Deploy;
+      the Worker then prefers it automatically. Cloudflare TURN
+      (`TURN_KEY_ID`/`TURN_KEY_API_TOKEN`) is also supported but
+      Cloudflare requires a payment card to create the key, so it is
+      only an option if you ever have one.
 - [ ] The old `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` / `LIVEKIT_URL`
       Runtime Secrets are **no longer needed** (v0.6.0 removed LiveKit).
       They may be deleted from the dashboard; leaving them is harmless.

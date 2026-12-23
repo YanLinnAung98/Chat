@@ -6,7 +6,7 @@ import worker, {
   hasTurnServer, isCallExpiredForToken, isRetryableFcmError, isSafeDocumentId,
   isStaleTokenError, isValidFcmToken, isAllowedWebOrigin, mapWithConcurrency,
   messagePreviewFor, messageRateLimitDecision, missingSecrets, normalizeIceServers,
-  normalizePrivateKey, parseFcmErrorStatus, selectFcmTokenDocs,
+  normalizePrivateKey, openRelayIceServers, parseFcmErrorStatus, selectFcmTokenDocs,
   selectFcmTokens, selectRecipientIds, stunOnlyIceServers
 } from "../src/index.js";
 
@@ -279,6 +279,7 @@ test("ice-servers rejects active call older than 4h, allows fresh active call wi
   const fresh = await make(60_000);
   assert.equal(fresh.response.status, 200);
   assert.equal(fresh.body.turnConfigured, true);
+  assert.equal(fresh.body.provider, "cloudflare");
   assert.equal(fresh.body.iceServers[0].username, "turn-user");
   assert.ok(fresh.body.iceServers[0].urls.some(u => u.startsWith("turn:")));
   const turnCall = fresh.calls.find(c => c.url.includes("rtc.live.cloudflare.com"));
@@ -286,25 +287,79 @@ test("ice-servers rejects active call older than 4h, allows fresh active call wi
   assert.equal(JSON.parse(turnCall.options.body).ttl, 3600);
 });
 
-test("ice-servers without TURN secrets degrades to STUN-only, naming missing keys", async () => {
+test("openRelayIceServers mints coturn REST credentials (known HMAC vector)", async () => {
+  // now = 1893452400s, ttl 3600 -> username expiry 1893456000.
+  const servers = await openRelayIceServers(1893452400_000);
+  assert.equal(hasTurnServer(servers), true);
+  const turn = servers.find(sv => sv.urls.some(u => u.startsWith("turn:")));
+  assert.equal(turn.username, "1893456000:familychat");
+  // base64(HMAC-SHA1("openrelayprojectsecret", "1893456000:familychat"))
+  assert.equal(turn.credential, "nKymvA5zVHbpRYGH7ksAMPGrPJY=");
+  assert.ok(turn.urls.includes("turn:staticauth.openrelay.metered.ca:443?transport=tcp"));
+  assert.ok(turn.urls.includes("turns:staticauth.openrelay.metered.ca:443?transport=tcp"));
+  assert.ok(servers.some(sv => sv.urls.some(u => u.startsWith("stun:"))));
+});
+
+const iceCallHandler = (extra) => (url) => {
+  if (url.includes("/documents/calls/call1")) {
+    return jsonResponse(fsDoc({ chatId: "chat1", callerId: "caller", calleeId: "callee", mode: "audio", status: "ringing", createdAt: isoAgo(1000) }));
+  }
+  if (url.includes("/documents/chats/chat1")) {
+    return jsonResponse(fsDoc({ type: "direct", memberIds: ["caller", "callee"] }));
+  }
+  if (url.includes("serverRateLimits")) return jsonResponse({}, 404);
+  if (url.includes(":commit")) return jsonResponse({});
+  return extra ? extra(url) : null;
+};
+
+test("ice-servers with no provider secrets uses free OpenRelay TURN (no card, no signup)", async () => {
   const { response, body } = await runWorker(
     { action: "ice-servers", callId: "call1" },
-    { handler: (url) => {
-      if (url.includes("/documents/calls/call1")) {
-        return jsonResponse(fsDoc({ chatId: "chat1", callerId: "caller", calleeId: "callee", mode: "audio", status: "ringing", createdAt: isoAgo(1000) }));
-      }
-      if (url.includes("/documents/chats/chat1")) {
-        return jsonResponse(fsDoc({ type: "direct", memberIds: ["caller", "callee"] }));
-      }
-      if (url.includes("serverRateLimits")) return jsonResponse({}, 404);
-      if (url.includes(":commit")) return jsonResponse({});
-      return null;
-    } },
+    { handler: iceCallHandler() },
     { TURN_KEY_ID: "", TURN_KEY_API_TOKEN: "" });
   assert.equal(response.status, 200);
-  assert.equal(body.turnConfigured, false);
-  assert.deepEqual(body.missing, ["TURN_KEY_ID", "TURN_KEY_API_TOKEN"]);
-  assert.ok(body.iceServers.every(sv => sv.urls.every(u => u.startsWith("stun:"))));
+  assert.equal(body.turnConfigured, true);
+  assert.equal(body.provider, "openrelay");
+  const turn = body.iceServers.find(sv => sv.urls.some(u => u.startsWith("turn:")));
+  assert.ok(turn.urls.every(u => u.includes("staticauth.openrelay.metered.ca")));
+  assert.match(turn.username, /^\d+:familychat$/);
+  assert.ok(turn.credential.length > 10);
+});
+
+test("ice-servers prefers Metered account TURN when its secrets exist", async () => {
+  const { response, body, calls } = await runWorker(
+    { action: "ice-servers", callId: "call1" },
+    { handler: iceCallHandler((url) => url.includes("metered.live")
+      ? jsonResponse([
+          { urls: "stun:stun.relay.metered.ca:80" },
+          { urls: ["turn:global.relay.metered.ca:80", "turn:global.relay.metered.ca:443?transport=tcp"],
+            username: "metered-user", credential: "metered-cred" }
+        ])
+      : null) },
+    { METERED_APP_NAME: "familychat", METERED_API_KEY: "metered-key" });
+  assert.equal(response.status, 200);
+  assert.equal(body.provider, "metered");
+  assert.equal(body.turnConfigured, true);
+  const turn = body.iceServers.find(sv => sv.username === "metered-user");
+  assert.ok(turn.urls.some(u => u.startsWith("turn:global.relay.metered.ca")));
+  const meteredCall = calls.find(c => c.url.includes("metered.live"));
+  assert.ok(meteredCall.url.startsWith(
+    "https://familychat.metered.live/api/v1/turn/credentials?apiKey="));
+  // Cloudflare TURN must not be consulted when Metered succeeds.
+  assert.ok(!calls.some(c => c.url.includes("rtc.live.cloudflare.com")));
+});
+
+test("ice-servers degrades Metered failure to OpenRelay, never to a failed call", async () => {
+  const { response, body } = await runWorker(
+    { action: "ice-servers", callId: "call1" },
+    { handler: iceCallHandler((url) => url.includes("metered.live")
+      ? jsonResponse({ error: "bad key" }, 401)
+      : null) },
+    { METERED_APP_NAME: "familychat", METERED_API_KEY: "wrong-key",
+      TURN_KEY_ID: "", TURN_KEY_API_TOKEN: "" });
+  assert.equal(response.status, 200);
+  assert.equal(body.provider, "openrelay");
+  assert.equal(body.turnConfigured, true);
 });
 
 test("ice-servers rejects a non-participant and callee before accept", async () => {

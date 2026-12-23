@@ -21,8 +21,8 @@ including TTL policies and post-publish verification: `../FAMILY_SETUP.md`.
 - Checks exact direct-chat membership and call participants before either notification or ICE credential issuance.
 - FCM path accepts only fresh ringing calls, validates Android FCM tokens, caps sends at **5 devices per recipient** (the per-account device cap; a sixth sign-in prunes the oldest registration), and uses atomic Firestore replay/rate-limit claims.
 - ICE path permits only the caller while ringing; the callee must accept first. Both participants must be members of the same two-person direct chat. Requests are rate-limited per user+call (10s claim); clients cache TURN-bearing configs in-process for ~50 minutes.
-- TURN credentials are minted per call from Cloudflare Realtime TURN (`POST https://rtc.live.cloudflare.com/v1/turn/keys/{TURN_KEY_ID}/credentials/generate-ice-servers`, `ttl: 3600`). The TURN key ID/API token stay in Cloudflare Runtime Secrets and are never sent to clients; only the short-lived per-call username/credential are.
-- **Graceful degradation:** if `TURN_KEY_ID`/`TURN_KEY_API_TOKEN` are missing, or Cloudflare TURN errors, `ice-servers` still returns 200 with public STUN only (`stun.cloudflare.com`, `stun.l.google.com`) plus `turnConfigured: false` and the missing names. Direct peer-to-peer then still connects on many networks; strict-NAT networks need the TURN key added.
+- TURN provider priority (response carries `provider`): **(a) Metered** account TURN when `METERED_APP_NAME` + `METERED_API_KEY` Runtime Secrets exist (free signup at metered.ca, **no credit card**, own 20 GB/month; credentials fetched from `https://<appname>.metered.live/api/v1/turn/credentials`); **(b) Cloudflare TURN** when `TURN_KEY_ID`/`TURN_KEY_API_TOKEN` exist (Cloudflare requires a payment card to create a TURN key, so this is optional); **(c) OpenRelay static-auth** — always available, no signup, no card: the Worker mints coturn REST credentials (username `<expiry>:familychat`, credential `base64(HMAC-SHA1(public shared secret, username))`, ttl 3600) for `staticauth.openrelay.metered.ca` on ports 80/443 (UDP, TCP, and `turns:`). Provider secrets stay in Runtime Secrets and are never sent to clients; only short-lived per-call username/credential are.
+- **Graceful degradation:** a configured provider that errors falls through to the next one; with no secrets at all OpenRelay is used, so `turnConfigured` is true out of the box. OpenRelay is a shared public relay (may rate-limit); media stays DTLS-SRTP end-to-end encrypted.
 - Browser CORS is enabled for exactly one origin, `https://yanlinnaung98.github.io` (the GitHub Pages web companion), with `Authorization, Content-Type` allowed headers; other origins get no CORS headers. Android native clients send no Origin and are unaffected.
 - Message push skips recipients who muted the chat (`users/{uid}/mutedChats/{chatId}`); incoming-call push is never suppressed by chat mute.
 - Message notifications are rate-limited per sender to 30/minute (claim-doc counter); excess requests return 429 and release the per-message claim for retry.
@@ -43,16 +43,20 @@ including TTL policies and post-publish verification: `../FAMILY_SETUP.md`.
    Builds: build secrets are never bound to the running Worker.)
    - `GOOGLE_SERVICE_ACCOUNT_EMAIL`: dedicated service-account email.
    - `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY`: private key PEM.
-   - `TURN_KEY_ID`: Cloudflare Dashboard → Realtime → TURN keys → Create → key ID.
-   - `TURN_KEY_API_TOKEN`: API token shown once at TURN key creation. Copy it
-     straight into the Runtime Secret; never into chat or GitHub.
+   - *(Optional)* `METERED_APP_NAME` + `METERED_API_KEY`: free Metered
+     account (no credit card) → app name + TURN API key. Preferred relay
+     when present.
+   - *(Optional)* `TURN_KEY_ID` + `TURN_KEY_API_TOKEN`: Cloudflare TURN key.
+     Cloudflare asks for a payment card to create one — skip if you have
+     no card. With neither pair set, free OpenRelay TURN is used
+     automatically; no TURN setup step is required.
 4. Do **not** add `FIREBASE_WEB_API_KEY` in the dashboard: it already lives in
    `wrangler.toml` under `[vars]` so Git deploys keep it (a dashboard Variable
    would be wiped). It is the Firebase Web API key, not a service-account key.
    Conversely, never put the service-account or TURN secrets above into
    `wrangler.toml` — they belong only in Cloudflare Secrets.
 5. Grant the dedicated Google service account only the permissions needed for FCM HTTP v1 and Firestore document reads/writes. Enable Firebase Cloud Messaging API (V1).
-6. Create the Cloudflare TURN key (step 3) and add its ID/token as Runtime Secrets, then Deploy. The old `LIVEKIT_*` secrets are no longer used and may be deleted.
+6. No TURN setup is required (OpenRelay works out of the box, no card). Optionally add the Metered pair from step 3 for an own relay, then Deploy. The old `LIVEKIT_*` secrets are no longer used and may be deleted.
 7. Deploy the Worker and copy its HTTPS URL.
 8. GitHub repository → Settings → Secrets and variables → Actions → Variables: set `FCM_WORKER_URL` to the Worker HTTPS URL.
 9. Run Android CI again and install the newly built APK.
@@ -118,9 +122,9 @@ Successful response:
 }
 ```
 
-Without TURN secrets the same call returns STUN-only servers with
-`"turnConfigured": false` and `"missing": ["TURN_KEY_ID", ...]` (names
-only, never values), so calls can still try direct peer-to-peer. While
+With no provider secrets the same call returns OpenRelay TURN servers
+with `"turnConfigured": true` and `"provider": "openrelay"` — no card or
+signup needed. While
 the call is ringing only the caller may fetch; the callee fetches after
 accepting. Signaling (offer/answer/ICE candidates) travels through
 Firestore (`calls/{id}/signaling/*`, `calls/{id}/candidates/*`), never
@@ -136,7 +140,7 @@ accumulate forever. See `../FAMILY_SETUP.md` §1.
 
 ## Cost and limits
 
-- Cloudflare TURN: first **1,000 GB/month free**, then $0.05/GB. TURN only relays media when ICE cannot find a direct peer-to-peer path, so family use should stay far below the free tier. STUN (`stun.cloudflare.com`) is free.
+- TURN: OpenRelay free shared relay by default (20 GB/month class); optional Metered free account 20 GB/month, no card; optional Cloudflare TURN first 1,000 GB/month free then $0.05/GB but needs a payment card to enable. TURN only relays media when ICE cannot find a direct peer-to-peer path, so family use should stay far below any free tier. STUN (`stun.cloudflare.com`) is free.
 - Cloudflare Workers Free has request/CPU quotas. This Worker performs cryptographic signing and several external API calls; monitor actual Worker usage after deployment.
 - Firestore reads/writes still consume the Firebase Spark free quota. If Firestore free quota is exceeded, token and notification requests can fail.
 - No Firebase Blaze plan or Firebase Cloud Functions deployment is required for this Worker flow. Google Cloud API/IAM configuration is still required for the service account.
@@ -151,8 +155,9 @@ node --test fcm-worker/test/worker.test.js
 ## Secrets and redeploys
 
 Production secrets (`GOOGLE_SERVICE_ACCOUNT_EMAIL`,
-`GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY`, `TURN_KEY_ID`,
-`TURN_KEY_API_TOKEN`) live in the Cloudflare dashboard as **Runtime
+`GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY`, and optionally
+`METERED_APP_NAME`/`METERED_API_KEY` or `TURN_KEY_ID`/`TURN_KEY_API_TOKEN`)
+live in the Cloudflare dashboard as **Runtime
 Secret** entries on the `family-chat-fcm` Worker — never in this repo.
 `wrangler.toml` sets `keep_vars = true` so Git auto-deploys do not wipe
 dashboard variables/secrets. After adding or changing a secret in the
