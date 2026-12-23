@@ -122,6 +122,7 @@ import kotlin.math.roundToInt
  * Quick reaction picker (8 emoji) shown from the long-press menu.
  * Extracted from MainActivity.kt (Task 1 refactor, no behaviour change).
  */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun ReactionPickerMenu(
     expanded: Boolean,

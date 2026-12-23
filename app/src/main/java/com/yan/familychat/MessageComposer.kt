@@ -124,6 +124,7 @@ import kotlin.math.roundToInt
  * and reports events. Extracted from MainActivity.kt (Task 1 refactor,
  * no behaviour change).
  */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun MessageComposer(
     draft: String,
